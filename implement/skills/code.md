@@ -40,7 +40,7 @@ If the plan doesn't exist, tell the user that `/plan` should be run first.
 
 <!-- Keep in sync with plan.md "Refresh Dependency Status" -->
 
-#### Refresh Dependency Status
+### Step 2: Refresh Dependency Status
 
 If `01-context.md` has a **Dependencies** table with one or more rows
 (not "No story dependencies."), re-verify each dependency before
@@ -91,7 +91,7 @@ changed:
 
 If no dependencies changed, proceed silently.
 
-### Step 2: Determine Starting Point
+### Step 3: Determine Starting Point
 
 Check the plan for task completion status:
 - Tasks with **Status:** `Done` are complete — skip them
@@ -186,7 +186,7 @@ git merge origin/{local-base}
 ```
 
 If conflicts occur during either operation, follow the same conflict
-handling as Step 3h (stop, show conflicts, offer to resolve, proceed
+handling as Step 4h (stop, show conflicts, offer to resolve, proceed
 only with user approval).
 
 Verify the starting point:
@@ -195,7 +195,7 @@ Verify the starting point:
 git log --oneline -5
 ```
 
-### Step 3: Execute Tasks
+### Step 4: Execute Tasks
 
 Before starting any task, check `02-plan.md` for a `## Pending Scope
 Decision` section or an unmerged prerequisite dependency blocking the
@@ -211,14 +211,14 @@ tests rather than the behavioral contract. If a task's Files section
 lists both test files and implementation files, always create or modify
 the test files before the implementation files.
 
-#### 3a: Read Affected Files
+#### 4a: Read Affected Files
 
 Before making any changes, read:
 - Every file listed in the task's "Files" section
 - Existing test files in the same package (to match patterns)
 - Any interfaces or types referenced by the task
 
-#### 3b: Write Tests FIRST
+#### 4b: Write Tests FIRST
 
 Write tests that define the behavioral contracts for this task:
 
@@ -236,7 +236,7 @@ Write tests that define the behavioral contracts for this task:
 6. **Name tests after the contract they validate,** not after bugs
    discovered during development.
 
-#### 3c: Write Implementation (after tests exist)
+#### 4c: Write Implementation (after tests exist)
 
 Write the production code that makes the tests from 3b pass:
 
@@ -286,7 +286,7 @@ Write the production code that makes the tests from 3b pass:
    function signature, narrates the development history, or couples
    documentation to the current call graph is a defect, not documentation.
 
-#### 3d: Run Tests
+#### 4d: Run Tests
 
 Look up the test commands from the **Pre-PR Checks** section of
 `01-context.md`. Each entry has a purpose label (e.g., "unit test",
@@ -300,7 +300,7 @@ Fix any failures before proceeding.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
-#### 3e: Lint and Format
+#### 4e: Lint and Format
 
 Before committing, run the fast quality checks on the files changed by
 this task. Look up the lint and format commands from the **Pre-PR Checks**
@@ -322,7 +322,7 @@ any remaining issues once all tasks are complete and the code compiles.
 Do not run the full validation suite here — save expensive checks
 (full test suite, coverage analysis, integration tests) for `/validate`.
 
-#### 3f: Code Review
+#### 4f: Code Review
 
 Stage the task's changes first — the review and commit steps both
 operate on the staged diff:
@@ -347,7 +347,7 @@ If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user before committing.
 
 If the gate made code fixes, re-stage the affected files, then re-run
-the task-scoped tests (Step 3c) and fast quality checks (Step 3d) to
+the task-scoped tests (Step 4c) and fast quality checks (Step 4d) to
 verify the fixes. Only proceed to commit once checks pass. Note any
 dismissed findings in the implementation report (Discoveries section)
 so there is a paper trail. If a self-review fix touches files or
@@ -384,15 +384,15 @@ does, verify each mapped TC ID before proceeding to commit:
    Steps, and Expected Results sections). If any of these sections is
    missing, stop and report the testplan as malformed — do not attempt
    to reconcile against an incomplete test case.
-2. Verify that a test exists (written in Step 3b or a prior task)
+2. Verify that a test exists (written in Step 4b or a prior task)
    whose assertions validate the Expected Results described in the
    test case. The match is behavioral, not textual — the test must
    exercise the described scenario and assert the described outcomes.
    The test may use project-specific assertion mechanisms (e.g.,
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 3b), run
-   it (Step 3d), run the fast quality checks (Step 3e), stage the new
+   sufficient assertion depth, write the missing test (Step 4b), run
+   it (Step 4d), run the fast quality checks (Step 4e), stage the new
    files (`git add`), re-run the review gate, then re-check.
 
 This is a hard gate — the task cannot proceed to commit until every
@@ -409,9 +409,9 @@ mappings but `testplan.md` is missing, unreadable, or malformed (no
 parseable TC IDs), stop and report the inconsistency — the plan
 references a testplan that the code phase cannot use.
 
-#### 3g: Commit
+#### 4g: Commit
 
-The changes are already staged from Step 3f. Create the commit:
+The changes are already staged from Step 4f. Create the commit:
 
 ```bash
 git commit -m "{issue-key}: {task description}"
@@ -430,7 +430,7 @@ message must:
 If the commit fails (e.g., rejected by pre-commit hooks), diagnose and
 fix the issue before proceeding to the sync step.
 
-#### 3h: Sync with Base
+#### 4h: Sync with Base
 
 After committing, rebase onto the latest base branch to keep subsequent
 tasks building against head-of-line.
@@ -465,7 +465,7 @@ git rev-list --count HEAD..origin/{local-base}
 ```
 
 If the count is 0, no new upstream commits exist — skip the rebase and
-test re-run, and proceed directly to Step 3i.
+test re-run, and proceed directly to Step 4i.
 
 If new commits exist, sync the branch with the base. Check whether a
 PR has already been created by looking for
@@ -487,7 +487,7 @@ git merge origin/{local-base}
 
 If the operation applies cleanly, re-run the task's tests to confirm
 the committed work still passes against the updated base. If tests
-fail, diagnose using the failure routing in Step 4.
+fail, diagnose using the failure routing in Step 5.
 
 **If there are conflicts:**
 
@@ -499,7 +499,7 @@ fail, diagnose using the failure routing in Step 4.
 5. After resolution, run `git rebase --continue` or commit the merge
    resolution as appropriate, then re-run the task's tests
 
-#### 3i: Update Plan
+#### 4i: Update Plan
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
@@ -509,7 +509,7 @@ This is the checkpoint that allows the session to resume correctly if
 interrupted — if status updates are batched and the session breaks
 before the batch, re-invocation will redo completed work.
 
-### Step 4: Diagnostic Failure Routing
+### Step 5: Diagnostic Failure Routing
 
 When tests fail, diagnose **where** the problem is before fixing:
 
@@ -521,7 +521,7 @@ When tests fail, diagnose **where** the problem is before fixing:
 | **Existing code has a bug** | Pre-existing issue revealed by new tests | Note in implementation report — do not fix unless it blocks the story |
 | **Environment issue** | Test infrastructure unavailable, missing dependency | Report to user — this is not a code problem |
 
-### Step 5: Deviation Rules
+### Step 6: Deviation Rules
 
 During implementation, you may encounter unexpected situations:
 
@@ -533,9 +533,9 @@ During implementation, you may encounter unexpected situations:
 | Story guidance contradicts current codebase state | **Stop and ask the user** | Required |
 | Implementation is significantly simpler than planned | Note in report, continue | Auto |
 | Implementation is significantly more complex than planned | **Stop and ask the user** — the story may need re-scoping | Required |
-| Material scope expansion (baseline comparison) | **Record and pause** per Step 3f scope baseline comparison. Do not bypass via commit, validate, or publish. | Required |
+| Material scope expansion (baseline comparison) | **Record and pause** per Step 4f scope baseline comparison. Do not bypass via commit, validate, or publish. | Required |
 
-### Step 6: Write Reports
+### Step 7: Write Reports
 
 After all tasks are complete (or if interrupted), write:
 

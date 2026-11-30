@@ -220,7 +220,7 @@ Write `.artifacts/implement/{issue-key}/02-plan.md` with this structure:
 
  Tasks must produce code or test changes. Do not include tasks for
  running linters, validation suites, or other checks — lint and format
- issues are caught by `/code`'s per-task lint step (Step 3e) and
+ issues are caught by `/code`'s per-task lint step (Step 4e) and
  by `/validate`. They do not need their own plan tasks.}
 
 ### Task 1: {description}
