@@ -71,7 +71,7 @@ git fetch origin "$DEFAULT_BRANCH" --quiet
 For each dependency row in the table:
 
 1. **Jira status:** `python3 "$FETCH_ISSUE_SCRIPT" get {KEY} --fields summary,status`
-2. **Merge status:** `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="{KEY}([^0-9]|$)" -5`
+2. **Merge status:** `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z]){KEY}([^0-9]|$)" -5`
 
 If any command in this block fails, stop, leave the dependency table
 unchanged, and report the error per SKILL.md failure handling.
@@ -235,7 +235,7 @@ Write tests that define the behavioral contracts for this task:
 
 #### 4c: Write Implementation (after tests exist)
 
-Write the production code that makes the tests from 3b pass:
+Write the production code that makes the tests from 4b pass:
 
 1. Follow existing code patterns in the package
 2. Match naming conventions, error handling style, and documentation patterns
@@ -344,7 +344,7 @@ If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user before committing.
 
 If the gate made code fixes, re-stage the affected files, then re-run
-the task-scoped tests (Step 4c) and fast quality checks (Step 4d) to
+the task-scoped tests (Step 4d) and fast quality checks (Step 4e) to
 verify the fixes. Only proceed to commit once checks pass. Note any
 dismissed findings in the implementation report (Discoveries section)
 so there is a paper trail. If a self-review fix touches files or
