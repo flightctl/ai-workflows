@@ -38,6 +38,45 @@ Read these files:
 
 If the plan doesn't exist, tell the user that `/plan` should be run first.
 
+<!-- Keep in sync with plan.md "Refresh Dependency Status" -->
+
+#### Refresh Dependency Status
+
+If `01-context.md` has a **Dependencies** table with one or more rows
+(not "No story dependencies."), re-verify each dependency before
+executing tasks. The table is a point-in-time snapshot from `/ingest`
+and may be stale.
+
+Resolve the shared fetch-issue script to an absolute path:
+
+```bash
+FETCH_ISSUE_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/fetch-issue.py"
+```
+
+Fetch the latest remote state so the merge-status check runs against
+current refs, not a stale local cache:
+
+```bash
+git fetch origin main --quiet
+```
+
+For each dependency row in the table:
+
+1. **Jira status:** `python3 "$FETCH_ISSUE_SCRIPT" get {KEY} --fields summary,status`
+2. **Merge status:** `git log main --oneline --grep="{KEY}" -5`
+
+Compare the results against the values currently in the table (Status
+and Merged columns). If any dependency's status or merge state has
+changed:
+
+1. Update the dependency row in `01-context.md` with the current values
+2. Report each change to the user (e.g., "PROJ-999: status changed from
+   In Progress → Done, now merged to main")
+3. If a previously-blocking dependency is now resolved, note that the
+   risk has been retired
+
+If no dependencies changed, proceed silently.
+
 ### Step 2: Determine Starting Point
 
 Check the plan for task completion status:

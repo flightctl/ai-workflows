@@ -48,7 +48,46 @@ Then open **citations only** from `01-context.md` (ingest is an index; this is w
    - **Product fork:** spec vs AC, or two product-legal behaviors. Keep under **Open Questions**. Follow AC in the tasks until the user picks. Do not silently lock the design side.
 6. Do not paste opened file bodies into `02-plan.md` (signatures and decisions only).
 
-### Step 2: Determine Local Base and PR Target
+<!-- Keep in sync with code.md "Refresh Dependency Status" -->
+
+### Step 2: Refresh Dependency Status
+
+If `01-context.md` has a **Dependencies** table with one or more rows
+(not "No story dependencies."), re-verify each dependency before
+planning. The table is a point-in-time snapshot from `/ingest` and may
+be stale.
+
+Resolve the shared fetch-issue script to an absolute path:
+
+```bash
+FETCH_ISSUE_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/fetch-issue.py"
+```
+
+Fetch the latest remote state so the merge-status check runs against
+current refs, not a stale local cache:
+
+```bash
+git fetch origin main --quiet
+```
+
+For each dependency row in the table:
+
+1. **Jira status:** `python3 "$FETCH_ISSUE_SCRIPT" get {KEY} --fields summary,status`
+2. **Merge status:** `git log main --oneline --grep="{KEY}" -5`
+
+Compare the results against the values currently in the table (Status
+and Merged columns). If any dependency's status or merge state has
+changed:
+
+1. Update the dependency row in `01-context.md` with the current values
+2. Report each change to the user (e.g., "PROJ-999: status changed from
+   In Progress → Done, now merged to main")
+3. If a previously-blocking dependency is now resolved, note that the
+   risk has been retired
+
+If no dependencies changed, proceed silently.
+
+### Step 3: Determine Local Base and PR Target
 
 Before writing the plan, determine two distinct branches:
 
@@ -82,7 +121,7 @@ Read the **Repository Topology** section of `01-context.md`:
 
 Do not conflate Local Base with PR Target. A stacked story rebases locally onto a prior story's branch, but its PR still targets the selected PR Target.
 
-### Step 3: Map Acceptance Criteria to Changes
+### Step 4: Map Acceptance Criteria to Changes
 
 Before writing the plan, create a mental map:
 - Which acceptance criteria require new code vs. modifications to existing code?
@@ -92,7 +131,7 @@ Before writing the plan, create a mental map:
 - Where will tests live? What test patterns from neighboring code should be followed?
 - Are integration tests needed? (Yes, if the story touches component interactions like API-to-service, service-to-store, agent-to-server.)
 
-### Step 4: Write the Implementation Plan
+### Step 5: Write the Implementation Plan
 
 Write `.artifacts/implement/{issue-key}/02-plan.md` with this structure:
 
@@ -106,8 +145,8 @@ Write `.artifacts/implement/{issue-key}/02-plan.md` with this structure:
 ## Branch
 
 - **Name:** {issue-key}-{short-slug} (e.g., EDM-1234-fleet-rollback)
-- **Local Base:** {branch confirmed in Step 2 — used for rebasing during /code and /validate}
-- **PR Target:** {branch confirmed in Step 2 — used as --base in gh pr create; typically `main`}
+- **Local Base:** {branch confirmed in Step 3 — used for rebasing during /code and /validate}
+- **PR Target:** {branch confirmed in Step 3 — used as --base in gh pr create; typically `main`}
 
 ## Locked Decisions
 
@@ -257,7 +296,7 @@ Write `.artifacts/implement/{issue-key}/02-plan.md` with this structure:
  implementer defaults. If none: “None — `/code` can proceed.”}
 ```
 
-### Step 5: Self-Review
+### Step 6: Self-Review
 
 Before presenting the plan, verify:
 
@@ -278,7 +317,7 @@ Before presenting the plan, verify:
 - [ ] Cited Reads stayed within the cap; `02-plan.md` has no pasted file bodies
 - [ ] Scope Baseline is complete: Intended Feature Changes, Known Supporting Refactoring (with prerequisite rationale), Affected Interfaces and Components, and Expected Delivery Boundaries are all populated based on actual inspected code, not guesses
 
-### Step 6: Present to User
+### Step 7: Present to User
 
 Show the user the complete plan and highlight:
 - Implementation approach and key decisions
