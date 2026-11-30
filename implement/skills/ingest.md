@@ -116,6 +116,9 @@ current refs:
 git fetch origin "$DEFAULT_BRANCH" --quiet
 ```
 
+If the fetch fails, report merge status as **Unknown** for all
+dependencies rather than checking against a potentially stale ref.
+
 For each dependency identified in Step 3:
 1. Check if the dependent story's Jira status indicates completion
    (Done, Closed, Resolved). Fetch with `fetch-issue.py get` (Blocking deps
