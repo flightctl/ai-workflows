@@ -102,12 +102,12 @@ Capture:
 ### Step 4: Check Story Dependencies
 
 Fetch the latest remote state so the merge-status check runs against
-current refs. Use `-c fetch.followRemoteHEAD=always` to update the
+current refs. Use `-c remote.origin.followRemoteHEAD=always` to update the
 local `origin/HEAD` reference if the remote's default branch has
 changed (per-invocation override, does not modify user config):
 
 ```bash
-git -c fetch.followRemoteHEAD=always fetch origin --quiet
+git -c remote.origin.followRemoteHEAD=always fetch origin --quiet
 ```
 
 If the fetch fails, report merge status as **Unknown** for all
