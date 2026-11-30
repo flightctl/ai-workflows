@@ -81,7 +81,7 @@ git fetch origin "$DEFAULT_BRANCH" --quiet
 For each dependency row in the table:
 
 1. **Jira status:** `python3 "$FETCH_ISSUE_SCRIPT" get {KEY} --fields summary,status`
-2. **Merge status:** `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z]){KEY}([^0-9]|$)" -5`
+2. **Merge status:** `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z0-9]){KEY}([^0-9]|$)" -5`
 
 If any command in this block fails, stop, leave the dependency table
 unchanged, and report the error per SKILL.md failure handling.
