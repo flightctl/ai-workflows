@@ -128,7 +128,8 @@ For each dependency identified in Step 3:
    branch: `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z0-9]){key}([^0-9]|$)" -5`.
    If this command fails, report that dependency's merge status as **Unknown**.
 
-If dependencies are unresolved, **warn the user** but do not block. Report:
+If dependencies are unresolved or have **Unknown** merge status, **warn
+the user** but do not block. Report:
 - Which dependencies are unresolved
 - What risk this presents (merge conflicts, missing APIs, etc.)
 - A recommendation to proceed with caution or wait
