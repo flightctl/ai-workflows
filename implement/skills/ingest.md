@@ -126,6 +126,7 @@ For each dependency identified in Step 3:
    command from the Jira call section).
 2. Check if the dependent story's code has been merged to the default
    branch: `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z0-9]){key}([^0-9]|$)" -5`.
+   If this command fails, report that dependency's merge status as **Unknown**.
 
 If dependencies are unresolved, **warn the user** but do not block. Report:
 - Which dependencies are unresolved
