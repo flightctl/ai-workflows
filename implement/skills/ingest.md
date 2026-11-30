@@ -101,23 +101,24 @@ Capture:
 
 ### Step 4: Check Story Dependencies
 
-Determine the default branch of the origin remote and store it for
-subsequent commands:
+Fetch the latest remote state so the merge-status check runs against
+current refs. Use `-c fetch.followRemoteHEAD=always` to update the
+local `origin/HEAD` reference if the remote's default branch has
+changed (per-invocation override, does not modify user config):
+
+```bash
+git -c fetch.followRemoteHEAD=always fetch origin --quiet
+```
+
+If the fetch fails, report merge status as **Unknown** for all
+dependencies rather than checking against a potentially stale ref.
+
+Determine the default branch from the now-current `origin/HEAD`:
 
 ```bash
 DEFAULT_BRANCH="$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||')"
 DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
 ```
-
-Fetch the latest remote state so the merge-status check runs against
-current refs:
-
-```bash
-git fetch origin "$DEFAULT_BRANCH" --quiet
-```
-
-If the fetch fails, report merge status as **Unknown** for all
-dependencies rather than checking against a potentially stale ref.
 
 For each dependency identified in Step 3:
 1. Check if the dependent story's Jira status indicates completion

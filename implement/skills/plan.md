@@ -63,19 +63,20 @@ Resolve the shared fetch-issue script to an absolute path:
 FETCH_ISSUE_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/fetch-issue.py"
 ```
 
-Determine the default branch of the origin remote and store it for
-subsequent commands:
+Fetch the latest remote state so the merge-status check runs against
+current refs. Use `-c fetch.followRemoteHEAD=always` to update the
+local `origin/HEAD` reference if the remote's default branch has
+changed (per-invocation override, does not modify user config):
+
+```bash
+git -c fetch.followRemoteHEAD=always fetch origin --quiet
+```
+
+Determine the default branch from the now-current `origin/HEAD`:
 
 ```bash
 DEFAULT_BRANCH="$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||')"
 DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
-```
-
-Fetch the latest remote state so the merge-status check runs against
-current refs, not a stale local cache:
-
-```bash
-git fetch origin "$DEFAULT_BRANCH" --quiet
 ```
 
 For each dependency row in the table:
