@@ -101,12 +101,23 @@ Capture:
 
 ### Step 4: Check Story Dependencies
 
+Determine the default branch of the origin remote:
+
+```bash
+git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||'
+```
+
+If the command fails or returns empty, fall back to `main`. Use this as
+`{default-branch}` in the merge-status check below.
+
 For each dependency identified in Step 3:
 1. Check if the dependent story's Jira status indicates completion
    (Done, Closed, Resolved). Fetch with `fetch-issue.py get` (Blocking deps
    command from the Jira call section).
-2. Check if the dependent story's code has been merged to the main branch:
-   `git log main --oneline --grep="{key}" -5`.
+2. Check if the dependent story's code has been merged to the default
+   branch: `git log {default-branch} --oneline --grep="{key}" -5`.
+   Verify that matching commits reference the exact issue key (e.g.,
+   `PROJ-12`, not `PROJ-123`) before recording merge status.
 
 If dependencies are unresolved, **warn the user** but do not block. Report:
 - Which dependencies are unresolved
