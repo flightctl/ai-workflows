@@ -186,6 +186,7 @@ Before presenting the PRD, verify:
 - [ ] No vague language ("appropriate", "efficient", "standard" without specifics)
 - [ ] No scope reduction language ("v2", "simplified", "placeholder", "future enhancement")
 - [ ] The document is concise — no unnecessary repetition or filler
+- [ ] Plain-language pass — can the intended reader understand each section on the first read? Rewrite dense passages for clarity (common words, active voice, short sentences). Keep requirements, technical constraints, limits, and testable conditions intact.
 - [ ] The document reads coherently end-to-end
 - [ ] Content rules satisfied — per `../../_shared/content-rules.md`
 

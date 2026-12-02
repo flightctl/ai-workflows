@@ -5,6 +5,8 @@ This file is read during the `/draft` phase. It is not included in the final out
 
 ## General Rules
 
+- **Audience.** Product, engineering, and test reviewers who know the product but may not know the code. Focus on user needs and what reviewers can verify.
+- **Plain language.** Write for an international team — English may not be every reader's first language. Lead with the main point. Use common words, active voice, one main idea per sentence, and short paragraphs. Avoid idioms and filler. Expand unfamiliar acronyms on first use. Preserve exact technical terms, constraints, and testable conditions. Cut repetition, not detail readers need to make or verify decisions.
 - **Favor conciseness.** These documents are read by humans. Write enough to communicate clearly and no more. If a section can be said in three sentences, do not use ten. Long PRDs don't get read.
 - Write in third person, present tense.
 - Be specific. Vague requirements produce vague implementations.
