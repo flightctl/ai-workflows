@@ -48,56 +48,18 @@ Then open **citations only** from `01-context.md` (ingest is an index; this is w
    - **Product fork:** spec vs AC, or two product-legal behaviors. Keep under **Open Questions**. Follow AC in the tasks until the user picks. Do not silently lock the design side.
 6. Do not paste opened file bodies into `02-plan.md` (signatures and decisions only).
 
-<!-- Keep in sync with code.md "Refresh Dependency Status" -->
-
 ### Step 2: Refresh Dependency Status
 
-If `01-context.md` has a **Dependencies** table with one or more rows
-(not "No story dependencies."), re-verify each dependency before
-planning. The table is a point-in-time snapshot from `/ingest` and may
-be stale.
+Read and follow `../../_shared/recipes/refresh-dependencies.md` with:
 
-Resolve the shared fetch-issue script to an absolute path:
+| Parameter | Value |
+|-----------|-------|
+| CONTEXT_FILE | `.artifacts/implement/{issue-key}/01-context.md` |
 
-```bash
-FETCH_ISSUE_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/fetch-issue.py"
-```
-
-Fetch the latest remote state so the merge-status check runs against
-current refs. Use `-c remote.origin.followRemoteHEAD=always` to update the
-local `origin/HEAD` reference if the remote's default branch has
-changed (per-invocation override, does not modify user config):
-
-```bash
-git -c remote.origin.followRemoteHEAD=always fetch origin --quiet
-```
-
-Determine the default branch from the now-current `origin/HEAD`:
-
-```bash
-DEFAULT_BRANCH="$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||')"
-DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
-```
-
-For each dependency row in the table:
-
-1. **Jira status:** `python3 "$FETCH_ISSUE_SCRIPT" get {KEY} --fields summary,status`
-2. **Merge status:** `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z0-9]){KEY}([^0-9]|$)" -5`
-
-If any command in this block fails, stop, leave the dependency table
-unchanged, and report the error per SKILL.md failure handling.
-
-Compare the results against the values currently in the table (Status
-and Merged columns). If any dependency's status or merge state has
-changed:
-
-1. Update the dependency row in `01-context.md` with the current values
-2. Report each change to the user (e.g., "PROJ-999: status changed from
-   In Progress → Done, now merged to $DEFAULT_BRANCH")
-3. If a previously-blocking dependency is now resolved, note that the
-   risk has been retired
-
-If no dependencies changed, proceed silently.
+If any dependency has Merged = **Unknown** or Merged = **No**, warn the
+user but continue planning — dependency status is advisory during
+`/plan`. Note unresolved or unverifiable dependencies in the plan's Risk
+Assessment section.
 
 ### Step 3: Determine Local Base and PR Target
 

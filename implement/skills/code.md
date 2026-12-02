@@ -38,56 +38,17 @@ Read these files:
 
 If the plan doesn't exist, tell the user that `/plan` should be run first.
 
-<!-- Keep in sync with plan.md "Refresh Dependency Status" -->
-
 ### Step 2: Refresh Dependency Status
 
-If `01-context.md` has a **Dependencies** table with one or more rows
-(not "No story dependencies."), re-verify each dependency before
-executing tasks. The table is a point-in-time snapshot from `/ingest`
-and may be stale.
+Read and follow `../../_shared/recipes/refresh-dependencies.md` with:
 
-Resolve the shared fetch-issue script to an absolute path:
+| Parameter | Value |
+|-----------|-------|
+| CONTEXT_FILE | `.artifacts/implement/{issue-key}/01-context.md` |
 
-```bash
-FETCH_ISSUE_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/fetch-issue.py"
-```
-
-Fetch the latest remote state so the merge-status check runs against
-current refs. Use `-c remote.origin.followRemoteHEAD=always` to update the
-local `origin/HEAD` reference if the remote's default branch has
-changed (per-invocation override, does not modify user config):
-
-```bash
-git -c remote.origin.followRemoteHEAD=always fetch origin --quiet
-```
-
-Determine the default branch from the now-current `origin/HEAD`:
-
-```bash
-DEFAULT_BRANCH="$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||')"
-DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
-```
-
-For each dependency row in the table:
-
-1. **Jira status:** `python3 "$FETCH_ISSUE_SCRIPT" get {KEY} --fields summary,status`
-2. **Merge status:** `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z0-9]){KEY}([^0-9]|$)" -5`
-
-If any command in this block fails, stop, leave the dependency table
-unchanged, and report the error per SKILL.md failure handling.
-
-Compare the results against the values currently in the table (Status
-and Merged columns). If any dependency's status or merge state has
-changed:
-
-1. Update the dependency row in `01-context.md` with the current values
-2. Report each change to the user (e.g., "PROJ-999: status changed from
-   In Progress → Done, now merged to $DEFAULT_BRANCH")
-3. If a previously-blocking dependency is now resolved, note that the
-   risk has been retired
-
-If no dependencies changed, proceed silently.
+After the refresh, note which dependencies have Merged = **Unknown** or
+Merged = **No**. These are used for task-level prerequisite checks in
+Step 4.
 
 ### Step 3: Determine Starting Point
 
@@ -195,9 +156,24 @@ git log --oneline -5
 
 ### Step 4: Execute Tasks
 
-Before starting any task, check `02-plan.md` for a `## Pending Scope
-Decision` section or an unmerged prerequisite dependency blocking the
-current task. If found, stop and recommend `/revise`.
+Before starting any task:
+
+1. Check `02-plan.md` for a `## Pending Scope Decision` section. If
+   found, stop and recommend `/revise`.
+
+2. **Prerequisite dependency gate.** For each dependency in the
+   `01-context.md` Dependencies table with Merged = **Unknown** or
+   Merged = **No**, check whether the current task references that
+   dependency's issue key (in the task's description, Files, What, Why,
+   or commit-message fields).
+
+   - **Match found (prerequisite):** pause and ask the user whether to
+     proceed. The dependency's code may not be on the target branch yet,
+     so the task may be working against APIs or types that are
+     unavailable.
+   - **No match (advisory):** warn once at the start of `/code` that
+     advisory dependencies are unresolved, then continue. Do not repeat
+     the warning for each task.
 
 For each task in the plan, follow this cycle. **The ordering is
 intentional and must be followed: tests before implementation.** Write
