@@ -154,6 +154,45 @@ Verify the starting point:
 git log --oneline -5
 ```
 
+**Existing commit recovery.** If the first Pending task has a
+checkpoint file at `.artifacts/implement/{issue-key}/.task-checkpoint`,
+a prior session may have committed the task but was interrupted before
+the plan was updated. Verify before resuming:
+
+1. Confirm the checkpoint's `branch` matches the current branch. If
+   not, stop and report the mismatch — the checkpoint belongs to a
+   different branch.
+2. If `HEAD` equals the checkpoint's `parent`, no commit was created
+   after the checkpoint was written. Delete the checkpoint and proceed
+   normally — the task will run from Step 4a.
+3. Confirm the working tree is clean (`git status --porcelain` produces
+   no output). If dirty, stop and report the uncommitted changes — do
+   not stage, commit, or discard them.
+4. Search the current branch for a commit whose parent is the
+   checkpoint's `parent` and whose tree is the checkpoint's `tree`:
+
+   ```bash
+   git log --format='%H %P %T' {checkpoint-parent}..HEAD
+   ```
+
+   Look for a line where the second field equals `parent` and the
+   third field equals `tree`. If multiple commits share the same
+   parent, only the one whose tree also matches is a hit.
+
+5. **Match found:** The task's commit is verified. Record the SHA and
+   delete the checkpoint file. Resume from Step 4h (sync with base)
+   for this task — do not re-run Steps 4a–4g. After sync completes
+   and post-sync tests pass, continue to Step 4i to mark the task
+   Done, then proceed to the next Pending task normally.
+6. **No match:** The commit cannot be verified on the current branch
+   (the history may have been rewritten with no unambiguous current
+   successor). Stop and report the checkpoint details and the branch
+   state to the user. Do not silently treat the task as done, redo
+   the work, or skip required sync and tests.
+
+If no checkpoint file exists for the first Pending task, proceed
+normally — the task has not been committed yet.
+
 ### Step 4: Execute Tasks
 
 Before starting any task:
@@ -385,7 +424,25 @@ references a testplan that the code phase cannot use.
 
 #### 4g: Commit
 
-The changes are already staged from Step 4f. Create the commit:
+The changes are already staged from Step 4f.
+
+If approval is required, request it before committing and wait for the
+response. If approval is denied or stalled, leave the task `Pending`
+and stop without claiming the implementation is complete.
+
+Before committing, write a pre-commit checkpoint so the commit can be
+verified on re-entry if the session is interrupted between the commit
+and the plan update in Step 4i. Record the following in
+`.artifacts/implement/{issue-key}/.task-checkpoint`:
+
+```
+task: {task-number}
+branch: {branch-name}
+parent: {HEAD-SHA}
+tree: {tree-SHA from git write-tree}
+```
+
+Create the commit:
 
 ```bash
 git commit -m "{issue-key}: {task description}"
@@ -404,10 +461,10 @@ message must:
 Before proceeding to Step 4h, verify the task's commit succeeded and record
 its SHA. Staging the changes does not satisfy this step.
 
-If approval is required, request it here and wait. If the commit fails
-(e.g., rejected by pre-commit hooks), diagnose and fix the issue before
-retrying. If the commit cannot be made, leave the task `Pending`, report
-the blocker, and stop without claiming the implementation is complete.
+If the commit fails (e.g., rejected by pre-commit hooks), diagnose and fix
+the issue before retrying. If the commit cannot be made, leave the task
+`Pending`, report the blocker, and stop without claiming the implementation
+is complete.
 
 #### 4h: Sync with Base
 
@@ -482,6 +539,9 @@ fail, diagnose using the failure routing in Step 5.
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
+
+Delete `.artifacts/implement/{issue-key}/.task-checkpoint` if it
+exists — the plan status is now the durable record.
 
 Update the status immediately after each task, not in bulk at the end.
 This is the checkpoint that allows the session to resume correctly if
