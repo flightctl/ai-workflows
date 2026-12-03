@@ -401,8 +401,13 @@ message must:
 - Be independently meaningful (someone reading `git log` should understand
   what this commit does)
 
-If the commit fails (e.g., rejected by pre-commit hooks), diagnose and
-fix the issue before proceeding to the sync step.
+Before proceeding to Step 4h, verify the task's commit succeeded and record
+its SHA. Staging the changes does not satisfy this step.
+
+If approval is required, request it here and wait. If the commit fails
+(e.g., rejected by pre-commit hooks), diagnose and fix the issue before
+retrying. If the commit cannot be made, leave the task `Pending`, report
+the blocker, and stop without claiming the implementation is complete.
 
 #### 4h: Sync with Base
 
