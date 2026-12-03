@@ -101,14 +101,35 @@ Capture:
 
 ### Step 4: Check Story Dependencies
 
+Fetch the latest remote state so the merge-status check runs against
+current refs. Use `-c remote.origin.followRemoteHEAD=always` to update the
+local `origin/HEAD` reference if the remote's default branch has
+changed (per-invocation override, does not modify user config):
+
+```bash
+git -c remote.origin.followRemoteHEAD=always fetch origin --quiet
+```
+
+If the fetch fails, report merge status as **Unknown** for all
+dependencies rather than checking against a potentially stale ref.
+
+Determine the default branch from the now-current `origin/HEAD`:
+
+```bash
+DEFAULT_BRANCH="$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|refs/remotes/origin/||')"
+DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
+```
+
 For each dependency identified in Step 3:
 1. Check if the dependent story's Jira status indicates completion
    (Done, Closed, Resolved). Fetch with `fetch-issue.py get` (Blocking deps
    command from the Jira call section).
-2. Check if the dependent story's code has been merged to the main branch:
-   `git log main --oneline --grep="{key}" -5`.
+2. Check if the dependent story's code has been merged to the default
+   branch: `git log "origin/$DEFAULT_BRANCH" -E --oneline --grep="(^|[^A-Za-z0-9]){key}([^0-9]|$)" -5`.
+   If this command fails, report that dependency's merge status as **Unknown**.
 
-If dependencies are unresolved, **warn the user** but do not block. Report:
+If dependencies are unresolved or have **Unknown** merge status, **warn
+the user** but do not block. Report:
 - Which dependencies are unresolved
 - What risk this presents (merge conflicts, missing APIs, etc.)
 - A recommendation to proceed with caution or wait
