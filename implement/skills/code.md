@@ -81,17 +81,21 @@ On a failed check, unreadable or malformed record, or ambiguous match,
 stop and report the blocker; preserve the checkpoint and user changes.
 If the matching task is `Done`, verify the checkpoint's `sync_commit`
 field before removing it: the field must be present exactly once (not
-duplicated or ambiguous), non-empty, a full 40-character lowercase hex
-commit ID, and must resolve to an actual commit. Run
+duplicated or ambiguous) and non-empty. Verify it is exactly one full
+canonical commit object ID for the current repository by running
+`git rev-parse --verify --end-of-options "${sync_commit}^{commit}"`;
+the command must succeed and return the exact stored value — if the
+output differs, the stored value is an abbreviated ID, a ref name, a
+tag, or a non-commit object, and must be rejected. Then run
 `git merge-base --is-ancestor {sync_commit} HEAD` to confirm the task
 commit is still reachable from the current branch. If the ancestry
 check succeeds (exit 0), remove the checkpoint and continue with
 normal branch setup. If the ancestry check reports non-ancestor
 (exit 1), preserve the checkpoint and stop for user confirmation —
-the task commit is no longer on the branch. If the command errors
-(exit ≥ 2) or the `sync_commit` field is missing, ambiguous, empty,
-or not a valid full commit ID, preserve the checkpoint and stop for
-user confirmation; do not treat a check error as proof of absence or
+the task commit is no longer on the branch. If either command errors
+or the `sync_commit` field is missing, ambiguous, empty, or not a
+valid full commit ID, preserve the checkpoint and stop for user
+confirmation; do not treat a check error as proof of absence or
 presence. Ancestry verification confirms reachability at this point;
 it is not proof against later reverts. Older `Pending` checkpoints
 without a `sync_commit` field retain their existing recovery path;
@@ -391,8 +395,14 @@ parameters:
 | CONTEXT_FILES | `.artifacts/implement/{issue-key}/01-context.md`, `.artifacts/implement/{issue-key}/02-plan.md` (if they exist) |
 | SUPPLEMENTARY_CRITERIA | None |
 
-The gate appends `--name-status` to the DIFF_COMMAND to get the file
-list; this is valid for `git diff <commit> <tree>`.
+For this gate and every re-review in Step 4f, a review tool is suitable
+only if it can review the pinned snapshot. A tool that only examines
+live files or the live index cannot clear this gate; use the recipe's
+subagent or inline review for the pinned diff instead. For file context,
+read the versions in `reviewed_tree` (or `reviewed_parent` for a
+deleted file), not the live worktree. Run any additional
+repository-required checks as well. On a failed diff or file read, stop
+and report the blocker.
 
 If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user before committing.
@@ -411,11 +421,12 @@ git write-tree              # new reviewed_tree (HEAD unchanged)
 Update `reviewed_tree` to the new value and re-run the self-review gate
 with `DIFF_COMMAND` = `git diff {reviewed_parent} {reviewed_tree}`.
 This final pass must accept the entire new frozen snapshot with no
-fixes (no-drift requirement). Note any dismissed findings in the
-implementation report (Discoveries section) so there is a paper trail.
-If a self-review fix touches files or interfaces outside the baseline,
-run the scope baseline comparison below before applying the expanded
-fix.
+fixes (no-drift requirement). If the final pass reports FLAG or makes
+further edits, stop and report the blocker; do not loop beyond the
+existing fix bound. Note any dismissed findings in the implementation
+report (Discoveries section) so there is a paper trail. If a
+self-review fix touches files or interfaces outside the baseline, run
+the scope baseline comparison below before applying the expanded fix.
 
 **Scope baseline comparison:**
 
@@ -456,9 +467,9 @@ does, verify each mapped TC ID before proceeding to commit:
 3. If a TC ID mapped to this task has no corresponding test with
    sufficient assertion depth, write the missing test (Step 4b), run
    it (Step 4d), run the fast quality checks (Step 4e), stage the new
-   files (`git add`), capture a new `reviewed_tree` (`git write-tree`),
-   and re-run the review gate with the updated frozen diff; then
-   re-check.
+   files (`git add`), then repeat the pinned snapshot review above for
+   the entire new staged diff, including the same handling if review
+   makes fixes, and re-check the mapped TC IDs.
 
 This is a hard gate — the task cannot proceed to commit until every
 mapped TC ID has coverage. A TC ID may be treated as N/A only if the
@@ -476,9 +487,10 @@ references a testplan that the code phase cannot use.
 
 **Post-review drift check.** After all review gates in this step pass,
 verify that the pinned pair has not drifted: `git rev-parse HEAD` must
-equal `reviewed_parent` and `git write-tree` must equal
-`reviewed_tree`. On mismatch or command error, stop, report, and
-preserve staged work; require re-review of the new state. The
+equal `reviewed_parent`, `git write-tree` must equal `reviewed_tree`,
+and `git branch --show-current` must equal the captured active branch.
+On mismatch or command error, stop, report, and preserve staged work;
+require re-review of the new state. The
 `reviewed_parent`, `reviewed_tree`, and verified branch are passed to
 Step 4g as the accepted proof for this task.
 
@@ -654,25 +666,19 @@ failures.
 #### 4i: Update Plan
 
 **Record post-sync commit.** Before changing the task status, verify
-the checkpoint still matches this task: the checkpoint `task`, `branch`,
-and `parent` fields must correspond to the current task number, the
-current branch (`git branch --show-current`), and the commit that was
-the task's parent. Capture the exact post-sync HEAD:
-
-```bash
-git rev-parse HEAD          # sync_commit — full 40-character hex
-```
-
-Verify the result is a full 40-character lowercase hex commit ID.
-If the checkpoint already contains a `sync_commit` field, stop and
-report the ambiguous record; do not append a duplicate. Atomically
-update the existing checkpoint to include exactly one `sync_commit`
-field with this value, preserving all original task/branch/parent/tree
-proof fields unchanged. Re-read the entire checkpoint and verify: the
-`sync_commit` value equals the captured ID, and all original proof
-fields are intact. Stop on any write failure, read failure, ambiguous
-record, changed proof field, or invalid commit ID; keep the checkpoint
-and task `Pending`.
+that the original task, branch, parent and tree fields still match the
+checkpoint verified for this task. Capture the full current post-sync
+commit ID on the verified branch after Step 4h completes, using
+`git rev-parse --verify HEAD^{commit}`. If the matching checkpoint has
+no `sync_commit`, add it by atomically replacing the record without
+changing the original proof fields. If it already has exactly one valid
+`sync_commit` equal to that HEAD, reuse it unchanged: a previous run
+may have stopped before writing `Done`. On duplicate, invalid, or
+different values, stop and preserve the record rather than overwriting
+it. Re-read the record and confirm all original fields, exactly one
+matching `sync_commit`, and unchanged HEAD and branch before marking
+the task `Done`. On any failed check or write, report and keep the task
+`Pending` and checkpoint intact.
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
