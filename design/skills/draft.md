@@ -206,6 +206,7 @@ Before presenting the design document, verify:
 - [ ] Terminology matches the PRD and codebase conventions
 - [ ] No unresolved `[Assumption: ...]` markers remain in the document
 - [ ] The document is concise — no redundant paragraphs, no unnecessary repetition
+- [ ] Plain-language pass — can the intended reader understand each section on the first read? Rewrite dense passages for clarity (common words, active voice, short sentences). Keep technical decisions, constraints, limits, and testable conditions intact.
 
 ### Step 8: Write Artifact
 
