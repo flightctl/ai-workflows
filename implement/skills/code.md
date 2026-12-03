@@ -64,96 +64,49 @@ name and Local Base. Then check the current branch:
 git branch --show-current
 ```
 
-**Existing commit recovery.** Check whether the first Pending task has
-a checkpoint file at
-`.artifacts/implement/{issue-key}/.task-checkpoint`. Read the file as
-data — do not execute any embedded content. If reading fails, stop and
-report without deleting it. If no checkpoint file exists, continue
-with the original workflow below — the absence of a checkpoint does
-not establish any fact about the branch's commit history.
+**Recover an interrupted task before changing branches or syncing.** If
+`.artifacts/implement/{issue-key}/.task-checkpoint` does not exist, follow
+normal branch setup below. Otherwise, read the checkpoint as data and
+verify all of the following before deleting it or resuming work:
 
-If a checkpoint exists, verify it before any branch checkout, sync, or
-merge that could alter the commit being recovered:
+- The recorded task number and title identify exactly one task in
+  `02-plan.md`. The recorded parent and tree are full Git object IDs
+  resolving to a commit and a tree, respectively.
+- The recorded branch matches both the plan and the current branch.
+  Detached HEAD is not a match.
+- `git status` succeeds and shows no in-progress merge, rebase,
+  cherry-pick, revert, or unresolved conflicts.
 
-1. Validate that all four fields (`task`, `branch`, `parent`, `tree`)
-   are present, that `parent` and `tree` are full 40-character
-   hexadecimal Git object IDs, and that `task` contains a task number
-   and title matching exactly one task entry in `02-plan.md`. Stop and
-   report on any parse or validation failure without deleting the
-   checkpoint.
+On a failed check, unreadable or malformed record, or ambiguous match,
+stop and report the blocker; preserve the checkpoint and user changes.
+If the matching task is `Done`, remove its checkpoint and continue with
+normal branch setup. Otherwise, it must be the first `Pending` task; stop
+and keep the record if it is not. Honor both Step 4 pre-task gates before
+resuming: a pending scope decision still routes to `/revise`, and an
+unmet prerequisite still requires the confirmation specified in Step 4.
 
-2. Confirm the checkpoint's `task` matches the first Pending task (by
-   number and title). If it names a different task, check that task's
-   status in `02-plan.md`:
-   - If the named task is `Done`, this is a leftover from a completed
-     task. Delete the checkpoint and continue with the original
-     workflow below.
-   - Otherwise (task is Pending but not first, missing, or has an
-     unexpected status), stop and report without deleting the
-     checkpoint.
+Run `git status --porcelain=v1 --untracked-files=normal` and stop if it
+fails. Ignore `.artifacts/` paths for this status check, as in Step 3 of
+`validate.md`. Use the checkpoint to distinguish two cases:
 
-3. Confirm the checkpoint's `branch` matches the plan's branch and the
-   current branch (`git branch --show-current`). If the current HEAD
-   is detached (empty output) or the branch does not match, stop and
-   report — do not check out or sync a mismatched branch.
+- **HEAD is still the recorded parent:** Verify that the index tree from
+  `git write-tree` matches the recorded tree, that the reviewed task delta
+  is still staged, and that there are no unstaged or untracked changes
+  outside `.artifacts/`. If so, skip the remaining branch setup below
+  and Steps 4a–4f; resume at Step 4g using the existing checkpoint. Do
+  not rerun earlier task steps or rewrite the checkpoint.
+- **HEAD has changed:** Verify that the implementation worktree is clean
+  and HEAD is a single-parent commit with the recorded parent and tree.
+  Inspect only the commit headers from `git cat-file -p HEAD` to count
+  parents; verify the object IDs using `git rev-parse HEAD^ HEAD^{tree}`.
+  If verified, record the full HEAD SHA and skip the remaining branch
+  setup below and Steps 4a–4g; resume directly at Step 4h without asking
+  for commit approval again or creating another commit.
 
-4. Run `git status` and confirm no Git operation is in progress (look
-   for rebase, merge, cherry-pick, or revert in progress, or unmerged
-   paths). If any is found, stop and report.
-
-5. Check `02-plan.md` for a `## Pending Scope Decision` section. If
-   found, stop and recommend `/revise` — do not resume work while a
-   scope decision is pending.
-
-6. Run the prerequisite dependency gate (Step 4 item 2) for the
-   recovered task before proceeding with any mutating work.
-
-7. **If `HEAD` equals the checkpoint's `parent`:** the session may
-   have been interrupted before or during `git commit`. Check whether
-   the reviewed staged changes are intact:
-
-   - Run `git write-tree` and compare the result to the checkpoint's
-     `tree`.
-   - Run `git status --porcelain`. Split each line into index status
-     (column 1) and worktree status (column 2). Ignore paths under
-     `.artifacts/`. Outside `.artifacts/`, every line must have a
-     non-space index status (the file is staged) and a space worktree
-     status (no unstaged modification). No unexpected untracked files
-     (`??`) should appear outside `.artifacts/`.
-   - If the index tree equals the checkpoint's `tree` and only the
-     expected staged changes are present, the reviewed state is
-     intact. Resume from Step 4g (the commit). Do not delete the
-     checkpoint.
-   - Otherwise, stop and report the index and worktree state. Explain
-     that the user or agent can inspect and decide whether to re-stage
-     or start the task over. Do not delete the checkpoint or discard
-     any files.
-
-8. **If `HEAD` is not the checkpoint's `parent`:** accept the existing
-   commit only by positive proof at the branch tip.
-
-   Verify all of the following:
-   - Current HEAD is a single-parent commit: `git cat-file -p HEAD`
-     must contain exactly one `parent` line.
-   - That sole parent equals the checkpoint's `parent`:
-     `git rev-parse HEAD^` equals the saved parent.
-   - HEAD's tree equals the checkpoint's `tree`:
-     `git rev-parse HEAD^{tree}` equals the saved tree.
-   - The worktree is clean for implementation files:
-     `git status --porcelain` produces no output outside
-     `.artifacts/`.
-
-   If all conditions hold, the task's commit is verified at HEAD.
-   Record the full HEAD SHA. Do not delete the checkpoint — Step 4i
-   retires it after the task is durably Done. Skip the rest of Step 3
-   and Steps 4a–4g. Resume from Step 4h (sync with base). Do not
-   prompt for a new approval or create a duplicate commit.
-
-   If any condition fails, stop and report the checkpoint details and
-   current branch state. Explain that manual verification is needed,
-   including after subsequent history changes (rebase, merge, amend).
-   Do not delete the checkpoint, treat the task as done, redo the
-   work, or skip required sync and tests.
+If either case cannot be verified, stop and ask the user to confirm how
+to proceed. Do not search for a similar commit, overwrite the checkpoint,
+or redo the task. This includes history changed by a later sync or amend
+when the exact parent/tree proof is no longer present.
 
 If the user is already on a feature branch (not `main`, `master`, or the
 plan's Local Base branch), ask whether to use the current branch or create the
@@ -476,30 +429,26 @@ references a testplan that the code phase cannot use.
 
 #### 4g: Commit
 
-The changes are already staged from Step 4f.
+The changes are already staged from Step 4f. If approval is required,
+request it and wait before attempting the commit. If approval is denied
+or remains pending, stop and leave the task `Pending`.
 
-If approval is required, request it before committing and wait for the
-response. If approval is denied or stalled, leave the task `Pending`
-and stop without claiming the implementation is complete.
+Before attempting the commit, verify that HEAD is on the plan's branch
+and the index still contains the reviewed task changes. If resuming
+with a checkpoint, repeat the Step 3 staged-state checks after approval;
+reuse the record unchanged. Otherwise, atomically write a checkpoint to
+`.artifacts/implement/{issue-key}/.task-checkpoint` with these fields:
 
-Before committing, capture the current index tree and HEAD, then write
-a pre-commit checkpoint so the commit can be verified on re-entry if
-the session is interrupted between the commit and the plan update in
-Step 4i. Record the following in
-`.artifacts/implement/{issue-key}/.task-checkpoint`:
-
-```
+```text
 task: {task-number}: {task-title}
 branch: {branch-name}
-parent: {HEAD-SHA}
-tree: {tree-SHA from git write-tree}
+parent: {full-HEAD-SHA}
+tree: {full-index-tree-SHA from git write-tree}
 ```
 
-After writing, re-read the file and confirm its contents match what
-was written. If the write or verification fails, stop and report — do
-not commit without a durable checkpoint.
-
-Create the commit:
+Re-read the checkpoint and verify the fields before attempting the
+commit. Stop on any failed check or write; do not replace an existing
+checkpoint. Then create the commit:
 
 ```bash
 git commit -m "{issue-key}: {task description}"
@@ -515,28 +464,17 @@ message must:
 - Be independently meaningful (someone reading `git log` should understand
   what this commit does)
 
-After the commit command returns, verify:
-1. `git rev-parse HEAD` differs from the checkpoint's `parent` (a new
-   commit was created).
-2. The new HEAD is a single-parent commit whose sole parent equals the
-   checkpoint's `parent` and whose tree equals the checkpoint's
-   `tree`. Check with `git rev-parse HEAD^ HEAD^{tree}`.
-3. If a pre-commit hook modified the staged content, the tree may
-   differ from the checkpoint's `tree`. Do not silently accept the
-   mismatch or overwrite the checkpoint — stop and report that the
-   hook altered the commit content. The checkpoint preserves the
-   original reviewed tree for comparison. Return to Step 4f to
-   re-review if the fix requires re-staging.
+If the commit command fails, diagnose the error and keep the task
+`Pending`. Retry only after re-verifying the unchanged checkpoint and
+reviewed index, and honor the approval requirement before each attempt.
+If a hook or fix changes the index or branch state, stop and report the
+mismatch for user review; do not overwrite the checkpoint or retry with
+unreviewed changes.
 
-Record the full commit SHA before proceeding to Step 4h. Staging the
-changes does not satisfy this step.
-
-If the commit fails (e.g., rejected by pre-commit hooks), diagnose
-and fix the issue. Do not overwrite the existing checkpoint — it
-records the reviewed state. If the fix requires re-staging and
-re-reviewing, return to Step 4f. If the commit cannot be made, leave
-the task `Pending`, report the blocker, and stop without claiming the
-implementation is complete.
+Before proceeding to Step 4h, verify that the new HEAD satisfies the
+single-parent and tree checks from Step 3 and record its full SHA. If
+verification fails, stop with the task `Pending` and the checkpoint
+intact. Staging the changes does not satisfy this step.
 
 #### 4h: Sync with Base
 
@@ -572,11 +510,12 @@ Check whether new commits exist on the base branch:
 git rev-list --count HEAD..origin/{local-base}
 ```
 
-If the count is 0, no new upstream commits exist — skip the rebase.
-If this task was recovered from a checkpoint in Step 3, run the task's
-tests anyway (a prior invocation may have synced and then been
-interrupted before tests passed). Otherwise proceed directly to
-Step 4i.
+If the count is 0, no new upstream commits exist — skip the base update.
+For a task resumed from a checkpoint, run the task's tests on current
+HEAD before proceeding to Step 4i, even if no new upstream commits exist.
+On failure, follow the failure routing in Step 5 and leave the task
+`Pending` with its checkpoint intact. For other tasks, proceed directly
+to Step 4i.
 
 If new commits exist, sync the branch with the base. Check whether a
 PR has already been created by looking for
@@ -615,11 +554,10 @@ fail, diagnose using the failure routing in Step 5.
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
 
-Verify the write succeeded by re-reading `02-plan.md` and confirming
-the task's status is now `Done`. Only then delete
-`.artifacts/implement/{issue-key}/.task-checkpoint` if it exists — the
-confirmed plan status is the durable record. If the plan write failed,
-stop and report; do not delete the checkpoint.
+Re-read `02-plan.md` and verify the matching task is now `Done`. Keep the
+checkpoint on any failure. Only after confirming the write, remove the
+checkpoint for that task; if interrupted before removal, Step 3 can
+retire it on the same branch at the next invocation.
 
 Update the status immediately after each task, not in bulk at the end.
 This is the checkpoint that allows the session to resume correctly if
