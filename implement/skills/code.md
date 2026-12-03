@@ -412,8 +412,9 @@ frozen diff cannot certify the new state. Regardless of the gate's
 re-review result when fixes were made: re-run the task-scoped tests
 (Step 4d) and fast quality checks (Step 4e) to verify the fixes; if
 any check modified files (e.g. a formatter), re-run the task-scoped
-tests to confirm the final state passes. After all mutating operations
-finish, stage the intended final task edits — including any formatter
+tests to confirm the final state passes. Once the required checks pass
+and all mutating operations finish, stage only the intended final task
+edits — including any formatter
 changes to those files — and verify the staged bytes are the tested
 version (no worktree-vs-index delta for those files). Capture a new
 pair:
@@ -472,8 +473,9 @@ does, verify each mapped TC ID before proceeding to commit:
    sufficient assertion depth, write the missing test (Step 4b), run
    it (Step 4d), run the fast quality checks (Step 4e); if any check
    modified files, re-run Step 4d (same sequencing as the gate-fix
-   path above). After mutating operations finish, stage all intended
-   final task edits — new tests and any formatter changes to
+   path above). Once the required checks pass and all mutating
+   operations finish, stage only the intended final task edits — new
+   tests and any formatter changes to
    already-staged task files — and verify the staged bytes match the
    tested version (same worktree-vs-index check as the gate-fix
    path). Repeat the pinned snapshot review above for the entire new
