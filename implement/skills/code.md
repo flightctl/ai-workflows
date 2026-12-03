@@ -472,10 +472,13 @@ does, verify each mapped TC ID before proceeding to commit:
    sufficient assertion depth, write the missing test (Step 4b), run
    it (Step 4d), run the fast quality checks (Step 4e); if any check
    modified files, re-run Step 4d (same sequencing as the gate-fix
-   path above). Stage the new files after mutating operations finish
-   (`git add`), then repeat the pinned snapshot review above for the
-   entire new staged diff, including the same handling if review
-   makes fixes, and re-check the mapped TC IDs.
+   path above). After mutating operations finish, stage all intended
+   final task edits — new tests and any formatter changes to
+   already-staged task files — and verify the staged bytes match the
+   tested version (same worktree-vs-index check as the gate-fix
+   path). Repeat the pinned snapshot review above for the entire new
+   staged diff, including the same handling if review makes fixes,
+   and re-check the mapped TC IDs.
 
 This is a hard gate — the task cannot proceed to commit until every
 mapped TC ID has coverage. A TC ID may be treated as N/A only if the
