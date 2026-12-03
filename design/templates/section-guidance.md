@@ -7,6 +7,8 @@ This file is read during the `/draft` phase. It is not included in the final out
 
 These apply across all sections:
 
+- **Audience.** Engineers and test reviewers who know the product but may not know this part of the code. Explain the decision first, then give enough detail to implement and test it.
+- **Plain language.** Write for an international team — English may not be every reader's first language. Lead with the main point. Use common words, active voice, one main idea per sentence, and short paragraphs. Avoid idioms and filler. Expand unfamiliar acronyms on first use. Preserve exact technical terms, constraints, and testable conditions. Cut repetition, not detail readers need to make or verify decisions.
 - **Favor conciseness.** Long design documents don't get read. Every sentence should earn its place.
 - Write in third person, present tense.
 - **Be specific.** No vague language: "efficient data structure" → name the structure. "Appropriate caching" → specify the cache strategy and invalidation approach. "Standard error handling" → define the error taxonomy.
