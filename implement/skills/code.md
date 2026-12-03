@@ -80,17 +80,18 @@ verify all of the following before deleting it or resuming work:
 On a failed check, unreadable or malformed record, or ambiguous match,
 stop and report the blocker; preserve the checkpoint and user changes.
 If the matching task is `Done`, verify the checkpoint's `sync_commit`
-field before removing it: the field must be present, non-empty, a full
-40-character hex commit ID, and must resolve to an actual commit. Run
+field before removing it: the field must be present exactly once (not
+duplicated or ambiguous), non-empty, a full 40-character lowercase hex
+commit ID, and must resolve to an actual commit. Run
 `git merge-base --is-ancestor {sync_commit} HEAD` to confirm the task
 commit is still reachable from the current branch. If the ancestry
 check succeeds (exit 0), remove the checkpoint and continue with
 normal branch setup. If the ancestry check reports non-ancestor
 (exit 1), preserve the checkpoint and stop for user confirmation —
 the task commit is no longer on the branch. If the command errors
-(exit ≥ 2) or the `sync_commit` field is missing, empty, or not a
-valid full commit ID, preserve the checkpoint and stop for user
-confirmation; do not treat a check error as proof of absence or
+(exit ≥ 2) or the `sync_commit` field is missing, ambiguous, empty,
+or not a valid full commit ID, preserve the checkpoint and stop for
+user confirmation; do not treat a check error as proof of absence or
 presence. Ancestry verification confirms reachability at this point;
 it is not proof against later reverts. Older `Pending` checkpoints
 without a `sync_commit` field retain their existing recovery path;
@@ -357,35 +358,64 @@ Do not run the full validation suite here — save expensive checks
 
 #### 4f: Code Review
 
-Stage the task's changes first — the review and commit steps both
-operate on the staged diff:
+Stage the task's changes first:
 
 ```bash
 git add {specific files}
 ```
 
-Run the self-review gate on the staged changes.
+**Pin the snapshot before review.** Before running any review gate,
+capture the exact state to be certified:
+
+```bash
+git rev-parse HEAD          # reviewed_parent
+git write-tree              # reviewed_tree
+git branch --show-current   # must match plan branch
+```
+
+Stop on any capture or command error; report and preserve staged work.
+Verify the branch matches the plan and the task matches the current
+task number. The review below uses the frozen diff
+`git diff {reviewed_parent} {reviewed_tree}` so its acceptance
+certifies this immutable pair, independent of subsequent live staging.
+
+Run the self-review gate on the pinned snapshot.
 
 Read and follow `../../_shared/recipes/self-review-gate.md` with these
 parameters:
 
 | Parameter | Value |
 |-----------|-------|
-| DIFF_COMMAND | `git diff --cached` |
+| DIFF_COMMAND | `git diff {reviewed_parent} {reviewed_tree}` |
 | MAX_ROUNDS | `1` |
 | CONTEXT_FILES | `.artifacts/implement/{issue-key}/01-context.md`, `.artifacts/implement/{issue-key}/02-plan.md` (if they exist) |
 | SUPPLEMENTARY_CRITERIA | None |
 
+The gate appends `--name-status` to the DIFF_COMMAND to get the file
+list; this is valid for `git diff <commit> <tree>`.
+
 If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user before committing.
 
-If the gate made code fixes, re-stage the affected files, then re-run
-the task-scoped tests (Step 4d) and fast quality checks (Step 4e) to
-verify the fixes. Only proceed to commit once checks pass. Note any
-dismissed findings in the implementation report (Discoveries section)
-so there is a paper trail. If a self-review fix touches files or
-interfaces outside the baseline, run the scope baseline comparison
-below before applying the expanded fix.
+If the gate made code fixes, its internal re-review of the original
+frozen diff cannot certify the new state. Regardless of the gate's
+re-review result when fixes were made: re-stage only the intended fix
+files, then re-run the task-scoped tests (Step 4d) and fast quality
+checks (Step 4e) to verify the fixes. Only after checks pass, capture
+a new pair:
+
+```bash
+git write-tree              # new reviewed_tree (HEAD unchanged)
+```
+
+Update `reviewed_tree` to the new value and re-run the self-review gate
+with `DIFF_COMMAND` = `git diff {reviewed_parent} {reviewed_tree}`.
+This final pass must accept the entire new frozen snapshot with no
+fixes (no-drift requirement). Note any dismissed findings in the
+implementation report (Discoveries section) so there is a paper trail.
+If a self-review fix touches files or interfaces outside the baseline,
+run the scope baseline comparison below before applying the expanded
+fix.
 
 **Scope baseline comparison:**
 
@@ -426,7 +456,9 @@ does, verify each mapped TC ID before proceeding to commit:
 3. If a TC ID mapped to this task has no corresponding test with
    sufficient assertion depth, write the missing test (Step 4b), run
    it (Step 4d), run the fast quality checks (Step 4e), stage the new
-   files (`git add`), re-run the review gate, then re-check.
+   files (`git add`), capture a new `reviewed_tree` (`git write-tree`),
+   and re-run the review gate with the updated frozen diff; then
+   re-check.
 
 This is a hard gate — the task cannot proceed to commit until every
 mapped TC ID has coverage. A TC ID may be treated as N/A only if the
@@ -442,45 +474,36 @@ mappings but `testplan.md` is missing, unreadable, or malformed (no
 parseable TC IDs), stop and report the inconsistency — the plan
 references a testplan that the code phase cannot use.
 
-**Capture reviewed state.** After all review gates in this step pass,
-record the reviewed snapshot before proceeding to commit:
-
-```bash
-git rev-parse HEAD          # reviewed_parent
-git write-tree              # reviewed_tree
-git branch --show-current   # must match plan branch
-```
-
-These three values — `reviewed_parent`, `reviewed_tree`, and the
-verified branch — bind the accepted review to the exact staged
-snapshot that was reviewed. They are used in Step 4g to prevent
-unreviewed changes from entering the commit. If the self-review gate
-made fixes that were re-staged (the re-stage and re-test cycle earlier
-in this step), the snapshot captured here already reflects those fixes,
-because the capture runs after the final re-stage and re-test pass.
+**Post-review drift check.** After all review gates in this step pass,
+verify that the pinned pair has not drifted: `git rev-parse HEAD` must
+equal `reviewed_parent` and `git write-tree` must equal
+`reviewed_tree`. On mismatch or command error, stop, report, and
+preserve staged work; require re-review of the new state. The
+`reviewed_parent`, `reviewed_tree`, and verified branch are passed to
+Step 4g as the accepted proof for this task.
 
 #### 4g: Commit
 
-The changes are already staged from Step 4f. If approval is required,
-request it and wait before attempting the commit. If approval is denied
-or remains pending, stop and leave the task `Pending`.
+Determine which path applies before referencing review state:
 
-**Verify reviewed state before checkpoint.** Before creating a new
-checkpoint or attempting the commit, verify that the index has not
-changed since the review passed in Step 4f. Run `git rev-parse HEAD`
-and `git write-tree` and compare both against the `reviewed_parent`
-and `reviewed_tree` captured at the end of Step 4f. Also confirm the
-current branch matches the plan. If any value differs, the staged
-content is not the content that was reviewed: stop, leave the task
-`Pending`, preserve the user's working-tree changes, and require the
-new staged diff to go through Step 4f review (and renewed approval
-when required) before retrying. Do not silently re-stage, unstage,
-substitute a different snapshot, or create a checkpoint for the
-unreviewed state.
+**Fresh task (no checkpoint from Step 3).**
 
-If resuming with a checkpoint, repeat the Step 3 staged-state checks
-after approval; the checkpoint already records the reviewed IDs — reuse
-the record unchanged. Otherwise, atomically write a checkpoint to
+The `reviewed_parent`, `reviewed_tree`, and verified branch from
+Step 4f are the accepted proof for this task. If approval is required,
+request it and wait before proceeding. If approval is denied or remains
+pending, stop and leave the task `Pending`.
+
+After approval, verify the state has not changed: run
+`git rev-parse HEAD` and `git write-tree` and confirm they equal
+`reviewed_parent` and `reviewed_tree` respectively; confirm the current
+branch matches the plan. If any value differs, the staged content is
+not the content that was reviewed: stop, leave the task `Pending`,
+preserve the user's working-tree changes, and require the new staged
+diff to go through Step 4f review (and renewed approval when required)
+before retrying. Do not silently re-stage, unstage, substitute a
+different snapshot, or create a checkpoint for the unreviewed state.
+
+Atomically write a checkpoint to
 `.artifacts/implement/{issue-key}/.task-checkpoint` with these fields,
 using the `reviewed_parent` and `reviewed_tree` values from Step 4f
 (never fresh reads from the live index):
@@ -492,17 +515,36 @@ parent: {reviewed_parent}
 tree: {reviewed_tree}
 ```
 
-Re-read the checkpoint and verify the fields before attempting the
-commit. Stop on any failed check or write; do not replace an existing
+Re-read the checkpoint and verify the fields match the accepted Step 4f
+values. Stop on any failed check or write; do not replace an existing
 checkpoint.
 
-**Final equality check.** Immediately before attempting the commit,
-verify that `git rev-parse HEAD` equals the checkpoint `parent` and
-`git write-tree` equals the checkpoint `tree`. This check applies on
-every attempt, including staged resume or retry using the existing
-proof. On mismatch, leave the task `Pending`, preserve the checkpoint
-and user changes, and require the new staged diff to go through
-Step 4f review and renewed approval before retrying. Then create the
+**Staged resume (checkpoint exists from Step 3).**
+
+Step 3 already verified the checkpoint and skipped Steps 4a–4f; the
+checkpoint is the only proof for this task. If approval is required,
+request it and wait. After approval, repeat the Step 3 staged-state
+checks including branch verification: `git rev-parse HEAD` must equal
+the checkpoint `parent`, `git write-tree` must equal the checkpoint
+`tree`, and the current branch must match the checkpoint `branch`. On
+mismatch, leave the task `Pending`, preserve the checkpoint and user
+changes, and require the new staged diff to go through Step 4f review
+and renewed approval; do not auto-stage, replace the checkpoint, or
+restart without asking. If the existing checkpoint differs from the
+expected state, stop and ask the user before any restart.
+
+**Both paths — final pre-commit check.**
+
+Immediately before attempting the commit, verify that
+`git rev-parse HEAD` equals the checkpoint `parent`, `git write-tree`
+equals the checkpoint `tree`, and the current branch matches the
+checkpoint `branch`. This check applies on every attempt, including
+each retry. On mismatch, leave the task `Pending`, preserve the
+checkpoint and user changes, and require the new staged diff to go
+through Step 4f review and renewed approval before retrying. No commit
+on errors or mismatch; no auto-restaging or replacing an existing
+checkpoint; no lost user changes. A changed snapshot requires
+deliberate re-review and fresh approval where needed. Then create the
 commit:
 
 ```bash
@@ -521,7 +563,7 @@ message must:
 
 If the commit command fails, diagnose the error and keep the task
 `Pending`. Retry only after re-verifying the unchanged checkpoint and
-the final equality check, and honor the approval requirement before
+the final pre-commit check, and honor the approval requirement before
 each attempt. If a hook or fix changes the index or branch state, stop
 and report the mismatch for user review; do not overwrite the
 checkpoint or retry with unreviewed changes.
@@ -611,25 +653,35 @@ failures.
 
 #### 4i: Update Plan
 
-**Record post-sync commit.** Before changing the task status, append
-the current post-sync commit identity to the existing checkpoint
-without modifying the original task/branch/parent/tree proof:
+**Record post-sync commit.** Before changing the task status, verify
+the checkpoint still matches this task: the checkpoint `task`, `branch`,
+and `parent` fields must correspond to the current task number, the
+current branch (`git branch --show-current`), and the commit that was
+the task's parent. Capture the exact post-sync HEAD:
 
-```text
-sync_commit: {full-HEAD-SHA from git rev-parse HEAD}
+```bash
+git rev-parse HEAD          # sync_commit — full 40-character hex
 ```
 
-Re-read the checkpoint and verify the `sync_commit` field was written
-correctly and contains a full 40-character hex commit ID. Stop on any
-write or read failure; keep the checkpoint and task `Pending`.
+Verify the result is a full 40-character lowercase hex commit ID.
+If the checkpoint already contains a `sync_commit` field, stop and
+report the ambiguous record; do not append a duplicate. Atomically
+update the existing checkpoint to include exactly one `sync_commit`
+field with this value, preserving all original task/branch/parent/tree
+proof fields unchanged. Re-read the entire checkpoint and verify: the
+`sync_commit` value equals the captured ID, and all original proof
+fields are intact. Stop on any write failure, read failure, ambiguous
+record, changed proof field, or invalid commit ID; keep the checkpoint
+and task `Pending`.
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
 
-Re-read `02-plan.md` and verify the matching task is now `Done`. Keep the
-checkpoint on any failure. Only after confirming the write, remove the
-checkpoint for that task; if interrupted before removal, Step 3 can
-retire it on the same branch at the next invocation.
+Re-read `02-plan.md` and verify the matching task is now `Done`. Keep
+the checkpoint on any failure. Only after confirming the write, remove
+the checkpoint for that task; if interrupted before removal, Step 3
+verifies the `sync_commit` ancestry before retiring a `Done`
+checkpoint.
 
 Update the status immediately after each task, not in bulk at the end.
 This is the checkpoint that allows the session to resume correctly if
