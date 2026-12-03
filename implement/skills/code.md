@@ -510,12 +510,12 @@ Check whether new commits exist on the base branch:
 git rev-list --count HEAD..origin/{local-base}
 ```
 
-If the count is 0, no new upstream commits exist — skip the base update.
-For a task resumed from a checkpoint, run the task's tests on current
-HEAD before proceeding to Step 4i, even if no new upstream commits exist.
-On failure, follow the failure routing in Step 5 and leave the task
-`Pending` with its checkpoint intact. For other tasks, proceed directly
-to Step 4i.
+If the count command fails, report the error and stop. Do not infer the
+base is current from missing output.
+
+If the count is 0, skip the base update. For a task not resumed from a
+checkpoint, proceed directly to Step 4i. For a resumed task, re-run the
+task's tests on current HEAD before proceeding.
 
 If new commits exist, sync the branch with the base. Check whether a
 PR has already been created by looking for
@@ -548,6 +548,11 @@ fail, diagnose using the failure routing in Step 5.
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
    resolution as appropriate, then re-run the task's tests
+
+For any task resumed from a checkpoint, proceed to Step 4i only after the
+task's tests pass on current HEAD. If the tests fail or are interrupted,
+leave the task `Pending` and keep the checkpoint. Use Step 5 to diagnose
+failures.
 
 #### 4i: Update Plan
 
