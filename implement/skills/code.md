@@ -409,10 +409,14 @@ present the findings to the user before committing.
 
 If the gate made code fixes, its internal re-review of the original
 frozen diff cannot certify the new state. Regardless of the gate's
-re-review result when fixes were made: re-stage only the intended fix
-files, then re-run the task-scoped tests (Step 4d) and fast quality
-checks (Step 4e) to verify the fixes. Only after checks pass, capture
-a new pair:
+re-review result when fixes were made: re-run the task-scoped tests
+(Step 4d) and fast quality checks (Step 4e) to verify the fixes; if
+any check modified files (e.g. a formatter), re-run the task-scoped
+tests to confirm the final state passes. After all mutating operations
+finish, stage the intended final task edits — including any formatter
+changes to those files — and verify the staged bytes are the tested
+version (no worktree-vs-index delta for those files). Capture a new
+pair:
 
 ```bash
 git write-tree              # new reviewed_tree (HEAD unchanged)
@@ -466,9 +470,11 @@ does, verify each mapped TC ID before proceeding to commit:
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
    sufficient assertion depth, write the missing test (Step 4b), run
-   it (Step 4d), run the fast quality checks (Step 4e), stage the new
-   files (`git add`), then repeat the pinned snapshot review above for
-   the entire new staged diff, including the same handling if review
+   it (Step 4d), run the fast quality checks (Step 4e); if any check
+   modified files, re-run Step 4d (same sequencing as the gate-fix
+   path above). Stage the new files after mutating operations finish
+   (`git add`), then repeat the pinned snapshot review above for the
+   entire new staged diff, including the same handling if review
    makes fixes, and re-check the mapped TC IDs.
 
 This is a hard gate — the task cannot proceed to commit until every
