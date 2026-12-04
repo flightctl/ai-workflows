@@ -251,6 +251,48 @@ else
   fail "prd revise does not handle returned edited candidate"
 fi
 
+# Freshness: CANDIDATE must NOT point at canonical 03-prd.md (stale on disk)
+if grep -q 'CANDIDATE=.artifacts/prd/{issue-key}/03-prd-staged.md' "$PRD_REVISE"; then
+  pass "prd revise CANDIDATE uses staging file (not stale canonical)"
+else
+  fail "prd revise CANDIDATE still points at canonical 03-prd.md (stale read)"
+fi
+
+# Staging: must write revised content to staging file before recipe
+if grep -q "03-prd-staged.md" "$PRD_REVISE" && grep -q "read the current revised content" "$PRD_REVISE"; then
+  pass "prd revise stages revised content to distinct file before scan"
+else
+  fail "prd revise missing staging write of revised content"
+fi
+
+# Selection: on skip/no-findings/incomplete the revised PRD must survive
+if grep -q "staged revised PRD" "$PRD_REVISE" || grep -q "unchanged revised PRD" "$PRD_REVISE"; then
+  pass "prd revise preserves revised PRD on skip/no-findings/incomplete"
+else
+  fail "prd revise may lose revised content on skip/no-findings"
+fi
+
+# Guard: pre-revision content must never substitute for revised
+if grep -q "pre-revision content on disk is" "$PRD_REVISE" && grep -q "never substituted" "$PRD_REVISE"; then
+  pass "prd revise explicitly guards against pre-revision substitution"
+else
+  fail "prd revise missing guard against pre-revision substitution"
+fi
+
+# Canonical save stays in Step 5
+if grep -A2 "### Step 5:" "$PRD_REVISE" | grep -q "Overwrite.*03-prd.md"; then
+  pass "prd revise canonical 03-prd.md save remains in Step 5"
+else
+  fail "prd revise canonical save moved out of Step 5"
+fi
+
+# Cleanup: staging file deleted after Step 5
+if grep -q "03-prd-staged" "$PRD_REVISE" && grep -q "after Step 5" "$PRD_REVISE"; then
+  pass "prd revise cleans up staging file after Step 5"
+else
+  fail "prd revise does not clean up staging file"
+fi
+
 # --- Integration in design/skills/revise.md ---
 echo
 echo "-- Design revise.md integration --"
