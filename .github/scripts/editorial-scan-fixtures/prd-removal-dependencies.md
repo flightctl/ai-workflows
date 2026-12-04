@@ -43,6 +43,8 @@ service, which delivers alerts and status updates to fleet operators.
   deployment environment.
 - Webhook endpoints must respond within 10 seconds or the delivery
   is marked as failed and retried up to 3 times.
+- Push notification delivery requires device registration tokens
+  managed by the mobile platform SDK (see FR-6).
 
 ## 6. Acceptance Criteria
 

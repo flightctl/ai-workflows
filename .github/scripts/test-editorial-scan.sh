@@ -475,17 +475,24 @@ if [ -f "$FIXTURE_6" ]; then
   else
     fail "fixture missing tombstoned requirement"
   fi
-  # FR-5 references FR-3 (shared dependency)
-  if grep -q "see FR-3" "$FIXTURE_5" 2>/dev/null || grep -q "FR-3" "$FIXTURE_6"; then
-    pass "fixture contains cross-reference for dependency analysis"
+  # FR-5 references FR-3 in the same fixture (shared dependency) —
+  # verify "see FR-3" appears in the FR-5 definition context, not elsewhere
+  if grep -B1 "see FR-3" "$FIXTURE_6" | grep -q "FR-5"; then
+    pass "fixture contains FR-5 → FR-3 cross-reference (shared dependency)"
   else
-    fail "fixture missing cross-reference for dependency analysis"
+    fail "fixture missing FR-5 → FR-3 cross-reference in FR-5 context"
   fi
   # NFR-3 references FR-4 (potential exclusive dependency)
   if grep -q "NFR-3" "$FIXTURE_6" && grep -q "FR-4" "$FIXTURE_6"; then
     pass "fixture contains exclusive dependency candidate (NFR-3 → FR-4)"
   else
     fail "fixture missing exclusive dependency candidate"
+  fi
+  # Earlier-round leftover: constraint references removed FR-6
+  if grep -q "see FR-6" "$FIXTURE_6"; then
+    pass "fixture contains leftover referencing removed FR-6 (earlier-round cleanup)"
+  else
+    fail "fixture missing leftover tied to recorded FR-6 removal"
   fi
 else
   fail "prd-removal-dependencies.md fixture missing"
@@ -510,6 +517,79 @@ if [ -f "$FIXTURE_7" ]; then
 else
   fail "design-ambiguous-dependency.md fixture missing"
 fi
+
+# Scenario 8: Genuinely clean PRD — no drift, no contradictions, no removals
+FIXTURE_8="$FIXTURES_DIR/prd-clean-no-removals.md"
+if [ -f "$FIXTURE_8" ]; then
+  pass "prd-clean-no-removals.md fixture exists"
+  # Must have no tombstones or removal history
+  if ! grep -q "~~" "$FIXTURE_8"; then
+    pass "clean fixture has no tombstones or removal history"
+  else
+    fail "clean fixture unexpectedly contains tombstones"
+  fi
+  # Must have no internal terminology drift
+  if ! grep -qE "(fleet manager.*fleet controller|fleet controller.*fleet manager)" "$FIXTURE_8"; then
+    pass "clean fixture has no terminology drift"
+  else
+    fail "clean fixture unexpectedly contains terminology drift"
+  fi
+else
+  fail "prd-clean-no-removals.md fixture missing"
+fi
+
+# --- Dependency-only path ---
+echo
+echo "-- Dependency-only path in recipe --"
+# Recipe must allow dependency analysis even when no editorial findings exist
+if grep -q "skip Steps 4 and 5 but still" "$RECIPE" && grep -q "proceed to Step 6" "$RECIPE"; then
+  pass "recipe reaches dependency analysis with no editorial findings"
+else
+  fail "recipe short-circuits before dependency analysis on no findings"
+fi
+
+# Recipe must require documented evidence for dependency analysis triggers
+if grep -qi "earlier explicit removal record" "$RECIPE" || grep -qi "tombstone" "$RECIPE"; then
+  pass "recipe triggers dependency analysis from earlier removal evidence"
+else
+  fail "recipe missing earlier-removal trigger for dependency analysis"
+fi
+
+# Step 6 itself must admit earlier removal records, not only current changes
+STEP6_HEADER=$(sed -n '/^### Step 6:/,/^### Step [78]/p' "$RECIPE" | head -20)
+if echo "$STEP6_HEADER" | grep -q "earlier explicit removal record"; then
+  pass "Step 6 admits earlier removal records as scan evidence"
+else
+  fail "Step 6 gates only on current approved changes (misses earlier removals)"
+fi
+
+# Step 6 must have an explicit no-evidence skip path
+if echo "$STEP6_HEADER" | grep -qi "no evidence of removal"; then
+  pass "Step 6 has explicit no-evidence skip path"
+else
+  fail "Step 6 missing explicit no-evidence skip path"
+fi
+
+# Negative: restoring the old Step 6 guard must fail the Step 6 assertion
+RECIPE_TMP=$(mktemp)
+cp "$RECIPE" "$RECIPE_TMP"
+sed -i '/^### Step 6:/,/^For each identified removal/{
+  /^### Step 6:/!{/^For each identified removal/!d}
+}' "$RECIPE_TMP"
+# Insert old guard after Step 6 heading
+sed -i '/^### Step 6:/a\
+\
+When a currently approved change (from the calling phase or a resolved\
+contradiction in Step 5) removes scope, a section, a requirement, or\
+a referenced concept from the candidate, scan the entire candidate for\
+dependencies on the removed content:' "$RECIPE_TMP"
+OLD_STEP6=$(sed -n '/^### Step 6:/,/^### Step [78]/p' "$RECIPE_TMP" | head -20)
+if echo "$OLD_STEP6" | grep -q "earlier explicit removal record"; then
+  fail "negative check: old Step 6 guard should NOT mention earlier removal records"
+else
+  pass "negative check: old Step 6 guard correctly rejected (no earlier removal records)"
+fi
+rm -f "$RECIPE_TMP"
 
 # --- Version checks ---
 echo

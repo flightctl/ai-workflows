@@ -99,8 +99,15 @@ For each finding:
 Discard speculative or low-evidence observations. Prefer fewer,
 well-substantiated findings over exhaustive enumeration.
 
-If no findings survive classification, return the candidate unchanged
-with an empty-findings summary (see Step 8).
+If no findings survive classification, skip Steps 4 and 5 but still
+proceed to Step 6 (Removal Dependency Analysis). Dependency analysis
+runs whenever the calling phase's approved changes, a scope-removing
+driver decision, or an earlier explicit removal record (such as a
+tombstone) indicate removed content — even when there are no
+editorial wording or contradiction findings and even when the
+optional `PRE_EDIT_SNAPSHOT` is absent. Only after Step 6 also
+finds no dependencies should the recipe return the candidate
+unchanged with a no-findings summary (see Step 8).
 
 ### Step 4: Present Findings for Approval
 
@@ -165,9 +172,22 @@ deferred in the summary.
 
 ### Step 6: Removal Dependency Analysis
 
-When a currently approved change (from the calling phase or a resolved
-contradiction in Step 5) removes scope, a section, a requirement, or
-a referenced concept from the candidate, scan the entire candidate for
+Scan when any of these evidence sources indicate removed content:
+
+- A currently approved change from the calling phase or a resolved
+  contradiction in Step 5 that removes scope, a section, a
+  requirement, or a referenced concept
+- An earlier explicit removal record already present in the
+  candidate, such as a tombstone (`~~FR-N:~~ Removed — {reason}`)
+  or a documented scope removal from a prior round
+
+When no evidence of removal exists from any source — no current
+approved removal, no resolved contradiction that removed content,
+and no earlier removal records in the candidate — skip this step
+and proceed to Step 7 (or to the no-findings return when Steps 4–5
+were also skipped).
+
+For each identified removal, scan the entire candidate for
 dependencies on the removed content:
 
 - **Prerequisites and criteria** that reference the removed content
