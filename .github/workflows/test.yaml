@@ -57,6 +57,15 @@ jobs:
           persist-credentials: false
       - run: bash .github/scripts/test-aiw-update.sh
 
+  editorial-scan-tests:
+    name: Editorial Scan Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/test-editorial-scan.sh
+
   unit-tests:
     name: Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04

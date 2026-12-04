@@ -332,6 +332,23 @@ feedback), apply them in this order:
 **Update the local artifact:** Update
 `.artifacts/design/{issue-key}/03-design.md`.
 
+**Editorial consistency resolution:** If the approved changes above
+included design-document-body edits (not clarification-only replies,
+rejections, no-ops, or testplan/task breakdown-only changes), read
+and follow `../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/design/{issue-key}/03-design.md`,
+`SCAN_CONTEXT=respond-step4`. If the recipe returns an edited
+candidate, overwrite `.artifacts/design/{issue-key}/03-design.md`
+with the returned content before proceeding to provenance capture.
+The decomposition impact assessment (Step 6) and any subsequent
+reconciliation consume this final candidate through the normal
+workflow — do not re-run the editorial recipe on the same candidate.
+Include the resolution summary in Step 7's report to the user,
+separately from the list of approved changes. If the recipe file
+is unavailable or the resolution is incomplete, continue normally
+with the unchanged candidate and note the status in the summary.
+
 Read and follow `../../_shared/recipes/capture-provenance-event.md` with
 `WORKFLOW=design`, `ISSUE_KEY={issue-key}`, `PHASE=respond`,
 `AUTHORING_MODE=skill`.
