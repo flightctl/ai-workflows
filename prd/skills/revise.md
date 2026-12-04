@@ -70,6 +70,17 @@ After applying changes, verify:
 - If any revision introduces design details (specific API fields, internal architecture, code-level mechanisms, or non-user-observable behavior), flag them and elevate to user-facing capabilities per the "No design details" hard limit in `../guidelines.md`.
 - If any `[Assumption: ...]` markers were introduced during this revision, resolve them with the user before saving — the published PRD should contain no assumption markers.
 
+**Editorial consistency scan (report-only pilot):** If the changes
+applied in Step 3 included document-body edits (not a no-op or
+rejection), read and follow
+`../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=prd`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/prd/{issue-key}/03-prd.md`,
+`SCAN_CONTEXT=revise-consistency-check`. Include the returned summary
+block in Step 6's presentation, separately from the revision summary.
+If the recipe file is unavailable or the scan is incomplete, continue
+normally and note the status in the presentation.
+
 ### Step 5: Update Artifact
 
 Overwrite `.artifacts/prd/{issue-key}/03-prd.md` with the revised PRD.

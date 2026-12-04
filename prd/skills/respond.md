@@ -212,6 +212,17 @@ synthesize the discussion into a proposed resolution:
 **Update the local artifact:** Update `.artifacts/prd/{issue-key}/03-prd.md`
 in the source repo.
 
+**Editorial consistency scan (report-only pilot):** If the approved
+changes above included document-body edits (not clarification-only
+replies, rejections, or no-ops), read and follow
+`../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=prd`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/prd/{issue-key}/03-prd.md`,
+`SCAN_CONTEXT=respond-step4`. Include the returned summary block in
+Step 6's report to the user, separately from the list of approved
+changes. If the recipe file is unavailable or the scan is incomplete,
+continue normally and note the status in the summary.
+
 Read and follow `../../_shared/recipes/capture-provenance-event.md` with
 `WORKFLOW=prd`, `ISSUE_KEY={issue-key}`, `PHASE=respond`,
 `AUTHORING_MODE=skill`.

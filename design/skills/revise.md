@@ -256,6 +256,18 @@ After all reconciliation edits, reapply the canonical seven `[DOCS]`
 criteria from `decompose.md` to each edited `[DOCS]` story before
 proceeding to Step 5.
 
+**Editorial consistency scan (report-only pilot):** If the changes
+applied in Step 3 included design-document-body edits (not a no-op,
+rejection, or decomposition/testplan/task-breakdown-only changes),
+read and follow
+`../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/design/{issue-key}/03-design.md`,
+`SCAN_CONTEXT=revise-consistency-check`. Include the returned summary
+block in Step 6's presentation, separately from the revision summary.
+If the recipe file is unavailable or the scan is incomplete, continue
+normally and note the status in the presentation.
+
 ### Step 5: Update Artifacts
 
 Overwrite the affected artifact files.
