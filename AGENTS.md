@@ -95,7 +95,7 @@ _shared/
     capture-provenance-event.md   # Append session-local provenance on doc-mutating phases
     e2e-coverage-policy.md        # E2E test coverage policy discovery and resolution (used by ui-implement)
     phase-override-resolution.md  # Project-level phase override lookup and activation
-    editorial-consistency-scan.md # Report-only editorial scan for PRD/design docs (used by prd, design)
+    editorial-consistency-scan.md # Approval-driven editorial resolution for PRD/design docs (used by prd, design)
     record-manual-edit.md         # Tier 3 manual-edit attribution (wraps capture recipe)
     render-provenance-footer.md   # Render durable footer into docs-repo markdown before commit
     self-review-gate.md           # Pre-PR self-review quality gate (used by bugfix, implement, e2e, cve-fix)
@@ -265,7 +265,7 @@ ai-workflows/
 │   └── recipes/
 │       ├── capture-provenance-event.md
 │       ├── e2e-coverage-policy.md   # E2E test coverage policy discovery/resolution
-│       ├── editorial-consistency-scan.md  # Report-only editorial scan (pilot)
+│       ├── editorial-consistency-scan.md  # Approval-driven editorial resolution
 │       ├── phase-override-resolution.md  # Project-level phase override lookup
 │       ├── record-manual-edit.md
 │       ├── render-provenance-footer.md

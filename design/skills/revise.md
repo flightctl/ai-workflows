@@ -126,6 +126,21 @@ After applying changes, verify:
   different data model), flag this to the user and recommend re-running
   `/decompose`.
 
+**Editorial consistency resolution:** If the changes applied in
+Step 3 included design-document-body edits (not a no-op, rejection,
+or decomposition/testplan/task-breakdown-only changes), read and
+follow `../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/design/{issue-key}/03-design.md`,
+`SCAN_CONTEXT=revise-consistency-check`. If the recipe returns an
+edited candidate, use the returned content as the design document for
+all subsequent cascades in this step (testplan, IC, story, `[DOCS]`
+reconciliation) and for Step 5's artifact update. Include the
+resolution summary in Step 6's presentation, separately from the
+revision summary. If the recipe file is unavailable or the resolution
+is incomplete, continue normally with the unchanged candidate and
+note the status in the presentation.
+
 **If the decomposition changed:**
 - Does every epic still organize around user value?
 - Is each epic still standalone?
@@ -255,18 +270,6 @@ existing IDs/paths, and existing removal/restore approval semantics.
 After all reconciliation edits, reapply the canonical seven `[DOCS]`
 criteria from `decompose.md` to each edited `[DOCS]` story before
 proceeding to Step 5.
-
-**Editorial consistency scan (report-only pilot):** If the changes
-applied in Step 3 included design-document-body edits (not a no-op,
-rejection, or decomposition/testplan/task-breakdown-only changes),
-read and follow
-`../../_shared/recipes/editorial-consistency-scan.md` with
-`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
-`CANDIDATE=.artifacts/design/{issue-key}/03-design.md`,
-`SCAN_CONTEXT=revise-consistency-check`. Include the returned summary
-block in Step 6's presentation, separately from the revision summary.
-If the recipe file is unavailable or the scan is incomplete, continue
-normally and note the status in the presentation.
 
 ### Step 5: Update Artifacts
 
