@@ -35,10 +35,13 @@ user.
   `/implement:review` for direct local feedback before validation.
   If implementation exposed a plan gap, note the inline plan update or offer
   `/plan` when redesign requires user review.
-- **review:** Recommend another `/implement:review` call for more feedback,
-  or `/validate` when the user's feedback is complete. Note that any commit
-  from `/implement:review` makes a previous validation report stale. Do not
-  auto-advance to `/validate`.
+- **review:** Recommend another `/implement:review` call for more feedback.
+  When feedback is complete, recommend `/validate` only if code
+  implementation is complete and the worktree passes the clean-tree
+  check in Step 3 of `validate.md` (same gate as the **code** entry
+  above). If the check fails or code is incomplete, explain what
+  blocks validation. Any commit from `/implement:review` makes a
+  previous validation report stale. Do not auto-advance to `/validate`.
 - **validate:** Recommend `/publish` only when validation passed and no scope
   decisions are pending. When failures remain, recommend fixing them and
   rerunning `/validate`; offer `/plan` for a design concern or ambiguous

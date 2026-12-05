@@ -252,8 +252,13 @@ Otherwise, report:
 - Which tests ran and their results
 - Which lint/format checks ran and their results
 - The commit hash
-- Recommend another `/implement:review` call for more feedback, or
-  `/validate` when feedback is complete
+- Recommend another `/implement:review` call for more feedback.
+  When feedback is complete, recommend `/validate` only if code
+  implementation is complete and the worktree passes the clean-tree
+  check in `validate.md` Step 3 (see `completion.md` **code** entry
+  for the same gate). If unrelated changes remain or code is
+  incomplete, explain what blocks validation without auto-committing,
+  stashing, or resetting user work.
 
 Note: Any commit made by this phase makes a previous validation report
 stale. The user must run `/validate` before `/publish`.
