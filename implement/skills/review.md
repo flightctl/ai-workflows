@@ -54,11 +54,15 @@ Read:
 
 Check blocking conditions:
 
-1. If `02-plan.md` contains a `## Pending Scope Decision` section or records
+1. If `.artifacts/implement/{issue-key}/.task-checkpoint` exists, stop
+   and recommend resuming `/code` first — editing or committing during
+   checkpoint recovery would invalidate the task's sync proof.
+
+2. If `02-plan.md` contains a `## Pending Scope Decision` section or records
    an unmerged prerequisite dependency, stop and recommend `/revise`. Do not
    apply feedback while a scope decision is pending.
 
-2. Verify the current branch is a feature branch, not `main` or `master`:
+3. Verify the current branch is a feature branch, not `main` or `master`:
 
    ```bash
    git branch --show-current
@@ -67,11 +71,11 @@ Check blocking conditions:
    If on `main` or `master`, stop and recommend creating or checking out
    a feature branch first.
 
-3. If the user did not provide feedback in the command context, stop
+4. If the user did not provide feedback in the command context, stop
    and explain that this phase requires direct feedback to apply. Do
    not search for or fetch external feedback.
 
-4. Record pre-existing worktree state using NUL-delimited output for
+5. Record pre-existing worktree state using NUL-delimited output for
    stable path parsing, including all untracked files and submodules:
 
    ```bash

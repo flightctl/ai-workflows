@@ -29,9 +29,10 @@ user.
   `validate.md`. Run that check before recommending, but do not start validation.
   If `/code` is incomplete or the check fails, report the remaining work,
   affected paths, or check error, as applicable. Explain how to unblock or
-  resume `/code`; do not commit from the completion step.
-  Mention `/implement:review` for direct local feedback on the implementation
-  as an alternative when the user has specific changes before validation.
+  resume `/code`; do not commit from the completion step and do not
+  recommend `/implement:review` while code tasks remain incomplete.
+  When implementation is complete and the check passes, also mention
+  `/implement:review` for direct local feedback before validation.
   If implementation exposed a plan gap, note the inline plan update or offer
   `/plan` when redesign requires user review.
 - **review:** Recommend another `/implement:review` call for more feedback,
