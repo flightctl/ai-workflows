@@ -350,8 +350,7 @@ def run_gate(report_path):
             "validated_commit": validated, "checks": checks}
 
 
-def run_pre_pr_gate(report_path, expected_sha, remote, branch,
-                    push_url=None):
+def run_pre_pr_gate(report_path, expected_sha, remote, branch):
     """Pre-PR publication gate: validates report + HEAD + remote consistency.
 
     Checks that:
@@ -359,8 +358,9 @@ def run_pre_pr_gate(report_path, expected_sha, remote, branch,
     2. Local HEAD equals expected_sha (the recorded pushed commit)
     3. Live git ls-remote confirms the remote branch points to expected_sha
 
-    When push_url is provided, ls-remote uses it directly instead of the
-    remote alias (which would resolve to the fetch URL on a split remote).
+    The `remote` parameter should be the verified effective push endpoint
+    (URL or path), not a remote alias whose fetch URL may differ from
+    its push URL on split remotes.
 
     Returns a result dict with gate="pass"|"fail".
     """
@@ -384,12 +384,11 @@ def run_pre_pr_gate(report_path, expected_sha, remote, branch,
     checks.append({"name": "expected_sha_match", "pass": True,
                     "detail": "ok"})
 
-    # Live remote check — use push_url directly when provided to avoid
-    # the fetch-URL problem on split remotes (fetch=upstream, push=fork).
-    ls_target = push_url if push_url else remote
+    # Live remote check — caller must pass the verified push endpoint,
+    # not a remote alias whose fetch URL may differ.
     expected_ref = f"refs/heads/{branch}"
     rc, out_bytes, err = run_git(
-        "ls-remote", "--exit-code", "--", ls_target, expected_ref,
+        "ls-remote", "--exit-code", "--", remote, expected_ref,
     )
 
     if rc != 0:
@@ -447,9 +446,6 @@ def main():
                         help="Git remote for live branch check")
     parser.add_argument("--branch",
                         help="Branch name for live remote check")
-    parser.add_argument("--push-url",
-                        help="Effective push URL for ls-remote (overrides "
-                             "remote alias fetch URL on split remotes)")
     args = parser.parse_args()
 
     pre_pr = args.expected_sha is not None
@@ -463,8 +459,7 @@ def main():
     try:
         if pre_pr:
             result = run_pre_pr_gate(
-                args.report, args.expected_sha, args.remote, args.branch,
-                push_url=args.push_url)
+                args.report, args.expected_sha, args.remote, args.branch)
         else:
             result = run_gate(args.report)
         print(json.dumps(result, indent=2))

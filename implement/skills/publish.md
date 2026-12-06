@@ -186,14 +186,18 @@ Parse the JSON output. Record `{push-remote}`, `{push-repo}`,
 `{upstream-repo}` matches the expected base repository from
 `01-context.md`. If the resolver fails or topology is ambiguous, stop.
 
-Resolve the effective push URL for the selected remote (needed for
-live remote checks on split remotes where the fetch URL differs):
+Resolve all effective push URLs for the selected remote:
 
 ```bash
-git remote get-url --push {push-remote}
+git remote get-url --push --all -- {push-remote}
 ```
 
-Verify exactly one URL is returned. Record it as `{push-url}`.
+Require exactly one URL. Verify it resolves to the same GitHub
+repository as `{push-repo}` (compare normalized owner/repo identity,
+not raw URL). Record this verified endpoint as `{push-endpoint}` for
+all live remote checks — do not use the remote alias name, which
+resolves to the fetch URL on split remotes. Do not log or copy the
+raw URL; use it only as a Git transport endpoint.
 
 Run the validation freshness gate to pin the current candidate:
 
@@ -246,16 +250,22 @@ planned branch. If any value drifted, stop and restart confirmation.
 
 ### Step 5: Push Branch
 
-Push the exact confirmed SHA to the resolved destination ref. Use
-`{push-remote}` from Step 3b, not a hardcoded remote name:
+Immediately before push, re-verify `git rev-parse HEAD` equals
+`{confirmed-sha}` and `git branch --show-current` equals
+`{branch-name}`. If either drifted, stop and restart approval.
+
+Push the exact confirmed SHA to one fully qualified ref at the
+pinned destination. Use `{push-remote}`, not a hardcoded name.
+Ensure `sendpack.sideband` or `push.followTags` do not add
+unintended refs; use `--no-tags` if tags are configured to follow:
 
 ```bash
-git push {push-remote} {confirmed-sha}:refs/heads/{branch-name}
+git push --no-tags {push-remote} {confirmed-sha}:refs/heads/{branch-name}
 ```
 
-This pushes the exact validated object to a fully qualified ref,
-without relying on the local branch name as the source. Normal
-fast-forward only — if the remote rejects, stop.
+Normal fast-forward only — if rejected, stop. On success, record
+the pushed SHA (must equal `{confirmed-sha}`). Do not re-derive
+it from HEAD or the remote.
 
 ### Step 6: Create PR Description
 
@@ -299,38 +309,41 @@ If not ignored, stop — see `../guidelines.md` Safety. Then save to
 
 ### Step 7: Pre-PR Freshness Gate
 
-Immediately before creating the PR, run the pre-PR gate using
-`{confirmed-sha}` from Step 3b. If this value is not available
-(session break, context limit), stop and restart `/publish` from
-Step 1 — do not infer it from HEAD or the remote:
+Immediately before creating the PR, verify the pushed SHA record
+equals `{confirmed-sha}`. If missing, malformed, or inconsistent,
+stop and restart `/publish` from Step 1 for fresh reapproval.
+
+Run the pre-PR gate using `{push-endpoint}` as `--remote` (the
+verified push destination, not the remote alias):
 
 ```bash
 python3 "{gate-script-path}" \
   --report .artifacts/implement/{issue-key}/05-validation-report.md \
   --expected-sha {confirmed-sha} \
-  --remote {push-remote} \
-  --push-url {push-url} \
+  --remote {push-endpoint} \
   --branch {branch-name}
 ```
 
-The `--push-url` ensures ls-remote checks the actual push destination,
-not the fetch URL (which differs on split remotes). Require returned
-SHA fields equal `{confirmed-sha}`. Any failure blocks PR creation.
+Require returned SHA fields equal `{confirmed-sha}`, same planned
+branch and topology. Any failure blocks PR creation.
 
 ### Step 8: Create Draft PR
 
 Use the resolved topology from Step 3b (`{upstream-repo}`,
 `{push-repo}`, `{fork-owner}`, `{cross-repository}`).
 
-First, check whether a PR already exists for this branch:
+Check whether a PR already exists. For cross-repository, include the
+fork owner to scope the lookup:
 
 ```bash
-python3 "$PUBLISH_SCRIPT" check-existing --repo {upstream-repo} --head {branch-name}
+python3 "$PUBLISH_SCRIPT" check-existing --repo {upstream-repo} --head {fork-owner}:{branch-name}
 ```
 
-If exit code is 5, a PR already exists — verify the returned PR's
-head repository and base match the resolved topology before reuse.
-Skip to Step 9. If exit code is 0, create a new PR.
+For direct clone, use `--head {branch-name}`. If exit code is 5,
+verify the returned PR's head repository equals `{push-repo}` and
+base equals `{upstream-repo}/{pr-target}` before reuse. If the
+returned PR targets a different base or head repo, stop and report.
+If exit code is 0, no existing PR — create one.
 
 **If cross-repository** (`{cross-repository}` is true):
 
@@ -371,34 +384,15 @@ providing the user with a GitHub compare URL:
 
 ### Step 9: Save Publish Metadata
 
-Read `{owner}/{repo}` from the **Origin** field of the Repository
-Topology section of `01-context.md`. If the repo is a fork, also read
-the **Upstream** field.
-
-The `repo` field always refers to where the PR lives. The `origin` field
-records the repo that was pushed to.
-
-**If the repo is a fork** (set `repo` to the upstream, `origin` to the fork):
+Use the confirmed topology from Step 3b, not saved Origin fields.
+The `repo` field records where the PR lives (`{upstream-repo}`).
+The `origin` field records the push destination (`{push-repo}`).
 
 ```bash
 python3 "$PUBLISH_SCRIPT" save-metadata \
   --file .artifacts/implement/{issue-key}/publish-metadata.json \
-  repo={upstream-owner}/{repo} \
-  origin={fork-owner}/{repo} \
-  branch={branch-name} \
-  base={pr-target} \
-  pr_number={pr-number} \
-  pr_url={url-from-create-pr-output} \
-  jira_key={issue-key}
-```
-
-**If the repo is a direct clone** (`repo` and `origin` are the same):
-
-```bash
-python3 "$PUBLISH_SCRIPT" save-metadata \
-  --file .artifacts/implement/{issue-key}/publish-metadata.json \
-  repo={owner}/{repo} \
-  origin={owner}/{repo} \
+  repo={upstream-repo} \
+  origin={push-repo} \
   branch={branch-name} \
   base={pr-target} \
   pr_number={pr-number} \
