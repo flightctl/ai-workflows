@@ -6,13 +6,16 @@ in disposable repositories.  They import and call validation_gate
 functions directly — no duplicated toy logic.
 """
 
+import argparse
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
+from io import StringIO
 from unittest import mock
 
 import validation_gate
@@ -1997,6 +2000,309 @@ class TestPublishBindingMechanisms(unittest.TestCase):
             capture_output=True, text=True, check=True)
         self.assertEqual(r.stdout.split()[0], sha_a,
                          "pinned SHA must arrive, not advanced HEAD")
+
+    def test_no_follow_tags_suppresses_annotated_tag(self):
+        """--no-follow-tags prevents annotated tag from being pushed.
+
+        Publish.md Step 5 uses --no-follow-tags --recurse-submodules=no.
+        With push.followTags enabled, --no-follow-tags must suppress the
+        tag; without it the tag would be pushed alongside the branch.
+        """
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, ignore_errors=True)
+        subprocess.run(["git", "clone", "--bare", self.repo, bare],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "remote", "add", "tag-test", bare],
+                       check=True, capture_output=True)
+        # Enable followTags — the default we must override
+        subprocess.run(
+            ["git", "config", "push.followTags", "true"],
+            check=True, capture_output=True)
+        subprocess.run(["git", "checkout", "-b", "feat-tag"],
+                       check=True, capture_output=True)
+        with open("tagged.txt", "w") as fh:
+            fh.write("content\n")
+        subprocess.run(["git", "add", "tagged.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "tagged commit"],
+                       check=True, capture_output=True)
+        sha = get_head(self.repo)
+        # Create an annotated tag pointing at this commit
+        subprocess.run(
+            ["git", "tag", "-a", "v1.0.0", "-m", "release"],
+            check=True, capture_output=True)
+        # Push with --no-follow-tags — tag must NOT arrive
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "tag-test", f"{sha}:refs/heads/feat-tag"],
+            check=True, capture_output=True)
+        # Branch ref present
+        r_branch = subprocess.run(
+            ["git", "ls-remote", "tag-test", "refs/heads/feat-tag"],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(r_branch.stdout.split()[0], sha)
+        # Tag must NOT be present
+        r_tags = subprocess.run(
+            ["git", "ls-remote", "--tags", "tag-test"],
+            capture_output=True, text=True)
+        self.assertEqual(r_tags.stdout.strip(), "",
+                         "annotated tag must not be pushed with --no-follow-tags")
+
+    def test_multi_pushurl_all_returns_both(self):
+        """--all with two configured pushurls returns both — stop condition.
+
+        Publish.md Step 3b requires exactly one URL; two must stop.
+        """
+        bare1 = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare1, ignore_errors=True)
+        bare2 = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare2, ignore_errors=True)
+        subprocess.run(["git", "remote", "add", "multi", bare1],
+                       check=True, capture_output=True)
+        subprocess.run(
+            ["git", "remote", "set-url", "--push", "multi", bare1],
+            check=True, capture_output=True)
+        subprocess.run(
+            ["git", "remote", "set-url", "--push", "--add", "multi", bare2],
+            check=True, capture_output=True)
+        r = subprocess.run(
+            ["git", "remote", "get-url", "--push", "--all", "--", "multi"],
+            capture_output=True, text=True, check=True)
+        urls = [ln for ln in r.stdout.strip().splitlines() if ln.strip()]
+        self.assertEqual(len(urls), 2,
+                         "two pushurls must both be returned by --all")
+        self.assertIn(bare1, urls)
+        self.assertIn(bare2, urls)
+
+    def test_endpoint_rewrite_verification_fetch(self):
+        """ls-remote --get-url detects url.*.insteadOf rewrites.
+
+        Publish.md Step 3b probes fetch direction with ls-remote --get-url.
+        """
+        # Configure a rewrite rule
+        subprocess.run(
+            ["git", "config", "url.https://other.example.com/.insteadOf",
+             "https://github.com/owner/repo"],
+            check=True, capture_output=True)
+        url = "https://github.com/owner/repo"
+        r = subprocess.run(
+            ["git", "ls-remote", "--get-url", "--", url],
+            capture_output=True, text=True, check=True)
+        resolved = r.stdout.strip()
+        # The resolved URL should NOT match the original — rewrite happened
+        self.assertNotEqual(resolved, url,
+                            "rewrite should change the resolved URL")
+        self.assertIn("other.example.com", resolved)
+
+    def test_push_rewrite_via_temporary_remote(self):
+        """Temporary remote resolves effective push URL through Git rewrites.
+
+        Publish.md Step 3b creates __publish_verify__, reads its
+        effective push URL (applying pushInsteadOf), then removes it.
+        """
+        endpoint = "https://github.com/owner/repo.git"
+        # Without pushInsteadOf — push URL resolves (may include
+        # workspace insteadOf, which is expected)
+        subprocess.run(["git", "remote", "add", "__publish_verify__",
+                         endpoint], check=True, capture_output=True)
+        r_clean = subprocess.run(
+            ["git", "remote", "get-url", "--push", "--",
+             "__publish_verify__"],
+            capture_output=True, text=True, check=True)
+        subprocess.run(["git", "remote", "remove", "__publish_verify__"],
+                       check=True, capture_output=True)
+        self.assertTrue(r_clean.stdout.strip(),
+                        "must resolve to a URL")
+        # Add a pushInsteadOf rule and re-test
+        subprocess.run(
+            ["git", "config",
+             "url.https://redirect.example.com/.pushInsteadOf",
+             "https://github.com/owner/"],
+            check=True, capture_output=True)
+        subprocess.run(["git", "remote", "add", "__publish_verify__",
+                         endpoint], check=True, capture_output=True)
+        r_rewritten = subprocess.run(
+            ["git", "remote", "get-url", "--push", "--",
+             "__publish_verify__"],
+            capture_output=True, text=True, check=True)
+        subprocess.run(["git", "remote", "remove", "__publish_verify__"],
+                       check=True, capture_output=True)
+        self.assertIn("redirect.example.com",
+                      r_rewritten.stdout,
+                      "pushInsteadOf must redirect the push URL")
+
+    def test_push_to_explicit_url(self):
+        """Push using explicit URL endpoint (not remote name) succeeds.
+
+        Publish.md Step 5 uses {push-endpoint} URL directly.
+        """
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, ignore_errors=True)
+        subprocess.run(["git", "clone", "--bare", self.repo, bare],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "checkout", "-b", "url-push"],
+                       check=True, capture_output=True)
+        with open("url-push.txt", "w") as fh:
+            fh.write("via url\n")
+        subprocess.run(["git", "add", "url-push.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "url push test"],
+                       check=True, capture_output=True)
+        sha = get_head(self.repo)
+        # Push using bare path as URL endpoint, not a named remote
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             bare, f"{sha}:refs/heads/url-push"],
+            check=True, capture_output=True)
+        r = subprocess.run(
+            ["git", "ls-remote", bare, "refs/heads/url-push"],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(r.stdout.split()[0], sha,
+                         "push via explicit URL must deliver the SHA")
+
+
+class TestResolveRemotesMechanisms(unittest.TestCase):
+    """Test resolve-remotes topology resolution with patched inputs.
+
+    Patches both _remote_records (Git remote data) and
+    _github_repo_metadata (GitHub API) to exercise the resolver's
+    topology logic without network or URL-rewrite side effects. No
+    network calls — both functions are mocked.
+    """
+
+    _publish_mod = None
+
+    @classmethod
+    def setUpClass(cls):
+        """Import publish module once from the shared scripts directory."""
+        shared_scripts = os.path.realpath(os.path.join(
+            os.path.dirname(validation_gate.SCRIPT_DIR),
+            "..", "_shared", "scripts"))
+        if shared_scripts not in sys.path:
+            sys.path.insert(0, shared_scripts)
+        from importlib import import_module
+        cls._publish_mod = import_module("publish")
+
+    @staticmethod
+    def _make_metadata(name_with_owner, is_fork=False, parent=None):
+        """Build a stubbed GitHub repo metadata dict."""
+        m = {"nameWithOwner": name_with_owner, "isFork": is_fork}
+        if parent:
+            m["parent"] = {"nameWithOwner": parent}
+        return m
+
+    @staticmethod
+    def _make_record(name, fetch_repo, push_repos=None,
+                     fetch_url=None, push_urls=None):
+        """Build a stubbed _remote_records entry."""
+        if push_repos is None:
+            push_repos = [fetch_repo]
+        if fetch_url is None:
+            fetch_url = f"https://github.com/{fetch_repo}.git"
+        if push_urls is None:
+            push_urls = [f"https://github.com/{r}.git"
+                         for r in push_repos]
+        return {
+            "name": name,
+            "fetch_url": fetch_url,
+            "fetch_repo": fetch_repo,
+            "push_urls": push_urls,
+            "push_repos": push_repos,
+        }
+
+    def _run_resolver(self, records, meta, configured_remote=""):
+        """Run resolve-remotes with patched records and metadata."""
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_remote_records",
+                               return_value=records), \
+             mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            captured = StringIO()
+            with mock.patch("sys.stdout", captured):
+                ns = argparse.Namespace(configured_remote=configured_remote)
+                rc = publish.cmd_resolve_remotes(ns)
+        return rc, captured.getvalue()
+
+    def test_direct_clone_single_remote(self):
+        """Direct clone resolves when origin is non-fork upstream."""
+        records = [self._make_record("origin", "org/project")]
+        meta = {"org/project": self._make_metadata("org/project")}
+
+        rc, output = self._run_resolver(records, meta)
+
+        self.assertEqual(rc, 0)
+        result = json.loads(output)
+        self.assertEqual(result["upstream_repo"], "org/project")
+        self.assertEqual(result["push_repo"], "org/project")
+        self.assertEqual(result["push_remote"], "origin")
+        self.assertFalse(result["cross_repository"])
+        self.assertEqual(result["fork_owner"], "")
+
+    def test_fork_split_remote(self):
+        """Fork topology: upstream fetch, fork push on same remote."""
+        records = [self._make_record(
+            "origin", "upstream/project",
+            push_repos=["myfork/project"])]
+        meta = {
+            "upstream/project": self._make_metadata("upstream/project"),
+            "myfork/project": self._make_metadata(
+                "myfork/project", is_fork=True,
+                parent="upstream/project"),
+        }
+
+        rc, output = self._run_resolver(records, meta)
+
+        self.assertEqual(rc, 0)
+        result = json.loads(output)
+        self.assertEqual(result["upstream_repo"], "upstream/project")
+        self.assertEqual(result["push_repo"], "myfork/project")
+        self.assertEqual(result["push_remote"], "origin")
+        self.assertTrue(result["cross_repository"])
+        self.assertEqual(result["fork_owner"], "myfork")
+
+    def test_named_fork_remote(self):
+        """Named fork remote: separate origin and fork remotes."""
+        records = [
+            self._make_record("upstream", "upstream/project"),
+            self._make_record("fork", "dev/project"),
+        ]
+        meta = {
+            "upstream/project": self._make_metadata("upstream/project"),
+            "dev/project": self._make_metadata(
+                "dev/project", is_fork=True,
+                parent="upstream/project"),
+        }
+
+        rc, output = self._run_resolver(records, meta)
+
+        self.assertEqual(rc, 0)
+        result = json.loads(output)
+        self.assertEqual(result["upstream_repo"], "upstream/project")
+        self.assertEqual(result["push_repo"], "dev/project")
+        self.assertEqual(result["push_remote"], "fork")
+        self.assertTrue(result["cross_repository"])
+        self.assertEqual(result["fork_owner"], "dev")
+
+    def test_ambiguous_topology_stops(self):
+        """Ambiguous topology (two non-fork repos) causes resolver failure."""
+        records = [
+            self._make_record("r1", "org1/project"),
+            self._make_record("r2", "org2/project"),
+        ]
+        meta = {
+            "org1/project": self._make_metadata("org1/project"),
+            "org2/project": self._make_metadata("org2/project"),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_remote_records",
+                               return_value=records), \
+             mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            with self.assertRaises(SystemExit) as cm:
+                ns = argparse.Namespace(configured_remote="")
+                publish.cmd_resolve_remotes(ns)
+        self.assertNotEqual(cm.exception.code, 0,
+                            "ambiguous topology must fail")
 
 
 if __name__ == "__main__":

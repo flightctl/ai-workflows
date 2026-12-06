@@ -62,11 +62,12 @@ Check blocking conditions:
    an unmerged prerequisite dependency, stop and recommend `/revise`. Do not
    apply feedback while a scope decision is pending.
 
-3. Read the `## Branch` section of `02-plan.md` to get the planned
-   feature branch name. If the section is missing or the branch name
-   is empty or ambiguous, stop and ask the user.
+3. Read the unique `## Branch` section of `02-plan.md` and extract
+   the `- **Name:**` field to get the planned feature branch name.
+   If the section is missing, contains no unique `- **Name:**` field,
+   or the value is empty or ambiguous, stop and ask the user.
 
-   Verify the current branch exactly matches the planned branch:
+   Verify the current branch exactly matches the planned name:
 
    ```bash
    git branch --show-current
@@ -76,8 +77,6 @@ Check blocking conditions:
    equal the planned name, the branch is `main`/`master` or the
    plan's Local Base/PR Target, or the branch belongs to another
    story. Do not auto-switch, guess, or rewrite the plan.
-
-   Re-verify this match before staging (Step 6) and before commit.
 
 4. If the user did not provide feedback in the command context, stop
    and explain that this phase requires direct feedback to apply. Do
@@ -119,6 +118,16 @@ paths instead of silently applying it. Explain the technical reasoning
 if declining or adjusting the requested approach.
 
 ### Step 3: Apply the Change
+
+**Before any edits**, re-verify the branch match from Step 1 item 3:
+
+```bash
+git branch --show-current
+```
+
+Compare the result against the `- **Name:**` value from the plan.
+If they differ, HEAD is detached, or the branch is a base/protected
+branch, stop — do not edit.
 
 For an in-scope change with no unresolved conflicts:
 
@@ -208,6 +217,15 @@ Do not run the full validation suite — save expensive checks for `/validate`.
 
 ### Step 6: Stage and Commit
 
+**Before staging**, re-verify the branch match from Step 1 item 3:
+
+```bash
+git branch --show-current
+```
+
+Compare against the `- **Name:**` value from the plan. If they
+differ or HEAD is detached, stop — do not stage or commit.
+
 Stage ONLY the specific files changed by this feedback request,
 including any newly created test or code files. Use literal pathspec
 interpretation to prevent filenames with special characters (brackets,
@@ -223,7 +241,14 @@ Verify the staged diff contains only this phase's changes:
 GIT_LITERAL_PATHSPECS=1 git diff --cached -- {same explicit paths}
 ```
 
-Then commit using `--only` on the same paths, which creates a commit
+**Before committing**, re-verify the branch one more time:
+
+```bash
+git branch --show-current
+```
+
+Stop if the result does not exactly equal the planned name. Then
+commit using `--only` on the same paths, which creates a commit
 from exactly those paths without disturbing other pre-existing staged
 content:
 
