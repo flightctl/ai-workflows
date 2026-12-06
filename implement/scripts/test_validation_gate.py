@@ -1818,12 +1818,13 @@ class TestStalePASSInvalidation(unittest.TestCase):
         self.assertIn("not PASS", r2["reason"])
 
 
-class TestBranchBinding(unittest.TestCase):
-    """Test branch-binding mechanisms for review.md and publish.md.
+class TestPublishBindingMechanisms(unittest.TestCase):
+    """Test branch binding, SHA push, and split-remote gate mechanisms.
 
-    Verifies git branch --show-current matches a plan, and that
-    explicit SHA push targets a fully qualified ref. These are
-    CLI/git mechanism tests, not prose execution.
+    Exercises actual production gate CLI and git commands against
+    disposable local bare repos. No live pushes or real PR creation.
+    Stubs: GitHub metadata resolution is not tested here (requires
+    network); resolver output format is verified by source inspection.
     """
 
     def setUp(self):
@@ -1836,61 +1837,63 @@ class TestBranchBinding(unittest.TestCase):
         shutil.rmtree(self.repo, ignore_errors=True)
 
     def test_branch_name_match_exact(self):
-        """Current branch must exactly equal planned name."""
+        """Plan branch must exactly equal current branch (review.md Step 1)."""
         subprocess.run(["git", "checkout", "-b", "feat/story-123"],
                        check=True, capture_output=True)
         current = subprocess.run(
             ["git", "branch", "--show-current"],
             capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual(current, "feat/story-123")
-        # Different plan would not match
         self.assertNotEqual(current, "feat/story-124")
 
     def test_detached_head_detected(self):
-        """Detached HEAD returns empty branch name."""
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=True).stdout.strip()
+        """Detached HEAD returns empty branch (review/publish stop)."""
+        sha = get_head(self.repo)
         subprocess.run(["git", "checkout", sha],
                        check=True, capture_output=True)
         current = subprocess.run(
             ["git", "branch", "--show-current"],
             capture_output=True, text=True, check=True).stdout.strip()
-        self.assertEqual(current, "", "detached HEAD should return empty")
+        self.assertEqual(current, "")
 
-    def test_explicit_sha_push_to_qualified_ref(self):
-        """Push exact SHA to refs/heads/{name} targets correct ref."""
+    def test_explicit_sha_push_single_ref(self):
+        """SHA:refs/heads/ push creates exactly one ref, no tags."""
         bare = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bare, ignore_errors=True)
         subprocess.run(["git", "clone", "--bare", self.repo, bare],
                        check=True, capture_output=True)
         subprocess.run(["git", "remote", "add", "test-bare", bare],
                        check=True, capture_output=True)
-        # Create feature branch with a commit
         subprocess.run(["git", "checkout", "-b", "feature"],
                        check=True, capture_output=True)
-        with open("feat.txt", "w") as f:
-            f.write("feature\n")
-        subprocess.run(["git", "add", "feat.txt"],
+        with open("f.txt", "w") as fh:
+            fh.write("x\n")
+        subprocess.run(["git", "add", "f.txt"],
                        check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "feat"],
                        check=True, capture_output=True)
-        feat_sha = get_head(self.repo)
-        # Push explicit SHA to qualified ref (not branch name)
+        sha = get_head(self.repo)
         subprocess.run(
             ["git", "push", "test-bare",
-             f"{feat_sha}:refs/heads/feature"],
+             f"{sha}:refs/heads/feature"],
             check=True, capture_output=True)
-        # Verify remote has the exact SHA
+        # Exact ref present
         r = subprocess.run(
             ["git", "ls-remote", "test-bare", "refs/heads/feature"],
             capture_output=True, text=True, check=True)
-        remote_sha = r.stdout.split()[0]
-        self.assertEqual(remote_sha, feat_sha)
+        self.assertEqual(r.stdout.split()[0], sha)
+        # No tags pushed
+        r_tags = subprocess.run(
+            ["git", "ls-remote", "--tags", "test-bare"],
+            capture_output=True, text=True)
+        self.assertEqual(r_tags.stdout.strip(), "")
 
-    def test_fork_vs_direct_push_remote(self):
-        """Push remote can differ from fetch remote (fork topology)."""
-        # Create two bare repos simulating upstream and fork
+    def test_split_remote_gate_with_push_url(self):
+        """Pre-PR gate with --push-url checks fork, not upstream fetch.
+
+        Exercises the actual production run_pre_pr_gate with push_url
+        against a split local bare setup.
+        """
         upstream = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, upstream, ignore_errors=True)
         fork = tempfile.mkdtemp()
@@ -1899,36 +1902,70 @@ class TestBranchBinding(unittest.TestCase):
                        check=True, capture_output=True)
         subprocess.run(["git", "clone", "--bare", self.repo, fork],
                        check=True, capture_output=True)
-        # Set up split remote: fetch from upstream, push to fork
+        # Split remote: fetch=upstream, push=fork
         subprocess.run(["git", "remote", "add", "split", upstream],
                        check=True, capture_output=True)
         subprocess.run(
             ["git", "remote", "set-url", "--push", "split", fork],
             check=True, capture_output=True)
-        # Verify different fetch/push URLs
-        fetch_url = subprocess.run(
-            ["git", "remote", "get-url", "split"],
-            capture_output=True, text=True, check=True).stdout.strip()
-        push_url = subprocess.run(
-            ["git", "remote", "get-url", "--push", "split"],
-            capture_output=True, text=True, check=True).stdout.strip()
-        self.assertNotEqual(fetch_url, push_url)
-        # Push goes to fork, not upstream
+        # Push to fork via explicit SHA
         sha = get_head(self.repo)
         subprocess.run(
             ["git", "push", "split",
-             f"{sha}:refs/heads/test-branch"],
+             f"{sha}:refs/heads/feature"],
             check=True, capture_output=True)
-        # Fork has it
-        r_fork = subprocess.run(
-            ["git", "ls-remote", fork, "refs/heads/test-branch"],
-            capture_output=True, text=True)
-        self.assertIn(sha, r_fork.stdout)
-        # Upstream does NOT have it
-        r_up = subprocess.run(
-            ["git", "ls-remote", upstream, "refs/heads/test-branch"],
-            capture_output=True, text=True)
-        self.assertNotIn(sha, r_up.stdout)
+        # Write report
+        rpt = write_report(self.repo, "PASS", sha)
+        # Gate with push_url=fork passes (checks fork)
+        r_ok = validation_gate.run_pre_pr_gate(
+            rpt, sha, "split", "feature", push_url=fork)
+        self.assertEqual(r_ok["gate"], "pass",
+                         "gate with push_url should check fork")
+        # Gate WITHOUT push_url fails (checks upstream via fetch URL)
+        r_fail = validation_gate.run_pre_pr_gate(
+            rpt, sha, "split", "feature")
+        self.assertEqual(r_fail["gate"], "fail",
+                         "gate without push_url checks upstream (no ref)")
+
+    def test_gate_cli_push_url(self):
+        """Production CLI --push-url passes through to ls-remote."""
+        fork = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, fork, ignore_errors=True)
+        subprocess.run(["git", "clone", "--bare", self.repo, fork],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "remote", "add", "fork-bare", fork],
+                       check=True, capture_output=True)
+        sha = get_head(self.repo)
+        subprocess.run(
+            ["git", "push", "fork-bare",
+             f"{sha}:refs/heads/feature"],
+            check=True, capture_output=True)
+        rpt = write_report(self.repo, "PASS", sha)
+        r = subprocess.run(
+            ["python3", "-I",
+             os.path.join(validation_gate.SCRIPT_DIR,
+                          "validation_gate.py"),
+             "--report", rpt,
+             "--expected-sha", sha,
+             "--remote", "fork-bare",
+             "--push-url", fork,
+             "--branch", "feature"],
+            capture_output=True, text=True, cwd=self.repo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        parsed = json.loads(r.stdout)
+        self.assertEqual(parsed["gate"], "pass")
+
+    def test_push_url_resolves_single(self):
+        """git remote get-url --push returns exactly one URL."""
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, ignore_errors=True)
+        subprocess.run(["git", "remote", "add", "check-remote", bare],
+                       check=True, capture_output=True)
+        r = subprocess.run(
+            ["git", "remote", "get-url", "--push", "check-remote"],
+            capture_output=True, text=True, check=True)
+        urls = [l for l in r.stdout.strip().splitlines() if l.strip()]
+        self.assertEqual(len(urls), 1)
 
 
 if __name__ == "__main__":

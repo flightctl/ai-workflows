@@ -173,27 +173,38 @@ If the result does not exactly equal `{branch-name}`, or HEAD is
 detached, stop and report the mismatch. Do not auto-checkout or
 rename the plan's branch.
 
-### Step 3b: Resolve Publishing Destination
+### Step 3b: Resolve Destination and Pin Candidate
 
-Resolve the publishing repository and push remote using the shared
-helper:
+Resolve the publishing repository and push remote:
 
 ```bash
 python3 "$PUBLISH_SCRIPT" resolve-remotes
 ```
 
-Parse the JSON output. The fields `push_remote`, `push_repo`,
-`upstream_repo`, `fork_owner`, and `cross_repository` define the
-publication destination. Verify `upstream_repo` matches the plan's
-PR Target repository. If the resolver fails, returns multiple
-destinations, or the topology doesn't match the plan, stop and ask.
+Parse the JSON output. Record `{push-remote}`, `{push-repo}`,
+`{upstream-repo}`, `{fork-owner}`, and `{cross-repository}`. Verify
+`{upstream-repo}` matches the expected base repository from
+`01-context.md`. If the resolver fails or topology is ambiguous, stop.
 
-Record `{push-remote}` and `{push-repo}` for use in Steps 5, 7,
-and 8. Do not re-derive them later from `origin` or saved metadata.
+Resolve the effective push URL for the selected remote (needed for
+live remote checks on split remotes where the fetch URL differs):
 
-Record the gate's successful `head` and `validated_commit` SHA (must
-be equal) as the confirmed candidate. All subsequent steps bind to
-this exact SHA — do not re-read HEAD to replace it.
+```bash
+git remote get-url --push {push-remote}
+```
+
+Verify exactly one URL is returned. Record it as `{push-url}`.
+
+Run the validation freshness gate to pin the current candidate:
+
+```bash
+python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+```
+
+Require exit 0 and `gate: "pass"`. The returned `head` and
+`validated_commit` must be equal, a full lowercase 40-hex SHA. Record
+this as `{confirmed-sha}`. All subsequent steps bind to this exact
+SHA — do not re-read HEAD to replace it.
 
 Present the PR details to the user for confirmation:
 
@@ -228,10 +239,10 @@ artifact outputs → see `../guidelines.md` Safety; stale/missing/failed
 report → `/validate`. If exit code is 2 or other (script crash),
 report the raw stderr. Any non-zero exit blocks the push.
 
-On success, the confirmed candidate SHA from Step 3 is the push
-source. Verify it still equals `git rev-parse HEAD` and that the
-current branch still matches the planned branch. If either drifted,
-stop.
+On success, verify the returned `head` and `validated_commit` both
+equal `{confirmed-sha}` from Step 3b, and that `git rev-parse HEAD`
+and `git branch --show-current` still match the confirmed SHA and
+planned branch. If any value drifted, stop and restart confirmation.
 
 ### Step 5: Push Branch
 
@@ -288,49 +299,44 @@ If not ignored, stop — see `../guidelines.md` Safety. Then save to
 
 ### Step 7: Pre-PR Freshness Gate
 
-Immediately before creating the PR, run the pre-PR gate using the
-literal SHA recorded in Step 4. If this value is not available in the
-current context (session break, context limit), stop and request
-re-invoking `/publish` from Step 1 with fresh checks and user
-confirmation — do not infer the SHA from HEAD or the remote:
+Immediately before creating the PR, run the pre-PR gate using
+`{confirmed-sha}` from Step 3b. If this value is not available
+(session break, context limit), stop and restart `/publish` from
+Step 1 — do not infer it from HEAD or the remote:
 
 ```bash
 python3 "{gate-script-path}" \
   --report .artifacts/implement/{issue-key}/05-validation-report.md \
-  --expected-sha {literal-pushed-sha} \
+  --expected-sha {confirmed-sha} \
   --remote {push-remote} \
+  --push-url {push-url} \
   --branch {branch-name}
 ```
 
-This runs the full validation gate AND verifies that local HEAD equals
-the pushed SHA AND queries `git ls-remote --exit-code` to confirm the
-remote branch points to exactly that commit. Any failure — HEAD drift,
-remote drift, dirty worktree, stale report — blocks PR creation. If
-exit code is 1, report the JSON reason. If exit code is 2 or other
-(script crash), report raw stderr. If the gate script is missing, stop.
+The `--push-url` ensures ls-remote checks the actual push destination,
+not the fetch URL (which differs on split remotes). Require returned
+SHA fields equal `{confirmed-sha}`. Any failure blocks PR creation.
 
 ### Step 8: Create Draft PR
 
-Check the **Repository Topology** section of `01-context.md` to determine
-whether this is a fork-based workflow.
+Use the resolved topology from Step 3b (`{upstream-repo}`,
+`{push-repo}`, `{fork-owner}`, `{cross-repository}`).
 
 First, check whether a PR already exists for this branch:
 
 ```bash
-python3 "$PUBLISH_SCRIPT" check-existing --repo {upstream-owner}/{repo} --head {branch-name}
+python3 "$PUBLISH_SCRIPT" check-existing --repo {upstream-repo} --head {branch-name}
 ```
 
-If exit code is 5, a PR already exists — parse the PR number and URL
-from the returned JSON output, then skip to Step 9 and use those values
-in the metadata. If the command fails (non-zero exit other than 5),
-stop and report the error. If exit code is 0, create a new PR.
+If exit code is 5, a PR already exists — verify the returned PR's
+head repository and base match the resolved topology before reuse.
+Skip to Step 9. If exit code is 0, create a new PR.
 
-**If the repo is a fork** (Origin is `{fork-owner}/{repo}`, Upstream is
-`{upstream-owner}/{repo}`):
+**If cross-repository** (`{cross-repository}` is true):
 
 ```bash
 python3 "$PUBLISH_SCRIPT" create-pr \
-  --repo {upstream-owner}/{repo} \
+  --repo {upstream-repo} \
   --base {pr-target} \
   --head {fork-owner}:{branch-name} \
   --title "{issue-key}: {story title}" \
@@ -342,10 +348,11 @@ The `--repo` flag targets the upstream repository (where the PR lives),
 and `--head {fork-owner}:{branch-name}` tells GitHub where to find the
 branch (on the fork).
 
-**If the repo is a direct clone** (not a fork):
+**If direct clone** (`{cross-repository}` is false):
 
 ```bash
 python3 "$PUBLISH_SCRIPT" create-pr \
+  --repo {upstream-repo} \
   --base {pr-target} \
   --head {branch-name} \
   --title "{issue-key}: {story title}" \
