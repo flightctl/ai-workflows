@@ -175,59 +175,78 @@ rename the plan's branch.
 
 ### Step 3b: Resolve Destination and Pin Candidate
 
-Resolve the publishing repository and push remote:
+#### Resolve the publication destination
 
-```bash
-python3 "$PUBLISH_SCRIPT" resolve-remotes
-```
+Run the following sequence to identify and verify the push endpoint.
+This block is also re-run inside Approved-State Verification to
+detect destination drift.
 
-Parse the JSON output. Record `{push-remote}`, `{push-repo}`,
-`{upstream-repo}`, `{fork-owner}`, and `{cross-repository}`. Verify
-`{upstream-repo}` matches the expected base repository from
-`01-context.md`. If the resolver fails or topology is ambiguous, stop.
+1. Resolve the publishing repository and push remote:
 
-Resolve all effective push URLs for the selected remote:
+   ```bash
+   python3 "$PUBLISH_SCRIPT" resolve-remotes
+   ```
 
-```bash
-git remote get-url --push --all -- {push-remote}
-```
+   Parse the JSON output. Record `{push-remote}`, `{push-repo}`,
+   `{upstream-repo}`, `{fork-owner}`, and `{cross-repository}`.
+   Verify `{upstream-repo}` matches the expected base repository
+   from `01-context.md`. If the resolver fails or topology is
+   ambiguous, stop.
 
-Require exactly one URL. Reject a URL that embeds credentials
-(userinfo before `@` in an HTTPS URL) or uses an unsupported
-transport (anything other than HTTPS or SSH) — do not paste, redact,
-or switch credentials. Verify the credential-free URL resolves to the
-same GitHub repository as `{push-repo}` (compare normalized
-owner/repo identity, not raw URL). Record this verified URL as
-`{push-endpoint}`.
+2. Resolve all effective push URLs for the selected remote:
 
-Confirm the endpoint routes correctly under any configured Git URL
-rewrites, without network access:
+   ```bash
+   git remote get-url --push --all -- "{push-remote}"
+   ```
 
-Fetch direction — check `url.*.insteadOf` rewrites:
+   Require exactly one URL. Reject a URL that embeds credentials
+   (userinfo before `@` in an HTTPS URL) or uses an unsupported
+   transport (anything other than HTTPS or SSH) — do not paste,
+   redact, or switch credentials. Verify the credential-free URL
+   resolves to the same GitHub repository as `{push-repo}` (compare
+   normalized owner/repo identity, not raw URL). Record this
+   verified URL as `{push-endpoint}`.
 
-```bash
-git ls-remote --get-url -- {push-endpoint}
-```
+3. Fetch-direction rewrite check (`url.*.insteadOf`):
 
-The resolved URL must identify the same GitHub repository as
-`{push-repo}`. If the rewritten URL points elsewhere, stop.
+   ```bash
+   git ls-remote --get-url -- "{push-endpoint}"
+   ```
 
-Push direction — resolve the effective push transport through Git's
-own rewrite engine using a temporary remote (created, read, and
-removed within one sequence; never left behind on failure):
+   The resolved URL must be a single credential-free supported
+   GitHub endpoint identifying the same repository as
+   `{push-repo}`. If rewritten elsewhere, stop.
 
-```bash
-git remote add __publish_verify__ {push-endpoint}
-git remote get-url --push -- __publish_verify__
-git remote remove __publish_verify__
-```
+4. Push-direction rewrite check (`url.*.pushInsteadOf`):
 
-If `git remote add` or `get-url` fails, remove the temporary remote
-and stop. The resolved push URL must identify the same GitHub
-repository as `{push-repo}`. If `pushInsteadOf` rewrites redirect
-it elsewhere, or the resolution is ambiguous, stop — the endpoint
-is not safe for push. Do not expose raw resolved URLs or stderr in
-user-facing output.
+   ```bash
+   git config --get-regexp 'url\..*\.pushInsteadOf'
+   ```
+
+   If exit code 1, no push rewrites exist and the push transport
+   equals the fetch transport — no further check needed. If exit 0,
+   find any rule whose value is a prefix of `{push-endpoint}`.
+   Among matching rules, the longest prefix wins (Git's algorithm).
+   Apply the replacement: substitute the matching prefix portion
+   with the `url.<new-prefix>` key portion. The resulting URL must
+   still be a single credential-free supported GitHub endpoint
+   identifying `{push-repo}`. If it does not, or if the match is
+   ambiguous (multiple rules with equal-length prefixes), stop.
+   Do not expose raw resolved URLs or stderr in user-facing output.
+
+   > Note: `git remote get-url --push` applies pushInsteadOf
+   > through Git's transport layer, but requires a persistently
+   > configured remote. The `-c` transient-remote form does not
+   > work with `git remote get-url`. The enumeration approach above
+   > is read-only and applies the same longest-prefix-match rule.
+
+5. **Same-owner cross-repository check.** If `{cross-repository}`
+   is true and `{push-owner}` (the part of `{push-repo}` before
+   `/`) equals the upstream owner, the owner-qualified head cannot
+   safely disambiguate the PR source because the existing creation
+   helper cannot express an explicit `head_repo`. Stop before
+   confirmation or push — this topology is not supported for
+   automatic publication.
 
 Use `{push-endpoint}` for the actual push (Step 5) and the pre-PR
 gate `--remote` (Step 7). Do not substitute the remote alias name,
@@ -246,10 +265,18 @@ against the approved tuple — it never overwrites approved values.
    field must equal `{branch-name}`, Local Base must equal
    `{local-base}`, PR Target must equal `{pr-target}`.
 4. The pushed-SHA record (when present) must equal `{confirmed-sha}`.
+5. Re-run **Resolve the publication destination** (above) into fresh
+   fields. Compare the fresh `upstream-repo`, `push-repo`,
+   `push-remote`, `push-endpoint`, and both fully qualified refs
+   (`refs/heads/{branch-name}` and `refs/heads/{pr-target}`)
+   against the approved values. Stop on any discrepancy — do not
+   reassign the approved fields.
 
 Stop on any mismatch, missing value, or read failure.
 
-Run the validation freshness gate to pin the current candidate:
+#### Pin the candidate
+
+Run the validation freshness gate:
 
 ```bash
 python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
@@ -263,10 +290,10 @@ SHA — do not re-read HEAD to replace it.
 Present the PR details to the user for confirmation:
 
 - **Candidate SHA:** `{confirmed-sha}` (from gate)
-- **Branch:** `{branch-name}` (verified above)
+- **Branch:** `{branch-name}` → `refs/heads/{branch-name}`
 - **Local Base:** `{local-base}`
-- **Upstream base:** `{upstream-repo}` branch `{pr-target}`
-- **Publishing repo:** `{push-repo}` branch `{branch-name}` via `{push-remote}`
+- **Upstream base:** `{upstream-repo}` `refs/heads/{pr-target}`
+- **Publishing repo:** `{push-repo}` `refs/heads/{branch-name}` via `{push-remote}`
 - **Commits:**
 
 ```bash
@@ -301,7 +328,10 @@ planned branch. If any value drifted, stop and restart confirmation.
 ### Step 5: Push Branch
 
 Run the **Approved-State Verification** (Step 3b) immediately before
-push. Any mismatch stops and restarts approval.
+push. Any mismatch stops and restarts approval. If any agent-call
+boundary or user interaction occurred between Step 4's gate and this
+push, re-run the validation freshness gate and require `head` and
+`validated_commit` both equal `{confirmed-sha}`.
 
 Push the exact confirmed SHA to one fully qualified ref at the
 verified endpoint. Use `{push-endpoint}` (the credential-free URL
@@ -321,6 +351,9 @@ raw stderr in user-facing output; recommend checking remote access
 and re-running `/publish`.
 
 ### Step 6: Create PR Description
+
+Base the description on the approved `{confirmed-sha}` and the
+matching validation report — not on a fresh HEAD read.
 
 Check the **PR Conventions** section of `01-context.md`:
 
@@ -397,13 +430,6 @@ Derive `{push-owner}` from `{push-repo}` (the part before `/`).
 For cross-repository pushes, `{push-owner}` equals `{fork-owner}`;
 for direct clones, it equals the upstream owner.
 
-**Same-owner cross-repository check.** If `{cross-repository}` is
-true and `{push-owner}` equals the upstream owner (same-organization
-fork), the owner-qualified head cannot safely disambiguate the PR
-source. This topology is not supported for automatic publication —
-stop before any PR lookup or creation and report the reason. Do not
-rely on unchecked owner inference.
-
 Run the **Approved-State Verification** (Step 3b). If any value
 drifted since Step 7, stop.
 
@@ -417,11 +443,12 @@ gh api --hostname github.com --method GET --paginate --slurp \
   -f "base={pr-target}"
 ```
 
-Require exit 0 and valid JSON. The `--slurp` flag with `--paginate`
-returns an array of page arrays; validate that the top-level value
-is an array and flatten it into a single list of PR objects before
-matching. On command failure, malformed JSON, or unexpected shape,
-stop — do not silently fall through to create.
+Require exit 0 and valid JSON. Validate the response shape: the
+top-level value must be an array (pages); every element must itself
+be an array (page items); every item must be an object. If any page
+is not an array or any item is not an object, stop — a malformed
+page is not evidence of an empty query. Flatten the validated pages
+into a single list of PR objects.
 
 For each candidate in the flattened list, verify all of:
 - `.state` equals `"open"`
@@ -430,20 +457,26 @@ For each candidate in the flattened list, verify all of:
 - `.head.sha` equals `{confirmed-sha}` (exact)
 - `.base.repo.full_name` equals `{upstream-repo}` (case-insensitive)
 - `.base.ref` equals `{pr-target}` (exact)
+- `.number` is a positive integer
+- `.html_url` is a canonical `https://github.com/{upstream-repo}/pull/{number}` URL
 
-If exactly one candidate passes all checks, reuse it — record its
-`.number` and `.url`. If multiple candidates match, stop and report
-the ambiguity. If a candidate exists but its head SHA, head repo,
-base repo, or base ref does not match, stop and report the
-mismatch — do not silently pick or skip. Only a definitively empty
-flattened result (command succeeded, valid shape, zero items) may
-proceed to create.
+Accept only two outcomes:
+- **Exactly one verified match** — reuse it; record its `.number`
+  and `.html_url`.
+- **Definitively empty** — the flattened list has zero items after
+  successful, complete, correctly shaped pagination. Proceed to
+  create.
 
-**Re-run Step 7** (pre-PR freshness gate) after the lookup and
-before any PR side effects. If the gate fails or any approved value
-drifted during the lookup, stop.
+All other cases stop: multiple matches, any candidate with
+mismatching fields, command failure, malformed shape, or missing
+`.number`/`.html_url`.
 
-**Create the PR** when no existing match was found.
+**Re-run Step 7** (pre-PR freshness gate) after the lookup, before
+reuse OR creation. If the gate fails or any approved value drifted
+during the lookup, stop.
+
+**Create the PR** when no existing match was found and Step 7
+re-passed.
 
 For cross-repository (`{cross-repository}` is true):
 
@@ -469,20 +502,26 @@ python3 "$PUBLISH_SCRIPT" create-pr \
   --draft
 ```
 
-Parse the PR number from the URL in the script's stdout.
+Require exit 0. Parse the PR number from the URL in stdout.
 
-**After creation**, read the new PR's JSON (via `gh api
-repos/{upstream-repo}/pulls/{pr-number}`) and verify the same six
-fields listed above. If any field does not match, stop — do not
-save metadata for an unverified PR.
+**After creation**, read the new PR via an explicit GET:
 
-**Fallback** (script exits code 4, PR creation failed): only present
-a compare URL if the pushed record and tuple are still proven.
-Construct the URL from approved variables, URL-encoding any ref
-parts that contain special characters:
+```bash
+gh api "repos/{upstream-repo}/pulls/{pr-number}"
+```
 
-- Fork-based: `https://github.com/{upstream-repo}/compare/{pr-target}...{push-owner}:{branch-name}?expand=1`
-- Direct clone: `https://github.com/{upstream-repo}/compare/{pr-target}...{branch-name}?expand=1`
+Require exit 0 and a valid JSON object. Verify the same six field
+checks plus `.number` and `.html_url` as above. The `.html_url`
+(not `.url`, which is the API URL) is the value used in metadata.
+If any field does not match, stop — do not save metadata for an
+unverified PR.
+
+**Fallback** (script exits code 4, expected creation failure with
+the pushed record and tuple still proven): present a compare URL
+using confirmed approved variables with URL-encoded ref parts:
+
+- Fork-based: `https://github.com/{upstream-repo}/compare/{pr-target-encoded}...{push-owner}:{branch-name-encoded}?expand=1`
+- Direct clone: `https://github.com/{upstream-repo}/compare/{pr-target-encoded}...{branch-name-encoded}?expand=1`
 
 ### Step 9: Save Publish Metadata
 

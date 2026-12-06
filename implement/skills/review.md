@@ -119,16 +119,6 @@ if declining or adjusting the requested approach.
 
 ### Step 3: Apply the Change
 
-**Before any edits**, re-verify the branch match from Step 1 item 3:
-
-```bash
-git branch --show-current
-```
-
-Compare the result against the `- **Name:**` value from the plan.
-If they differ, HEAD is detached, or the branch is a base/protected
-branch, stop — do not edit.
-
 For an in-scope change with no unresolved conflicts:
 
 1. Identify the files that will need modification or creation.
@@ -190,12 +180,22 @@ For an in-scope change with no unresolved conflicts:
    Explain which paths conflict and how to resolve (handle the
    pre-existing work via `/code` or user-approved `/revise`, then
    re-invoke `/implement:review`).
-3. Read every file that will be modified.
-4. Edit only what the feedback requires. Keep changes minimal and focused.
-5. If the change affects behavior, add or update tests for the changed
+
+3. **Immediately before the first file edit**, re-read `02-plan.md`
+   and re-apply the Step 1 item 3 planned-branch rule: extract the
+   unique `- **Name:**` from `## Branch`, run `git branch
+   --show-current`, and require an exact match. Stop if the section
+   or field is missing, the name is ambiguous, HEAD is detached, or
+   the current branch is `main`/`master`, the plan's Local Base/PR
+   Target, or belongs to another story. This catches branch changes
+   that occurred during any user pause between Step 1 and this edit.
+
+4. Read every file that will be modified.
+5. Edit only what the feedback requires. Keep changes minimal and focused.
+6. If the change affects behavior, add or update tests for the changed
    behavior through public interfaces. Follow the same contract-based
    testing standards as `/code`.
-6. Preserve all pre-existing uncommitted changes (recorded in Step 1).
+7. Preserve all pre-existing uncommitted changes (recorded in Step 1).
 
 ### Step 4: Run Affected Tests
 

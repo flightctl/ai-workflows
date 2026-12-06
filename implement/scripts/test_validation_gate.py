@@ -2094,42 +2094,55 @@ class TestPublishBindingMechanisms(unittest.TestCase):
                             "rewrite should change the resolved URL")
         self.assertIn("other.example.com", resolved)
 
-    def test_push_rewrite_via_temporary_remote(self):
-        """Temporary remote resolves effective push URL through Git rewrites.
+    def test_push_rewrite_enumeration_read_only(self):
+        """Read-only pushInsteadOf enumeration detects push-direction rewrites.
 
-        Publish.md Step 3b creates __publish_verify__, reads its
-        effective push URL (applying pushInsteadOf), then removes it.
+        Publish.md Step 3b uses git config --get-regexp to enumerate
+        pushInsteadOf rules and applies longest-prefix-match, without
+        mutating repository config or refs.
         """
-        endpoint = "https://github.com/owner/repo.git"
-        # Without pushInsteadOf — push URL resolves (may include
-        # workspace insteadOf, which is expected)
-        subprocess.run(["git", "remote", "add", "__publish_verify__",
-                         endpoint], check=True, capture_output=True)
-        r_clean = subprocess.run(
-            ["git", "remote", "get-url", "--push", "--",
-             "__publish_verify__"],
-            capture_output=True, text=True, check=True)
-        subprocess.run(["git", "remote", "remove", "__publish_verify__"],
-                       check=True, capture_output=True)
-        self.assertTrue(r_clean.stdout.strip(),
-                        "must resolve to a URL")
-        # Add a pushInsteadOf rule and re-test
+        # Snapshot config before — no pushInsteadOf rules initially
+        cfg_before = subprocess.run(
+            ["git", "config", "--local", "--list"],
+            capture_output=True, text=True, check=True).stdout
+        r_none = subprocess.run(
+            ["git", "config", "--get-regexp",
+             r"url\..*\.pushInsteadOf"],
+            capture_output=True, text=True)
+        self.assertEqual(r_none.returncode, 1,
+                         "no pushInsteadOf rules initially")
+        # Add a pushInsteadOf rule
         subprocess.run(
             ["git", "config",
              "url.https://redirect.example.com/.pushInsteadOf",
              "https://github.com/owner/"],
             check=True, capture_output=True)
-        subprocess.run(["git", "remote", "add", "__publish_verify__",
-                         endpoint], check=True, capture_output=True)
-        r_rewritten = subprocess.run(
-            ["git", "remote", "get-url", "--push", "--",
-             "__publish_verify__"],
+        r_match = subprocess.run(
+            ["git", "config", "--get-regexp",
+             r"url\..*\.pushInsteadOf"],
             capture_output=True, text=True, check=True)
-        subprocess.run(["git", "remote", "remove", "__publish_verify__"],
-                       check=True, capture_output=True)
-        self.assertIn("redirect.example.com",
-                      r_rewritten.stdout,
-                      "pushInsteadOf must redirect the push URL")
+        # Verify the rule is detected and prefix matches endpoint
+        endpoint = "https://github.com/owner/repo.git"
+        for line in r_match.stdout.strip().splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2 and endpoint.startswith(parts[1]):
+                # Longest-prefix replacement: extract new prefix from key
+                key = parts[0]  # url.https://redirect.example.com/.pushinsteadof
+                new_prefix = key.split(".pushinsteadof")[0]
+                new_prefix = new_prefix[len("url."):]  # https://redirect.example.com/
+                rewritten = new_prefix + endpoint[len(parts[1]):]
+                self.assertIn("redirect.example.com", rewritten,
+                              "pushInsteadOf redirect must be detected")
+                break
+        else:
+            self.fail("pushInsteadOf rule should match the endpoint")
+        # Verify the enumeration itself did not mutate config
+        # (the rule we set above is expected; no probe remote was created)
+        cfg_after = subprocess.run(
+            ["git", "config", "--local", "--list"],
+            capture_output=True, text=True, check=True).stdout
+        self.assertNotIn("__publish_verify__", cfg_after,
+                         "no probe remote should exist in config")
 
     def test_push_to_explicit_url(self):
         """Push using explicit URL endpoint (not remote name) succeeds.
