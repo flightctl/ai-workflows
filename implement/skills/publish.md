@@ -173,15 +173,39 @@ If the result does not exactly equal `{branch-name}`, or HEAD is
 detached, stop and report the mismatch. Do not auto-checkout or
 rename the plan's branch.
 
+### Step 3b: Resolve Publishing Destination
+
+Resolve the publishing repository and push remote using the shared
+helper:
+
+```bash
+python3 "$PUBLISH_SCRIPT" resolve-remotes
+```
+
+Parse the JSON output. The fields `push_remote`, `push_repo`,
+`upstream_repo`, `fork_owner`, and `cross_repository` define the
+publication destination. Verify `upstream_repo` matches the plan's
+PR Target repository. If the resolver fails, returns multiple
+destinations, or the topology doesn't match the plan, stop and ask.
+
+Record `{push-remote}` and `{push-repo}` for use in Steps 5, 7,
+and 8. Do not re-derive them later from `origin` or saved metadata.
+
+Record the gate's successful `head` and `validated_commit` SHA (must
+be equal) as the confirmed candidate. All subsequent steps bind to
+this exact SHA — do not re-read HEAD to replace it.
+
 Present the PR details to the user for confirmation:
 
+- **Candidate SHA:** `{confirmed-sha}` (from gate)
 - **Branch:** `{branch-name}` (verified above)
 - **Local Base:** `{local-base}`
 - **PR Target:** `{pr-target}`
+- **Publishing to:** `{push-repo}` via `{push-remote}` (from Step 3b)
 - **Commits:**
 
 ```bash
-git log --oneline {local-base}..HEAD
+git log --oneline {local-base}..{confirmed-sha}
 ```
 
 - **PR title:** Use the title format from the **PR Conventions** section of
@@ -204,30 +228,23 @@ artifact outputs → see `../guidelines.md` Safety; stale/missing/failed
 report → `/validate`. If exit code is 2 or other (script crash),
 report the raw stderr. Any non-zero exit blocks the push.
 
-On success, record the exact candidate SHA that will be pushed. Use
-this literal 40-character value in Step 7 — do not rely on a shell
-variable surviving across agent calls:
-
-```bash
-git rev-parse HEAD
-```
+On success, the confirmed candidate SHA from Step 3 is the push
+source. Verify it still equals `git rev-parse HEAD` and that the
+current branch still matches the planned branch. If either drifted,
+stop.
 
 ### Step 5: Push Branch
 
-Verify the current branch matches the planned branch before pushing:
+Push the exact confirmed SHA to the resolved destination ref. Use
+`{push-remote}` from Step 3b, not a hardcoded remote name:
 
 ```bash
-git branch --show-current
+git push {push-remote} {confirmed-sha}:refs/heads/{branch-name}
 ```
 
-If the current branch does not exactly equal `{branch-name}` from the
-plan, or HEAD is detached, stop and report — do not push a different
-branch. Also verify `git rev-parse HEAD` still equals the SHA recorded
-in Step 4.
-
-```bash
-python3 "$PUBLISH_SCRIPT" push --remote origin --branch {branch-name}
-```
+This pushes the exact validated object to a fully qualified ref,
+without relying on the local branch name as the source. Normal
+fast-forward only — if the remote rejects, stop.
 
 ### Step 6: Create PR Description
 
@@ -281,7 +298,7 @@ confirmation — do not infer the SHA from HEAD or the remote:
 python3 "{gate-script-path}" \
   --report .artifacts/implement/{issue-key}/05-validation-report.md \
   --expected-sha {literal-pushed-sha} \
-  --remote origin \
+  --remote {push-remote} \
   --branch {branch-name}
 ```
 

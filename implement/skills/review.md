@@ -62,14 +62,22 @@ Check blocking conditions:
    an unmerged prerequisite dependency, stop and recommend `/revise`. Do not
    apply feedback while a scope decision is pending.
 
-3. Verify the current branch is a feature branch, not `main` or `master`:
+3. Read the `## Branch` section of `02-plan.md` to get the planned
+   feature branch name. If the section is missing or the branch name
+   is empty or ambiguous, stop and ask the user.
+
+   Verify the current branch exactly matches the planned branch:
 
    ```bash
    git branch --show-current
    ```
 
-   If on `main` or `master`, stop and recommend creating or checking out
-   a feature branch first.
+   Stop if: HEAD is detached, the current branch does not exactly
+   equal the planned name, the branch is `main`/`master` or the
+   plan's Local Base/PR Target, or the branch belongs to another
+   story. Do not auto-switch, guess, or rewrite the plan.
+
+   Re-verify this match before staging (Step 6) and before commit.
 
 4. If the user did not provide feedback in the command context, stop
    and explain that this phase requires direct feedback to apply. Do
