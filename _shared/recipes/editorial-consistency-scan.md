@@ -20,7 +20,7 @@ flow.
 | WORKFLOW | Yes | `prd` or `design` |
 | ISSUE_KEY | Yes | Jira issue key or workspace identifier |
 | CANDIDATE | Yes | Absolute or relative path to the post-change document candidate (e.g., `.artifacts/prd/{issue-key}/03-prd.md`) |
-| PRE_EDIT_SNAPSHOT | No | Content of the candidate before the current phase applied its changes. When available, focus the scan on changed passages and their surrounding context while still scanning the full document. When unavailable, scan the full document without change context. |
+| PRE_EDIT_SNAPSHOT | No | Content (or a read-only file path) of the candidate before the current phase applied its changes. When available, focus the scan on changed passages and their surrounding context while still scanning the full document. When unavailable, scan the full document without change context. |
 | SCAN_CONTEXT | No | Brief label for where the scan runs (e.g., `respond-step4`, `revise-consistency-check`). Used in the summary heading only. |
 
 ## Applicability
@@ -314,4 +314,7 @@ unchanged.
 Do not write to any file, artifact, provenance log, or PR. Do not
 block or gate the calling phase. The calling phase persists the
 returned candidate through its normal artifact-update and
-docs-repo-sync flow.
+docs-repo-sync flow. Contradiction resolutions and removal edits can
+change meaning, so the calling phase runs its own consistency checks
+(and, for design, its coverage impact gate) on the returned candidate
+before saving it.

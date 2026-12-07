@@ -153,7 +153,10 @@ Wait for the user to approve, modify, or reject each response.
 If the user edited `.artifacts/design/{issue-key}/03-design.md` manually
 since the last workflow phase, read and follow
 `../../_shared/recipes/record-manual-edit.md` with `WORKFLOW=design` and
-`ISSUE_KEY={issue-key}` before applying changes.
+`ISSUE_KEY={issue-key}` before applying changes. This records only
+manual edits already present in the canonical file before the snapshot
+below; never use it to record staged, deferred, or handed-off workflow
+edits.
 
 **Check locked decisions:** Before applying any design document change —
 whether a direct edit or an open question resolution — read the locked
@@ -162,6 +165,62 @@ decisions from the clarifications file (use the path from
 one was recorded). Locked decisions appear as `#### Decision (D{N})`
 sections within Q&A entries. If a requested change contradicts a locked
 decision, flag the conflict rather than applying the change.
+
+#### Staging boundary
+
+Step 4 builds the whole round in staging and has one commit boundary
+("Commit boundary" below). Before it, nothing writes the canonical
+design, testplan, or stories, provenance, the docs repo,
+`responses.jsonl`, or a PR reply. The one exception is the manual-edit
+record above, which attributes edits made before this round. Clarification-only replies that change
+no artifact skip staging and go straight to "Posting replies".
+
+Resolve `HANDOFF_SCRIPT="${HOME}/.ai-workflows/design/scripts/respond_handoff.py"`.
+If `.artifacts/design/{issue-key}/respond-handoff.json` exists when
+Step 4 starts, an earlier round's approved edits are waiting for
+`/revise`: tell the
+user, and apply no new design-body or testplan edit until the user runs
+`/revise`, or explicitly chooses to supersede it (a later handoff write
+uses `--supersede`) or abandon it (`close --reason abandoned`).
+
+When the round changes any artifact, take the read-only baseline and
+working copies:
+
+```bash
+python3 "$HANDOFF_SCRIPT" snapshot --artifact-dir .artifacts/design/{issue-key} --staging .artifacts/design/{issue-key}/respond-staging
+```
+
+If it fails (unreadable design, or a staging directory owned by another
+run), stop; post only clarification-only replies. If it reports
+`04-testplan.md` as `unavailable` (publication metadata names a
+published testplan that is missing locally), recover a read-only copy
+before any edit (first remove any earlier
+`recovered-testplan.md`; recovery counts only when the read below exits
+0 and returns a non-empty file): `git -C "{docs_repo_path}" fetch origin`, then
+`git -C "{docs_repo_path}" show "origin/{branch-name}:{testplan_file_path}"`
+into `.artifacts/design/{issue-key}/recovered-testplan.md`; delete the
+staging directory and re-run the snapshot with
+`--recovered-testplan .artifacts/design/{issue-key}/recovered-testplan.md`.
+If no copy can be recovered, the coverage gate returns `blocked` for any
+`semantic` change or testplan feedback; never infer the testplan's
+deletion or empty coverage. Below, `{staging}` is
+`.artifacts/design/{issue-key}/respond-staging`; `{staging}/baseline/` is
+the comparison copy and is never edited. Apply every approved design
+edit to `{staging}/candidate/03-design.md`.
+
+#### Testplan prerequisite
+
+Check this before any edit, whether or not the design changes. A
+testplan edit approved in Step 3 (category: Testplan feedback) needs a
+readable `{staging}/candidate/04-testplan.md` — the local file, or the
+copy recovered above. If the snapshot recorded `04-testplan.md` as
+`unavailable` and no copy was recovered, or no testplan exists at all,
+do not apply those edits and never create `04-testplan.md` to hold
+them. Leave those comments pending (no reply, no `log` entry), record
+them in Step 5 as `Testplan change: Pending — testplan unavailable` with
+the approved text, and tell the user. The rest of the round continues;
+clarification-only replies still post. Do not write a handoff for
+pending testplan edits alone.
 
 #### Resolving open questions
 
@@ -208,16 +267,68 @@ discussion into a proposed resolution:
    section numbers/headings as-is. Either way, fix any cross-references
    that pointed at the removed content.
 
+#### Editorial consistency resolution
+
+If the approved changes above included design-document-body edits (not
+clarification-only replies, rejections, no-ops, or testplan/task
+breakdown-only changes), read and follow
+`../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE={staging}/candidate/03-design.md`,
+`PRE_EDIT_SNAPSHOT={staging}/baseline/03-design.md`,
+`SCAN_CONTEXT=respond-step4`. If it returns an edited candidate, write
+it to `{staging}/candidate/03-design.md`; otherwise (skip, no findings,
+incomplete, failed) keep the staged reviewer candidate. Do not re-run
+the recipe on the same candidate. Report the resolution summary in
+Step 7, separately from the approved changes.
+
+#### Coverage impact gate
+
+First run Pass 1 of "Applying testplan changes" when Step 3 approved
+testplan edits and the testplan prerequisite holds; it needs no gate
+result, so those edits are staged as approved before any deferral.
+Then, if `{staging}/candidate/03-design.md` differs from
+`{staging}/baseline/03-design.md` for any reason, read and follow
+`../coverage-impact-gate.md` with `BASELINE={staging}/baseline`,
+`CANDIDATE={staging}/candidate/03-design.md`, `CONTEXT=respond`. This
+applies with or without Testplan feedback. On `no-impact`, continue; on
+`reconcile`, the dependent edits are rendered and approved through
+Pass 2 below; on `defer`, go to "Defer path" (Pass 1 edits stay staged
+as approved).
+
 #### Applying testplan changes
 
-When approved changes include testplan modifications (category: Testplan
-feedback), apply them in this order:
+Run the items below with the same rules in up to two passes:
+
+- **Pass 1 — approved feedback.** When Step 3 approved testplan
+  modifications (category: Testplan feedback) and the testplan
+  prerequisite holds, apply exactly those to `{staging}/candidate/`
+  (run before the gate; see "Coverage impact gate"). They stay approved
+  as approved.
+- **Pass 2 — dependent changes.** When the gate returned `reconcile`,
+  copy `{staging}/candidate/` to `{staging}/proposed/` and apply there
+  only the additional dependent changes: the TC deltas for the gate's
+  dependents (derived with the testplan bullets under "If the testplan
+  exists" in `revise.md` Step 4) and the story mapping in item 2. If a
+  dependent change overlaps a Pass 1 edit, leave the Pass 1 edit in
+  `candidate/` and render the combined text in `proposed/` as a new
+  delta. Also render the edits from "`[DOCS]` re-evaluation" below in
+  `proposed/` before showing anything. Then show the whole Pass 2 delta
+  (`proposed/` against `candidate/`) for one approval per the gate's
+  "Reconcile" rule. On approval, copy `{staging}/proposed/` into
+  `{staging}/candidate/` once and remove `proposed/`. If the user
+  declines, keep `proposed/` as the unapproved proposals and go to
+  "Defer path"; the Pass 1 edits remain approved in `candidate/`.
+
+The `04-testplan.md` and `06-stories/` paths below mean the current
+pass's staged copies. When no testplan exists and none is recorded
+`unavailable`, skip items 1, 3, and 4. Run the items in this order:
 
 1. **Modify `04-testplan.md`.** Before making any changes:
    - Record the IC and requirement mappings of any test cases that
      will be removed, reassigned, or have their IC or requirement
      mapping changed (even if the TC ID is retained) — both are needed
-     for the cascade in step 2 (IC mappings for IC-based matching,
+     for the cascade in step 3 (IC mappings for IC-based matching,
      requirement mappings for cross-cutting TCs with `Interface
      Change: —`).
    - Identify which requirement groups will receive **new TC IDs** in
@@ -276,7 +387,7 @@ feedback), apply them in this order:
    - **Modifying a test case:** Update the affected heading, metadata
      table fields, or content (sub-sections or compact inline fields).
      If the Interface Change or requirement mapping changes, update
-     the affected stories' `Validated by` in step 2 below.
+     the affected stories' `Validated by` in step 3 below.
    - **Removing a test case:** Delete the test case entry (heading and
      all content).
 
@@ -294,9 +405,22 @@ feedback), apply them in this order:
    TC ID must appear exactly once; no missing, duplicate, extra, or
    deleted-case rows.
 
-2. **Cascade to story files (if decomposition exists).** Skip this step
+2. **Update story `Interface Changes` (if decomposition exists and the
+   design's ICs were added, removed, or renamed).** Follow the story
+   bullet "If design Interface Changes (§5) were added, removed, or
+   renamed" in `revise.md` Step 4: first record the affected story
+   paths and their current `Interface Changes` mappings, then update
+   only affected non-`[DOCS]` stories — remove a removed IC, replace a
+   renamed IC, and claim an added IC by the `/decompose` criteria.
+   Reclassify a story that loses its last IC only by the user's choice
+   from that bullet, asked as part of this approval. Keep unaffected and
+   shared references, IDs, and paths unchanged. Unclear ownership or a
+   declined reclassification makes the result `defer`.
+
+3. **Cascade to story files (if decomposition exists).** Skip this step
    if no decomposition artifacts exist (`06-stories/` directory not
-   found). For each affected story, skip `[DOCS]` stories. For each
+   found). For each affected story, skip `[DOCS]` stories. Affected
+   stories include every story recorded or edited in item 2. For each
    changed TC, identify affected stories as the **union** of matches
    from pre-mutation mappings (recorded in step 1) and current
    mappings — apply each (IC, requirement) pair separately:
@@ -324,30 +448,49 @@ feedback), apply them in this order:
    - If a story loses all its test cases, write:
      `Validated by: None — no behavioral test cases after testplan revision`.
 
-3. **Update testplan Gaps section.** After all mutations, rebuild the
+4. **Update testplan Gaps section.** After all mutations, rebuild the
    Gaps section from the current testplan state: update requirement
    coverage gaps and IC coverage gaps based on the current TC-to-
-   requirement and TC-to-IC mappings.
+   requirement and TC-to-IC mappings. If the design's IC set or
+   requirement coverage changed without a TC change (for example, a new
+   IC no TC covers yet), also recompute the Overview counts and Summary
+   with item 1's counting rules.
 
-**Update the local artifact:** Update
-`.artifacts/design/{issue-key}/03-design.md`.
+#### `[DOCS]` re-evaluation
 
-**Editorial consistency resolution:** If the approved changes above
-included design-document-body edits (not clarification-only replies,
-rejections, no-ops, or testplan/task breakdown-only changes), read
-and follow `../../_shared/recipes/editorial-consistency-scan.md` with
-`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
-`CANDIDATE=.artifacts/design/{issue-key}/03-design.md`,
-`SCAN_CONTEXT=respond-step4`. If the recipe returns an edited
-candidate, overwrite `.artifacts/design/{issue-key}/03-design.md`
-with the returned content before proceeding to provenance capture.
-The decomposition impact assessment (Step 6) and any subsequent
-reconciliation consume this final candidate through the normal
-workflow — do not re-run the editorial recipe on the same candidate.
-Include the resolution summary in Step 7's report to the user,
-separately from the list of approved changes. If the recipe file
-is unavailable or the resolution is incomplete, continue normally
-with the unchanged candidate and note the status in the summary.
+If decomposition artifacts exist and the round changed the design or
+any story — with or without testplan changes — re-evaluate every
+affected `[DOCS]` story using the Step 6 criteria and contributor
+rules, before the commit boundary. When the gate returned `reconcile`,
+Pass 2 renders these edits in `{staging}/proposed/` before the shared
+approval, so they are adopted or kept as proposals with the testplan
+and story edits; otherwise apply them in `{staging}/candidate/` as
+before.
+
+#### Coherence check
+
+If the round changed the design, testplan, or stories, run the
+"Coherence Check" in `../coverage-impact-gate.md` on `{staging}/candidate/`.
+A failure goes to "Defer path".
+
+#### Defer path
+
+When the gate or coherence check returns `defer`, or the user declines
+the rendered dependent edits, follow "Defer: Exact-Edit Handoff" in
+`../coverage-impact-gate.md`. For the comments in the deferred bundle,
+skip the rest of this step; post no success reply and log nothing.
+Only clarification-only replies still proceed in this round; other
+approved testplan-only changes wait for the next round or `/revise`, so
+the handoff baseline stays valid.
+
+#### Commit boundary
+
+Copy the staged files that differ from the baseline from
+`{staging}/candidate/` to `.artifacts/design/{issue-key}/` in one step
+(only an approved testplan deletion removes `04-testplan.md`; a file
+missing from staging is otherwise an error, not a deletion). If nothing
+differs, write nothing and skip provenance and docs-repo sync. Delete
+`{staging}` after the copy.
 
 Read and follow `../../_shared/recipes/capture-provenance-event.md` with
 `WORKFLOW=design`, `ISSUE_KEY={issue-key}`, `PHASE=respond`,
@@ -414,7 +557,15 @@ git -C "{docs_repo_path}" add "{design_file_path}"
 
 **If `04-testplan.md` does NOT exist but `publish-metadata.json`
 contains `testplan_file_path`** (testplan was removed), remove the
-published testplan from the docs repo if it is still tracked:
+published testplan only when this round's commit boundary applied an
+approved testplan deletion. If the published testplan state (see
+`../coverage-impact-gate.md`) is `recovered` or `unavailable` and this
+round applied no testplan change or deletion, leave the published
+testplan untouched — no copy and no `git rm` — and continue. Any other
+missing local file is a
+defense-in-depth stop before the docs commit: ask the user; never infer
+removal from a missing local file. With that approval, remove it from the docs repo if it is still
+tracked:
 
 Check whether the file is tracked:
 
@@ -455,11 +606,14 @@ git -C "{docs_repo_path}" commit -m "Design {issue-key}: address review feedback
 git -C "{docs_repo_path}" push
 ```
 
-**Post the reply** as a PR comment.
+**Post the reply** as a PR comment — only after the commit boundary and,
+when the design is published, a successful docs-repo push. If the push
+fails, post no success reply for the affected comments.
 
 #### Clarification-only replies
 
-For comments that only need a reply, post directly.
+For comments that only need a reply, post directly. Comments in a
+deferred bundle get no success reply and no `log` entry.
 
 #### Posting replies
 
@@ -523,6 +677,13 @@ Write or update `.artifacts/design/{issue-key}/09-review-responses.md`:
 - **Testplan change:** {Yes/No — TC-FR2-01 modified, TC-FR2-03 added / None}
 ```
 
+For a testplan comment left pending by the testplan prerequisite, write
+`- **Testplan change:** Pending — testplan unavailable` with the approved
+text, and do not describe it as applied. For a comment in a deferred
+bundle, write
+`- **Design change:** Deferred — pending /revise (respond-handoff.json)`
+instead of `Yes`, and do not describe the deferred edits as applied.
+
 ### Step 6: Assess Decomposition Impact
 
 If design changes were made, check whether they affect the task breakdown:
@@ -531,17 +692,22 @@ If design changes were made, check whether they affect the task breakdown:
 - Did new requirements emerge from review? → Coverage matrix needs checking
 - Did requirements or acceptance criteria change? → Testplan may need updating
 
+This step runs after publication and is flag-only: it never edits the
+design, testplan, stories, or docs repo. Any fix goes through `/revise`.
 If testplan changes were applied in Step 4, verify that the cascade
-(story `Validated by` in Design Reference) is consistent. If the cascade
-reveals an inconsistency not caught during Step 4 (e.g., a story
-references a TC ID that was removed), fix it before proceeding.
+(story `Validated by` in Design Reference) is consistent. If it reveals
+an inconsistency the Step 4 coherence check missed (e.g., a story
+references a TC ID that was removed), flag it and recommend `/revise`.
 
 If the decomposition is affected, flag it and recommend `/revise` or
-re-running `/decompose`.
+re-running `/decompose`. If `respond-handoff.json` is pending, recommend
+`/revise` first; `/decompose` reads the canonical design, which does not
+yet contain the deferred edits.
 
 **`[DOCS]` story re-evaluation:** If decomposition artifacts exist
-(`06-stories/`), re-evaluate every affected `[DOCS]` story against
-all seven criteria in `decompose.md`. A `[DOCS]` story is affected
+(`06-stories/`), Step 4's "`[DOCS]` re-evaluation" applies every
+affected `[DOCS]` story against all seven criteria in `decompose.md`
+before the commit boundary. A `[DOCS]` story is affected
 when this round changed: (a) the `[DOCS]` file itself, (b) a listed,
 newly relevant, removed, renamed, or reopened `[DEV]`/`[UI]`
 contributor's artifacts, (c) design
@@ -553,7 +719,8 @@ When contributors change, update Documentation Inputs, Contributing
 stories, and Dependencies to reflect the current contributor set —
 add dependencies for newly required contributors, remove obsolete
 contribution-only entries, but preserve legitimate unrelated
-prerequisite dependencies. Apply all fixes before proceeding.
+prerequisite dependencies. These fixes are part of the Step 4 staged
+bundle; after publication, only flag a missed one.
 
 ### Step 7: Report to User
 
@@ -562,6 +729,7 @@ Summarize:
 - How many design changes were made
 - Whether the decomposition needs updating
 - Whether any comments remain unresolved
+- Whether a bundle was deferred to `respond-handoff.json` (recommend `/revise`)
 
 ## Output
 
@@ -570,6 +738,7 @@ Summarize:
 - `.artifacts/design/{issue-key}/04-testplan.md` (updated if testplan feedback was applied)
 - `.artifacts/design/{issue-key}/06-stories/epic-{N}/story-{NN}-{slug}.md` (Validated by updated in Design Reference if testplan changed)
 - `.artifacts/design/{issue-key}/09-review-responses.md`
+- `.artifacts/design/{issue-key}/respond-handoff.json` (only when a bundle was deferred)
 
 ## When This Phase Is Done
 

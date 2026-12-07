@@ -60,6 +60,40 @@ Edit the PRD to incorporate the feedback:
 
 ### Step 4: Consistency Check
 
+**Editorial consistency resolution:** If the changes applied in
+Step 3 included document-body edits (not a no-op or rejection),
+write the full revised PRD to a staging file at
+`.artifacts/prd/{issue-key}/03-prd-staged.md` (if it already exists,
+another run may own it — stop and ask) so the editorial
+recipe can read the current revised content from disk. Do not
+overwrite the canonical `03-prd.md` here — that happens in Step 5.
+Then read and follow
+`../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=prd`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/prd/{issue-key}/03-prd-staged.md`,
+`PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd.md`,
+`SCAN_CONTEXT=revise-consistency-check`. If the recipe returns an
+edited candidate (approved editorial changes applied), the selected
+draft is the returned content. If the recipe returns the candidate
+unchanged (no findings, all skipped, incomplete, or failed
+validation), the selected draft is the staged revised PRD. If the
+recipe file is unavailable or the staging write fails, the selected
+draft is the revised PRD from Step 3. In all cases the full revised
+PRD — with or without approved editorial changes — is the selected
+draft; the pre-revision content on disk is never substituted.
+Include the resolution summary in Step 6's presentation, separately
+from the revision summary. Delete `03-prd-staged.md` after Step 5
+completes; if the phase stops before saving, keep it and report it.
+
+Run the checks below on the selected draft (the Step 3 revision when
+the recipe was not invoked), after any editorial edits, so a contradiction resolution cannot bypass them. If an
+approved editorial edit causes a failed check, rebuild the draft from
+`03-prd-staged.md` (the Step 3 revision) plus only the approved
+editorial edits that do not cause it, re-run the checks on that draft,
+and report the dropped edits. If a contradiction or locked-decision conflict remains in the
+final draft, stop and ask the user for explicit guidance; do not
+save. Preserve requirement IDs, tombstones, and other valid edits.
+
 After applying changes, verify:
 - If a requirement changed, do the acceptance criteria still match?
 - If a goal changed, do the requirements still support it?
@@ -70,35 +104,13 @@ After applying changes, verify:
 - If any revision introduces design details (specific API fields, internal architecture, code-level mechanisms, or non-user-observable behavior), flag them and elevate to user-facing capabilities per the "No design details" hard limit in `../guidelines.md`.
 - If any `[Assumption: ...]` markers were introduced during this revision, resolve them with the user before saving — the published PRD should contain no assumption markers.
 
-**Editorial consistency resolution:** If the changes applied in
-Step 3 included document-body edits (not a no-op or rejection),
-write the full revised PRD to a staging file at
-`.artifacts/prd/{issue-key}/03-prd-staged.md` so the editorial
-recipe can read the current revised content from disk. Do not
-overwrite the canonical `03-prd.md` here — that happens in Step 5.
-Then read and follow
-`../../_shared/recipes/editorial-consistency-scan.md` with
-`WORKFLOW=prd`, `ISSUE_KEY={issue-key}`,
-`CANDIDATE=.artifacts/prd/{issue-key}/03-prd-staged.md`,
-`SCAN_CONTEXT=revise-consistency-check`. If the recipe returns an
-edited candidate (approved editorial changes applied), use the
-returned content as the revised PRD for Step 5. If the recipe
-returns the candidate unchanged (no findings, all skipped,
-incomplete, or failed validation), use the staged revised PRD for
-Step 5. If the recipe file is unavailable or the staging write
-fails, use the revised PRD from Step 3 for Step 5. In all cases,
-the full revised PRD — with or without approved editorial
-changes — proceeds to Step 5; the pre-revision content on disk is
-never substituted. Include the resolution summary in Step 6's
-presentation, separately from the revision summary. Delete
-`03-prd-staged.md` after Step 5 completes.
-
 ### Step 5: Update Artifact
 
 Overwrite `.artifacts/prd/{issue-key}/03-prd.md` with the selected
-revised PRD (editorial-approved content from the recipe, or the
-unchanged revised PRD if no editorial changes were approved, the
-recipe was skipped, or the recipe was unavailable).
+draft from Step 4 after it passed the Step 4 checks (editorial-approved
+content from the recipe, or the unchanged revised PRD if no editorial
+changes were approved, the recipe was skipped, or the recipe was
+unavailable).
 
 Read and follow `../../_shared/recipes/capture-provenance-event.md` with
 `WORKFLOW=prd`, `ISSUE_KEY={issue-key}`, `PHASE=revise`,
