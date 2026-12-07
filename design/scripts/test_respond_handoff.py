@@ -268,11 +268,214 @@ class TestConsume(Base):
         self.assertIn("not consumed", err)
         self.assertTrue((self.art / "respond-handoff.json").exists())
         self.apply()
+        code, out, err = run("receipt", "--artifact-dir", str(self.art), "--staging",
+                             str(self.root / "out"))
+        self.assertEqual(code, 0, err)
+        run_id = json.loads(out)["run_id"]
+        # receipt exists but the save has not happened yet
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 1)
         (self.art / "03-design.md").write_text((self.root / "out" / "03-design.md").read_text())
-        code, _, err = run("close", "--artifact-dir", str(self.art), "--reason", "consumed")
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", "other-run")[0], 1)
+        code, _, err = run("close", "--artifact-dir", str(self.art), "--reason",
+                           "consumed", "--run-id", run_id)
         self.assertEqual(code, 0, err)
         self.assertFalse((self.art / "respond-handoff.json").exists())
         self.assertEqual(run("check", "--artifact-dir", str(self.art))[0], rh.EXIT_NO_HANDOFF)
+
+    def receipt(self, staging):
+        code, out, err = run("receipt", "--artifact-dir", str(self.art), "--staging", str(staging))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["run_id"]
+
+    def test_close_rejects_same_phrase_elsewhere(self):
+        # old evidence: "after" text anywhere in the file counted as consumed
+        DOC = "header\nold\nseparator\nkeep\nnew\ntail\n"
+        (self.art / "03-design.md").write_text(DOC)
+        self.snapshot()
+        self.edit_candidate("03-design.md", "header\nold\n", "header\nnew\n")
+        self.assertEqual(self.write()[0], 0)
+        data = json.loads((self.art / "respond-handoff.json").read_text())
+        edit = data["approved_edits"][0]
+        self.assertEqual((edit["before"], edit["after"]), ("old\n", "new\n"))
+        self.assertIn(edit["after"], DOC)   # the old match-anywhere check passed here
+        self.apply()
+        run_id = self.receipt(self.root / "out")
+        code, _, err = run("close", "--artifact-dir", str(self.art), "--reason",
+                           "consumed", "--run-id", run_id)
+        self.assertEqual(code, 1, "closed although the canonical file is unchanged")
+        self.assertTrue((self.art / "respond-handoff.json").exists())
+
+    def test_close_after_chained_accepted_proposal(self):
+        (self.art / "03-design.md").write_text("Title\n\nStatus: Open\n\nEnd\n")
+        self.snapshot()
+        self.edit_candidate("03-design.md", "Status: Open", "Status: Closed")
+        proposed = self.staging / "proposed" / "03-design.md"
+        proposed.parent.mkdir(parents=True)
+        proposed.write_text("Title\n\nStatus: Done\n\nEnd\n")
+        self.assertEqual(self.write()[0], 0)
+        pid = json.loads((self.art / "respond-handoff.json").read_text())["proposals"][0]["id"]
+        self.assertEqual(self.apply("--accept-proposal", pid)[0], 0)
+        out = self.root / "out"
+        # an independently approved later revise edit in the same run
+        (out / "03-design.md").write_text((out / "03-design.md").read_text().replace("End", "End.\n"))
+        run_id = self.receipt(out)
+        for path in out.rglob("*.md"):
+            target = self.art / path.relative_to(out)
+            target.write_text(path.read_text())
+        code, _, err = run("close", "--artifact-dir", str(self.art), "--reason",
+                           "consumed", "--run-id", run_id)
+        self.assertEqual(code, 0, err)
+
+    def test_close_needs_receipt_and_rejects_partial_save(self):
+        self.defer()
+        self.apply()
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", "x")[0], 1)       # no receipt
+        out = self.root / "out"
+        run_id = self.receipt(out)
+        (self.art / "03-design.md").write_text((out / "03-design.md").read_text())
+        (self.art / "04-testplan.md").write_text("partial\n")
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 1)
+        self.assertTrue((self.art / "respond-handoff.json").exists())
+
+    def test_receipt_records_intended_testplan_deletion(self):
+        self.snapshot()
+        self.cand("04-testplan.md").unlink()
+        self.assertEqual(self.write("--delete", "04-testplan.md")[0], 0)
+        self.apply()
+        out = self.root / "out"
+        self.assertFalse((out / "04-testplan.md").exists())
+        run_id = self.receipt(out)
+        data = json.loads((self.art / "respond-handoff.json").read_text())
+        self.assertIsNone(data["receipt"]["files"]["04-testplan.md"])
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 1)    # still on disk
+        (self.art / "04-testplan.md").unlink()
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 0)
+
+    def test_receipt_covers_staged_epics_and_coverage(self):
+        self.defer()
+        self.apply()
+        out = self.root / "out"
+        (self.art / "05-epics.md").write_text("Order: 1\n")
+        (out / "05-epics.md").write_text("Order: 2\n")
+        run_id = self.receipt(out)
+        data = json.loads((self.art / "respond-handoff.json").read_text())
+        self.assertIn("05-epics.md", data["receipt"]["files"])
+        self.assertNotIn("07-coverage.md", data["receipt"]["files"])  # absent optional file
+        for path in out.rglob("*.md"):
+            if path.name != "05-epics.md":
+                (self.art / path.relative_to(out)).write_text(path.read_text())
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 1)    # epics not saved
+        (self.art / "05-epics.md").write_text("Order: 2\n")
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 0)
+
+    def test_receipt_declined_new_file_proposal_stays_absent(self):
+        self.snapshot()
+        self.edit_candidate("03-design.md", "30 seconds", "10 seconds")
+        new = self.staging / "proposed" / "06-stories" / "epic-1" / "story-09-new.md"
+        new.parent.mkdir(parents=True)
+        new.write_text("Interface Changes: IC-1\n")
+        self.assertEqual(self.write()[0], 0)
+        self.apply()                                  # proposal declined (not accepted)
+        out = self.root / "out"
+        self.assertFalse((out / "06-stories/epic-1/story-09-new.md").exists())
+        run_id = self.receipt(out)
+        data = json.loads((self.art / "respond-handoff.json").read_text())
+        self.assertIsNone(data["receipt"]["files"]["06-stories/epic-1/story-09-new.md"])
+        self.assertFalse(any(e.get("delete") for e in data["approved_edits"]))
+        (self.art / "03-design.md").write_text((out / "03-design.md").read_text())
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 0)
+
+    def test_receipt_missing_existing_file_is_not_a_deletion(self):
+        self.defer()
+        self.apply()
+        out = self.root / "out"
+        (out / "04-testplan.md").unlink()             # arbitrary missing file
+        code, _, err = run("receipt", "--artifact-dir", str(self.art), "--staging", str(out))
+        self.assertEqual(code, 1)
+        self.assertIn("not a removal", err)
+        self.assertNotIn("receipt", json.loads((self.art / "respond-handoff.json").read_text()))
+        # an independently approved deletion in this run is an expected absence
+        code, out_json, err = run("receipt", "--artifact-dir", str(self.art), "--staging",
+                                  str(out), "--delete", "04-testplan.md")
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(json.loads(out_json)["files"]["04-testplan.md"])
+
+    def test_receipt_recovered_unchanged_testplan_stays_remote_only(self):
+        (self.art / "publish-metadata.json").write_text(json.dumps({"testplan_file_path": "t.md"}))
+        (self.art / "04-testplan.md").unlink()
+        published = self.root / "published.md"
+        published.write_text(TESTPLAN)
+        code, _, err = run("snapshot", "--artifact-dir", str(self.art), "--staging",
+                           str(self.staging), "--recovered-testplan", str(published))
+        self.assertEqual(code, 0, err)
+        self.edit_candidate("03-design.md", "30 seconds", "10 seconds")
+        proposed = self.staging / "proposed" / "04-testplan.md"
+        proposed.parent.mkdir(parents=True)
+        proposed.write_text(TESTPLAN.replace("30 seconds", "10 seconds"))
+        self.assertEqual(self.write()[0], 0)
+        code, _, err = run("apply", "--artifact-dir", str(self.art), "--out-dir",
+                           str(self.root / "out"), "--published-testplan", str(published))
+        self.assertEqual(code, 0, err)
+        out = self.root / "out"
+        (out / "04-testplan.md").write_text(TESTPLAN)   # revise staged the unchanged copy
+        code, out_json, err = run("receipt", "--artifact-dir", str(self.art), "--staging",
+                                  str(out), "--published-testplan", str(published))
+        self.assertEqual(code, 0, err)
+        run_id = json.loads(out_json)["run_id"]
+        self.assertIsNone(json.loads(out_json)["files"]["04-testplan.md"])
+        (self.art / "03-design.md").write_text((out / "03-design.md").read_text())
+        self.assertFalse((self.art / "04-testplan.md").exists())   # not copied locally
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", run_id)[0], 0)
+
+    def test_close_rejects_changed_or_old_receipt(self):
+        self.defer()
+        self.apply()
+        out = self.root / "out"
+        old_run = self.receipt(out)
+        new_run = self.receipt(out)                    # a later run replaces the receipt
+        for path in out.rglob("*.md"):
+            (self.art / path.relative_to(out)).write_text(path.read_text())
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", old_run)[0], 1)
+        handoff = self.art / "respond-handoff.json"
+        data = json.loads(handoff.read_text())
+        data["receipt"]["handoff_created_at"] = "2000-01-01T00:00:00+00:00"
+        handoff.write_text(json.dumps(data))
+        self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason",
+                             "consumed", "--run-id", new_run)[0], 1)
+        self.assertTrue(handoff.exists())
+
+    def test_content_hash_ignores_only_the_rendered_footer(self):
+        footer = ("\n---\n\n## Provenance\n\nAuthored: x\n\n"
+                  "<!-- ai-workflow-provenance:{\"schema_version\":1} -->\n")
+        a, b, c = self.root / "a.md", self.root / "b.md", self.root / "c.md"
+        a.write_text("# T\n\nbody\n")
+        b.write_text("# T\n\nbody\n" + footer)
+        c.write_text("# T\n\nbody changed\n" + footer)
+        self.assertEqual(rh.content_hash(a), rh.content_hash(b))
+        self.assertNotEqual(rh.content_hash(a), rh.content_hash(c))
+        d = self.root / "d.md"
+        d.write_text("# T\n\n## Provenance\n\nnot a footer\n\n## Later\n\nbody\n")
+        e = self.root / "e.md"
+        e.write_text("# T\n\n## Later\n\nbody\n")
+        self.assertNotEqual(rh.content_hash(d), rh.content_hash(e))
+
+    def test_recorded_urls_are_redacted(self):
+        userinfo = "fixture-user" + ":" + "fixture-placeholder"   # synthetic, not a credential
+        self.assertEqual(rh.redact_url(f"https://{userinfo}@example.invalid/org/docs.git"),
+                         "https://example.invalid/org/docs.git")
+        self.assertNotIn("fixture-placeholder",
+                         rh.redact_url(f"https://{userinfo}@example.invalid:8443/x.git"))
 
     def test_close_abandoned_is_explicit(self):
         self.defer()
@@ -432,6 +635,44 @@ class TestPublishedTestplanUnavailable(Base):
         code, _, _ = run("snapshot", "--artifact-dir", str(self.art), "--staging",
                          str(self.staging), "--recovered-testplan", str(recovered))
         self.assertEqual(code, 1)
+
+
+class TestCommitBoundary(Base):
+    def commit(self, *extra):
+        return run("commit", "--artifact-dir", str(self.art), "--staging",
+                   str(self.staging), *extra)
+
+    def test_later_file_changed_blocks_before_any_write(self):
+        self.snapshot()
+        self.edit_candidate("03-design.md", "30 seconds", "10 seconds")
+        self.edit_candidate("06-stories/epic-1/story-01-x.md", "IC-3", "IC-4")
+        self.story.write_text("Interface Changes: IC-1, IC-3, IC-9\n")  # edit during approval
+        code, _, err = self.commit()
+        self.assertEqual(code, rh.EXIT_STALE, err)
+        self.assertEqual((self.art / "03-design.md").read_text(), DESIGN)  # earlier file untouched
+        self.assertTrue(self.cand("03-design.md").exists())                # candidate retained
+        self.assertFalse((self.art / "respond-publish.json").exists())
+
+    def test_previously_absent_file_created_blocks(self):
+        self.snapshot()
+        new = self.cand("06-stories/epic-1/story-02-new.md")
+        new.write_text("Interface Changes: IC-1\n")
+        (self.art / "06-stories/epic-1/story-02-new.md").write_text("someone else\n")
+        self.assertEqual(self.commit()[0], rh.EXIT_STALE)
+        (self.art / "06-stories/epic-1/story-02-new.md").unlink()
+        (self.art / "04-testplan.md").unlink()
+        self.assertEqual(self.commit()[0], rh.EXIT_STALE)              # recorded file vanished
+
+    def test_commit_writes_changed_files_and_noop(self):
+        self.snapshot()
+        code, out, _ = self.commit()
+        self.assertEqual(json.loads(out)["status"], "no-op")
+        self.edit_candidate("03-design.md", "30 seconds", "10 seconds")
+        code, out, err = self.commit("--comment-id", "7")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["written"], ["03-design.md"])
+        self.assertIn("10 seconds", (self.art / "03-design.md").read_text())
+        self.assertFalse((self.art / "respond-publish.json").exists())   # unpublished design
 
 
 if __name__ == "__main__":

@@ -152,8 +152,9 @@ prose summary or a staging directory:
    **unapproved**. Approved edits were already approved; carrying them
    forward needs no new consent, but the driver may decline them.
    Proposals and any further edit need fresh approval. To drop an
-   approved edit, pass `--decline {id}` to `apply`; a handoff with a
-   declined edit is closed as `superseded`, not `consumed`.
+   approved edit, pass `--decline {id}` to `apply`; the receipt then
+   records the staged result without it, and `close --reason consumed`
+   checks that result.
 3. Fresh (exit 0): `python3 "$HANDOFF_SCRIPT" apply --artifact-dir
    .artifacts/design/{issue-key} --out-dir {revise-staging}` with
    `--accept-proposal {id}` only for proposals the driver approved now.
@@ -164,9 +165,17 @@ prose summary or a staging directory:
    current text; only after the driver re-confirms each edit, re-run
    `apply` with `--reconfirmed-stale`. An edit whose exact text no
    longer matches fails; never re-derive it.
-4. After `/revise` Step 5 saved the bundle (and pushed, if published),
-   run `close --reason consumed`; it fails unless every approved edit is
-   reflected in the canonical files. A testplan deletion that `apply`
-   reports under `deleted` is the only file removal it carries. Use `close --reason superseded` or
+4. After the final validation of the selected staged result in `/revise`
+   Step 4, and before the Step 5 save, run `python3 "$HANDOFF_SCRIPT"
+   receipt --artifact-dir .artifacts/design/{issue-key} --staging
+   {revise-staging}`. It records in the handoff, for this run, the exact
+   staged result (including accepted proposals, declined edits, later
+   approved revisions, `05-epics.md`, `07-coverage.md`, and an approved
+   testplan deletion as an intended absence) and prints a `run_id`.
+   After Step 5 saved the bundle (and pushed, if published), run `close
+   --reason consumed --run-id {run_id}`; it fails, keeping the handoff,
+   unless the canonical files match that receipt. A testplan deletion
+   that `apply` reports under `deleted` is the only file removal it
+   carries. Use `close --reason superseded` or
    `close --reason abandoned` only on the driver's explicit choice.
    A missing handoff file is never evidence of consumption or removal.

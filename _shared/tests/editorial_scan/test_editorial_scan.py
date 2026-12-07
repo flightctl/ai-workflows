@@ -158,7 +158,7 @@ WRITE_MARKERS = [
     "capture-provenance-event.md",
     "render-provenance-footer.md",
     'cp ".artifacts/design/{issue-key}/03-design.md"',
-    'git -C "{docs_repo_path}" push',
+    '"$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} push',
     '"$PR_COMMENTS_SCRIPT" reply',
     '"$PR_COMMENTS_SCRIPT" log',
 ]
@@ -262,27 +262,43 @@ PUBLISHED_STATES = ("local", "unavailable-unchanged", "recovered-unchanged",
 def published_testplan_branch(text: str, state: str) -> str | None:
     """Structural: return the clause of a caller that governs a published-testplan state."""
     flat = " ".join(text.split())
+    untouched = [["is `recovered` or `unavailable` and this",
+                  "applied no testplan change or deletion, leave the published testplan untouched"],
+                 ["`recovered` or `unavailable` and `publish` does not list it, leave the "
+                  "published testplan untouched"]]
     clauses = {
-        "local": ["contains `testplan_file_path`**, copy the testplan to the docs repo"],
-        "unavailable-unchanged": ["is `recovered` or `unavailable` and this",
-                                  "applied no testplan change or deletion, leave the "
-                                  "published testplan untouched"],
-        "recovered-unchanged": ["is `recovered` or `unavailable` and this",
-                                "applied no testplan change or deletion, leave the "
-                                "published testplan untouched"],
+        "local": ["contains `testplan_file_path`**, copy the testplan to the docs repo",
+                  "lists `{published_testplan_path}` as `write`**, copy the testplan to the docs repo"],
         "changed": ["staged files that differ from the baseline",
-                    "staged copies that differ from the canonical files"],
-        "deleted": ["applied an approved testplan deletion",
+                    "staged copies that differ from the canonical files",
+                    "Save the staged files that differ from the baseline"],
+        "deleted": ["lists `{published_testplan_path}` as `delete`** (an approved deletion",
                     "requested the testplan deletion"],
-    }[state]
-    needed = clauses if state in ("unavailable-unchanged", "recovered-unchanged") else None
-    if needed:
-        return " / ".join(needed) if all(c in flat for c in needed) else None
-    return next((c for c in clauses if c in flat), None)
+    }
+    if state in ("unavailable-unchanged", "recovered-unchanged"):
+        for option in untouched:
+            if all(c in flat for c in option):
+                return " / ".join(option)
+        return None
+    return next((c for c in clauses[state] if c in flat), None)
 
 
 def testplan_removal_errors(text: str) -> list[str]:
     """Structural: a missing local testplan never implies published removal."""
+    if "{published_testplan_path}" in text:          # /respond: publish map decides
+        flat = " ".join(text.split())
+        errors = []
+        if "Never infer a removal from a missing local file" not in flat or \
+                "The testplan follows only the `publish` set" not in flat:
+            errors.append("published testplan removal inferred from a missing local file")
+        if re.search(r"\*\*If `04-testplan\.md` does NOT exist but `publish-metadata\.json`"
+                     r"\s+contains `testplan_file_path`\*\*", text):
+            errors.append("testplan removal still keyed on current metadata")
+        rm = flat.find('git -C "{docs_repo_path}" rm "{published_testplan_path}"')
+        clear = flat.find("`publication ... clear` removes `testplan_file_path` only after it verified")
+        if rm < 0 or clear < rm:
+            errors.append("testplan metadata cleared before verified publication")
+        return errors
     match = re.search(r"\*\*If `04-testplan\.md` does NOT exist but `publish-metadata\.json`"
                       r"\ncontains `testplan_file_path`\*\*.*?git -C", text, re.S)
     if not match or "never infer removal from a missing local file" not in " ".join(
@@ -322,6 +338,10 @@ def design_revise_flow_errors(text: str) -> list[str]:
     if "write nothing" not in step5:
         errors.append("no-op still writes")
     errors += testplan_removal_errors(text)
+    receipt = step5.find('"$HANDOFF_SCRIPT" receipt')
+    first_write = step5.find("Overwrite the affected artifact files")
+    if receipt < 0 or first_write < receipt:
+        errors.append("handoff receipt is not created before the first save")
     if "TESTPLAN_BASELINE=.artifacts/design/{issue-key}/recovered-testplan.md" not in step4:
         errors.append("revise gate ignores a recovered published testplan")
     if "identical to the recovered published bytes is not a change" not in " ".join(step5.split()):
@@ -353,10 +373,133 @@ def prd_revise_flow_errors(text: str) -> list[str]:
         errors.append("pre-revision substitution not prohibited")
     if "stop and ask the user for explicit guidance" not in step4:
         errors.append("unresolved contradictions do not stop")
+    step3 = " ".join(section(text, "### Step 3: Apply Changes").split())
+    copy = step3.find("`.artifacts/prd/{issue-key}/03-prd-staged.md` (this run's working copy)")
+    edits = step3.find("Edit the working copy")
+    if copy < 0 or edits < copy or "to the working copy only" not in step3:
+        errors.append("Step 3 edits may land in the canonical PRD")
+    if "write the full revised PRD to a staging file" in step4:
+        errors.append("staging copy is created only after Step 3 edits")
+    if "PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd-pre-edit.md" not in step4 or \
+            "`.artifacts/prd/{issue-key}/03-prd-pre-edit.md` (the preserved" not in step3:
+        errors.append("scan baseline is the mutable canonical PRD, not a preserved snapshot")
+    return errors
+
+
+def publication_errors(text: str) -> list[str]:
+    """Structural: respond resumes pending publication and saves through `commit`."""
+    errors = []
+    step1 = section(text, "### Step 1: Resolve Docs Repo and Fetch PR Comments")
+    pend, early = step1.find("**Pending publication.**"), step1.find("If no comments are found")
+    if pend < 0 or early < pend:
+        errors.append("pending publication not inspected before the no-comments exit")
+    step4 = section(text, "### Step 4: Apply Approved Changes")
+    commit = " ".join(section(step4, "#### Commit boundary").split())
+    if '"$HANDOFF_SCRIPT" commit' not in commit or "in one step" in commit:
+        errors.append("commit boundary copies without baseline revalidation")
+    flat = " ".join(step4.split())
+    mark = flat.find("publication --artifact-dir .artifacts/design/{issue-key} committed")
+    push = flat.find("push --docs-repo", mark if mark >= 0 else 0)
+    clear = flat.find("clear --docs-repo")
+    if mark < 0 or push < mark or clear < push:
+        errors.append("publication bookkeeping is missing or out of order")
+    if 'git -C "{docs_repo_path}" push' in flat:
+        errors.append("bare docs push bypasses the verified publication push")
+    if "`publish` set only" not in " ".join(step1.split()) or \
+            '"Publication dispatch"' not in " ".join(step1.split()):
+        errors.append("resume does not use the shared publication dispatch")
+    if "**Publication dispatch.**" not in step4:
+        errors.append("no shared publication dispatch in Step 4")
+    if re.search(r'git -C "\{docs_repo_path\}" (fetch origin|pull --ff-only)', step4) or \
+            re.search(r'git -C "\{docs_repo_path\}" fetch origin', step4):
+        errors.append("publication path still fetches or pulls origin")
+    if "--push-remote {push_remote}" not in flat:
+        errors.append("save does not pin the confirmed push destination")
+    whole = " ".join(text.split())
+    decl = whole.find('PUBLISH_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/publish.py"')
+    use = whole.find('"$PUBLISH_SCRIPT" resolve-remotes')
+    if decl < 0 or use < decl:
+        errors.append("PUBLISH_SCRIPT is used without being resolved")
+    if '--push-url "{push_url}"' not in flat:
+        errors.append("save does not pass the confirmed push URL")
+    dispatch = flat[flat.find("**Publication dispatch.**"):flat.find("If `publish` lists")]
+    if " prepare --docs-repo" not in dispatch or "Any nonzero exit" not in dispatch \
+            or "status not listed here, stops" not in dispatch:
+        errors.append("dispatch does not stop on every error or unknown status")
+    if re.search(r"stop on exit 3|on exit 3 stop", whole) or \
+            "after `publication ... push` reported" in whole:
+        errors.append("a step stops only on exit 3 or requires push after a verified state")
+    if "dispatch ended in `published` (from `prepare` or `push`) or `local-only`" not in whole:
+        errors.append("replies are not tied to the single dispatch outcome")
     return errors
 
 
 class StructuralFlowTests(unittest.TestCase):
+    def test_respond_publication_flow_current_and_old(self):
+        text = read(DESIGN_RESPOND)
+        self.assertEqual(publication_errors(text), [])
+        commit = section(text, "#### Commit boundary")
+        old_commit = ("#### Commit boundary\n\nCopy the staged files that differ from the "
+                      "baseline from\n`{staging}/candidate/` to `.artifacts/design/{issue-key}/` "
+                      "in one step.\n\n")
+        self.assertIn("commit boundary copies without baseline revalidation",
+                      publication_errors(text.replace(commit, old_commit)))
+        start = text.index("**Pending publication.**")
+        end = text.index("If no comments are found")
+        self.assertIn("pending publication not inspected before the no-comments exit",
+                      publication_errors(text[:start] + text[end:]))
+
+    def test_prd_revise_mutation_edits_before_working_copy(self):
+        text = read(PRD_REVISE)
+        step3 = section(text, "### Step 3: Apply Changes")
+        old = step3[:step3.index("Before editing")] + step3[step3.index("Edit the working copy"):]
+        old = old.replace("Edit the working copy", "Edit the PRD")
+        self.assertIn("Step 3 edits may land in the canonical PRD",
+                      prd_revise_flow_errors(text.replace(step3, old)))
+
+    def test_respond_mutation_origin_fetch_and_no_dispatch(self):
+        text = read(DESIGN_RESPOND)
+        dispatch = text[text.index("**Publication dispatch.**"):text.index("If `publish` lists `{design_file_path}`:")]
+        old = ('```bash\ngit -C "{docs_repo_path}" fetch origin\n```\n\n'
+               '```bash\ngit -C "{docs_repo_path}" pull --ff-only\n```\n\n')
+        errors = publication_errors(text.replace(dispatch, old))
+        self.assertIn("no shared publication dispatch in Step 4", errors)
+        self.assertIn("publication path still fetches or pulls origin", errors)
+
+    def test_respond_old_dispatch_and_exit3_only_rejected(self):
+        old = read(DESIGN_RESPOND)
+        start = old.index("**Publish destination.**")
+        end = old.index("Fetch all comments using the shared script.")
+        mutated = old[:start] + old[end:]
+        self.assertIn("PUBLISH_SCRIPT is used without being resolved", publication_errors(mutated))
+        mutated = old.replace("Any\nnonzero exit, and any status not listed here, stops", "Stop on exit 3", 1)
+        self.assertTrue(publication_errors(mutated))
+
+    def test_prd_revise_mutation_canonical_snapshot(self):
+        text = read(PRD_REVISE).replace(
+            "PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd-pre-edit.md",
+            "PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd.md")
+        self.assertIn("scan baseline is the mutable canonical PRD, not a preserved snapshot",
+                      prd_revise_flow_errors(text))
+
+    def test_design_revise_step2_is_plan_only(self):
+        step2 = " ".join(section(read(DESIGN_REVISE), "### Step 2: Understand the Feedback").split())
+        self.assertIn("Everything in this step is a plan; no file changes until Step 3.", step2)
+        self.assertNotIn("**Reordering:** Update `05-epics.md`", step2)
+
+    def test_respond_resume_repairs_replied_log(self):
+        step1 = " ".join(section(read(DESIGN_RESPOND),
+                                 "### Step 1: Resolve Docs Repo and Fetch PR Comments").split())
+        self.assertIn("already in `replied` but not in the responses log, the reply was posted: "
+                      "run only the `log` command", step1)
+        old = step1.replace("already in `replied` but not in the responses log", "XX")
+        self.assertNotIn("already in `replied` but not in the responses log", old)
+
+    def test_design_revise_stages_optional_epics_and_coverage(self):
+        step3 = " ".join(section(read(DESIGN_REVISE), "### Step 3: Apply Changes").split())
+        self.assertIn("also copy `05-epics.md` and `07-coverage.md` into it when they exist", step3)
+        self.assertIn("never create them when absent", step3)
+
     def test_design_respond_current(self):
         self.assertEqual(respond_flow_errors(read(DESIGN_RESPOND)), [])
 
@@ -515,9 +658,21 @@ class StructuralFlowTests(unittest.TestCase):
             "Clarification-only replies and testplan-only changes still proceed;", 1)
         self.assertIn("bundle writes continue after a deferral", respond_flow_errors(text))
 
+    def test_respond_mutation_removal_keyed_on_metadata(self):
+        text = read(DESIGN_RESPOND)
+        start = text.index("The testplan follows only the `publish` set")
+        end = text.index("**If `publish` lists `{published_testplan_path}` as `write`**")
+        old = ("**If `04-testplan.md` does NOT exist but `publish-metadata.json`\n"
+               "contains `testplan_file_path`** (testplan was removed), remove the\n"
+               "published testplan:\n\n"
+               '```bash\ngit -C "{docs_repo_path}" rm "{testplan_file_path}"\n```\n\n'
+               "In either case, remove `testplan_file_path` from `publish-metadata.json`.\n\n")
+        errors = respond_flow_errors(text[:start] + old + text[end:])
+        self.assertIn("testplan removal still keyed on current metadata", errors)
+        self.assertIn("testplan metadata cleared before verified publication", errors)
+
     def test_testplan_removal_mutation_infers_from_absence(self):
-        for path, checker in ((DESIGN_RESPOND, respond_flow_errors),
-                              (DESIGN_REVISE, design_revise_flow_errors)):
+        for path, checker in ((DESIGN_REVISE, design_revise_flow_errors),):
             text = read(path)
             old = re.sub(r"(contains `testplan_file_path`\*\* \(testplan was removed[^)]*\),)"
                          r".*?(remove it from the docs repo if it is still\ntracked:|"
@@ -527,6 +682,21 @@ class StructuralFlowTests(unittest.TestCase):
             self.assertNotEqual(old, text, path)
             self.assertIn("published testplan removal inferred from a missing local file",
                           checker(old), path)
+
+    def test_design_revise_mutation_receipt_after_save(self):
+        text = read(DESIGN_REVISE)
+        start = text.index("**Handoff receipt (when consuming a handoff).**")
+        end = text.index("Overwrite the affected artifact files with the staged copies")
+        block = text[start:end]
+        moved = text.replace(block, "").replace("### Step 6: Present Changes", block + "### Step 6: Present Changes")
+        self.assertIn("handoff receipt is not created before the first save",
+                      design_revise_flow_errors(moved))
+
+    def test_design_respond_mutation_bare_push(self):
+        text = read(DESIGN_RESPOND).replace(
+            'python3 "$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} push --docs-repo "{docs_repo_path}"',
+            'git -C "{docs_repo_path}" push', 1)
+        self.assertTrue(publication_errors(text))
 
     def test_design_revise_mutation_close_before_save(self):
         text = read(DESIGN_REVISE).replace(
@@ -585,7 +755,9 @@ class StructuralRecipeAndGateTests(unittest.TestCase):
         self.assertIn("no success reply", defer)
         self.assertIn("never from a\nprose summary", consume)
         self.assertIn("--reconfirmed-stale", consume)
-        self.assertIn("close --reason consumed", consume)
+        flat = " ".join(consume.split())
+        self.assertIn("close --reason consumed --run-id {run_id}", flat)
+        self.assertIn("receipt --artifact-dir", flat)
         self.assertIn("never evidence of consumption or removal", consume)
 
 
@@ -687,10 +859,12 @@ class BehaviorFlowTests(unittest.TestCase):
         data = json.loads(read(self.art / "respond-handoff.json"))
         extra = ["--accept-proposal", data["proposals"][0]["id"]] if accept else []
         self.handoff("apply", "--out-dir", out, *extra)
+        run_id = json.loads(self.run_cmd(sys.executable, HANDOFF, "receipt", "--artifact-dir",
+                                         self.art, "--staging", out).stdout)["run_id"]
         for path in out.rglob("*.md"):
             shutil.copy(path, self.art / path.relative_to(out))
         self.publish()
-        self.handoff("close", "--reason", "consumed")
+        self.handoff("close", "--reason", "consumed", "--run-id", run_id)
         shutil.rmtree(out)
 
     # -- respond: approve in the same round -----------------------------
@@ -872,6 +1046,682 @@ class BehaviorFlowTests(unittest.TestCase):
         out = json.loads(self.handoff("snapshot", "--staging", self.staging).stdout)
         self.assertEqual(out["unavailable"], [])
         self.assertIsNone(out["files"]["04-testplan.md"])
+
+    # -- replay docs checkout works under the isolated HOME --------------
+    def test_fixture_docs_checkout_commits_with_isolated_home(self):
+        self.build()
+        docs = self.ws / "docs"
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.ws / "home"),
+               "GIT_CONFIG_NOSYSTEM": "1"}
+        (docs / "note.md").write_text("fixture\n")
+        for cmd in (["git", "add", "note.md"], ["git", "commit", "-q", "-m", "fixture"],
+                    ["git", "push", "-q"]):
+            result = subprocess.run(cmd, cwd=docs, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(replay_setup.git("config", "--local", "user.email", cwd=docs),
+                         "fixture@example.invalid")
+
+    # -- respond commit boundary and publication recovery ----------------
+    # These run the real commands of respond.md Step 4/Step 1 against a
+    # disposable local docs remote; they are not a model-driven workflow.
+    push_remote = "origin"
+
+    def push_url(self, remote=None):
+        return replay_setup.git("remote", "get-url", "--push", remote or self.push_remote,
+                                cwd=self.ws / "docs")
+
+    def docs(self):
+        return self.ws / "docs"
+
+    def remote(self):
+        return self.ws / "remotes/fixture-org/planning-docs.git"
+
+    def save_round(self, testplan=True, comment="910001", prebuilt=False, design=True):
+        if not prebuilt:
+            self.build()
+        self.handoff("snapshot", "--staging", self.staging)
+        cand = self.staging / "candidate"
+        if design:
+            sub(cand / "03-design.md", REDIS, PG)
+            sub(cand / "03-design.md", AC_OLD, AC_NEW)
+        else:
+            sub(cand / S2, "Store delivered alerts", "Store delivered alerts durably")
+        if testplan:
+            sub(cand / "04-testplan.md", TC_OLD, TC_NEW)
+        out = json.loads(self.handoff("commit", "--staging", self.staging, "--docs-repo",
+                                      self.docs(), "--push-remote", self.push_remote,
+                                      "--push-url", self.push_url(),
+                                      "--comment-id", comment).stdout)
+        self.assertTrue(out["pending_publication"])
+        shutil.rmtree(self.staging)
+
+    def publication(self, *args, ok=True):
+        return self.run_cmd(sys.executable, HANDOFF, "publication", "--artifact-dir",
+                            self.art, *args, ok=ok)
+
+    def pub_check(self, *extra):
+        result = self.publication("check", "--docs-repo", self.docs(), *extra, ok=False)
+        return result.returncode, (json.loads(result.stdout) if result.stdout.strip() else {})
+
+    def docs_commit(self):
+        """respond.md docs-repo copy, limited to the record's publish set."""
+        code, state = self.pub_check()
+        self.assertEqual(state["status"], "pending-publish")
+        docs = self.docs()
+        for path, action in state["publish"].items():
+            rel = "03-design.md" if path == self.manifest["design_path"] else "04-testplan.md"
+            if action == "write":
+                shutil.copy(self.art / rel, docs / path)
+            else:
+                replay_setup.git("rm", "-q", path, cwd=docs)
+        replay_setup.git("add", "-A", cwd=docs)
+        replay_setup.git("commit", "-q", "-m", "Design FIX-101: address review", cwd=docs)
+        sha = replay_setup.git("rev-parse", "HEAD", cwd=docs)
+        return self.publication("committed", "--docs-repo", docs, "--sha", sha, ok=False), sha
+
+    def reject_pushes(self, on=True):
+        # the disposable remote's own receive limit rejects any push pack
+        args = ("config", "receive.maxInputSize", "1") if on else \
+            ("config", "--unset", "receive.maxInputSize")
+        subprocess.run(["git", "--git-dir", str(self.remote()), *args], check=True)
+
+    def fork_setup(self, triangular=False):
+        """Canonical remote plus a fork; the feature branch exists only on the fork."""
+        self.build()
+        canonical, fork = self.remote(), self.ws / "remotes/fork-owner/planning-docs.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(canonical), str(fork)], check=True)
+        subprocess.run(["git", "--git-dir", str(canonical), "update-ref", "-d",
+                        f"refs/heads/{self.manifest['branch']}"], check=True)
+        if triangular:
+            replay_setup.git("remote", "set-url", "--push", "origin", str(fork), cwd=self.docs())
+            self.push_remote = "origin"
+        else:
+            replay_setup.git("remote", "add", "contrib", str(fork), cwd=self.docs())
+            self.push_remote = "contrib"
+        canonical_refs = subprocess.run(["git", "--git-dir", str(canonical), "show-ref"],
+                                        capture_output=True, text=True).stdout
+        return canonical, fork, canonical_refs
+
+    def fork_publish(self, triangular):
+        canonical, fork, before = self.fork_setup(triangular)
+        self.save_round(prebuilt=True)
+        record = read(self.art / "respond-publish.json")
+        self.assertIn(str(fork), record)
+        self.assertNotIn(str(canonical), record)
+        self.assertEqual(self.pub_check()[1]["status"], "pending-publish")
+        self.assertEqual(self.docs_commit()[0].returncode, 0)
+        out = json.loads(self.publication("push", "--docs-repo", self.docs()).stdout)
+        self.assertEqual(out["status"], "published")
+        tip = subprocess.run(["git", "--git-dir", str(fork), "rev-parse",
+                              f"refs/heads/{self.manifest['branch']}"],
+                             capture_output=True, text=True).stdout.strip()
+        self.assertEqual(tip, replay_setup.git("rev-parse", "HEAD", cwd=self.docs()))
+        after = subprocess.run(["git", "--git-dir", str(canonical), "show-ref"],
+                               capture_output=True, text=True).stdout
+        self.assertEqual(after, before)                    # canonical untouched
+        self.reply("910001", line=True)
+        self.publication("clear", "--docs-repo", self.docs())
+
+    def test_fork_remote_not_named_origin(self):
+        self.fork_publish(triangular=False)
+
+    def test_triangular_fetch_canonical_push_fork(self):
+        self.fork_publish(triangular=True)
+
+    def test_multiple_push_destinations_stop_before_save(self):
+        _, fork, _ = self.fork_setup()
+        replay_setup.git("remote", "set-url", "--push", "contrib", str(fork), cwd=self.docs())
+        replay_setup.git("remote", "set-url", "--add", "--push", "contrib",
+                         str(self.ws / "remotes/second.git"), cwd=self.docs())
+        self.handoff("snapshot", "--staging", self.staging)
+        sub(self.staging / "candidate/03-design.md", REDIS, PG)
+        result = self.handoff("commit", "--staging", self.staging, "--docs-repo", self.docs(),
+                              "--push-remote", "contrib", "--push-url", str(fork), ok=False)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("exactly one push destination", result.stderr)
+        self.assertIn(REDIS, read(self.art / "03-design.md"))        # nothing saved
+        self.assertFalse((self.art / "respond-publish.json").exists())
+
+    def test_crash_after_docs_commit_before_record(self):
+        self.fork_setup()
+        self.save_round(prebuilt=True)
+        docs = self.docs()
+        state = self.pub_check()[1]
+        for path in state["publish"]:
+            rel = "03-design.md" if path == self.manifest["design_path"] else "04-testplan.md"
+            shutil.copy(self.art / rel, docs / path)
+        replay_setup.git("commit", "-qam", "Design FIX-101: address review", cwd=docs)
+        # interrupted here: no `committed`, no push
+        state = self.pub_check()[1]
+        self.assertEqual((state["status"], state.get("found_commit")), ("pending-push", True))
+        self.publication("push", "--docs-repo", docs)
+        fork = self.ws / "remotes/fork-owner/planning-docs.git"
+        count = subprocess.run(["git", "--git-dir", str(fork), "rev-list", "--count",
+                                f"{self.manifest['docs_initial_commit']}..refs/heads/{self.manifest['branch']}"],
+                               capture_output=True, text=True).stdout.strip()
+        self.assertEqual(count, "1")                         # one commit, no duplicate
+        again = self.pub_check()[1]
+        self.assertEqual((again["status"], again["publish"]), ("published", {}))
+        self.reply("910001", line=True)
+        self.publication("clear", "--docs-repo", docs)
+        replies = [line for line in read(self.ws / "stub/replies.jsonl").splitlines() if line]
+        self.assertEqual(len(replies), 1)                    # replied exactly once
+
+    def test_unrecorded_arbitrary_commit_is_rejected(self):
+        self.save_round()
+        (self.docs() / "extra.md").write_text("not approved\n")
+        replay_setup.git("add", "extra.md", cwd=self.docs())
+        replay_setup.git("commit", "-qm", "unrelated", cwd=self.docs())
+        code, state = self.pub_check()
+        self.assertEqual(code, 3)
+        self.assertTrue(any("unrecorded local docs commit does not match" in b
+                            for b in state["blocked"]), state)
+        self.assertEqual(self.publication("push", "--docs-repo", self.docs(), ok=False).returncode, 3)
+
+    def test_local_only_save_needs_no_docs_write(self):
+        self.save_round(design=False, testplan=False)
+        code, state = self.pub_check()
+        self.assertEqual((code, state["status"], state["publish"]), (0, "local-only", {}))
+        before = replay_setup.git("rev-parse", "HEAD", cwd=self.docs())
+        self.reply("910001", line=True)
+        self.publication("clear", "--docs-repo", self.docs())
+        self.assertEqual(replay_setup.git("rev-parse", "HEAD", cwd=self.docs()), before)
+
+    def remote_tip(self):
+        return subprocess.run(["git", "--git-dir", str(self.remote()), "rev-parse",
+                               f"refs/heads/{self.manifest['branch']}"],
+                              capture_output=True, text=True).stdout.strip()
+
+    def other_writer(self, path="other.md"):
+        other = self.ws / ("other-" + path.replace("/", "-"))
+        subprocess.run(["git", "clone", "-q", "-b", self.manifest["branch"], str(self.remote()),
+                        str(other)], check=True, capture_output=True)
+        (other / path).write_text("unrelated\n")
+        replay_setup.git("add", "-A", cwd=other)
+        replay_setup.git("commit", "-qm", "unrelated", cwd=other)
+        replay_setup.git("push", "-q", cwd=other)
+
+    def test_changed_remote_after_confirmation_stops_before_save(self):
+        self.build()
+        confirmed = self.push_url()
+        replay_setup.git("remote", "set-url", "origin", str(self.ws / "remotes/elsewhere.git"),
+                         cwd=self.docs())
+        self.handoff("snapshot", "--staging", self.staging)
+        sub(self.staging / "candidate/03-design.md", REDIS, PG)
+        result = self.handoff("commit", "--staging", self.staging, "--docs-repo", self.docs(),
+                              "--push-remote", "origin", "--push-url", confirmed, ok=False)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("no longer points to the confirmed push URL", result.stderr)
+        self.assertIn(REDIS, read(self.art / "03-design.md"))
+        self.assertFalse((self.art / "respond-publish.json").exists())
+
+    def test_failed_published_read_leaves_no_old_copy(self):
+        self.build()
+        out = self.art / "recovered-testplan.md"
+        out.write_text("stale bytes from an earlier read\n")
+        result = self.handoff_plain("published-file", "--docs-repo", self.docs(), "--push-remote",
+                                    "origin", "--push-url", self.push_url(), "--branch",
+                                    self.manifest["branch"], "--path", "missing/testplan.md",
+                                    "--out", out)
+        self.assertEqual(result.returncode, 3)
+        self.assertFalse(out.exists())
+        ok = self.handoff_plain("published-file", "--docs-repo", self.docs(), "--push-remote",
+                                "origin", "--push-url", self.push_url(), "--branch",
+                                self.manifest["branch"], "--path", self.manifest["testplan_path"],
+                                "--out", out)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("TC-FR2-01", read(out))
+
+    def handoff_plain(self, *args):
+        return self.run_cmd(sys.executable, HANDOFF, *args, ok=False)
+
+    def test_dirty_checkout_with_unrelated_staged_edit_is_not_published(self):
+        self.save_round()
+        docs = self.docs()
+        (docs / "notes.md").write_text("user work in progress\n")
+        replay_setup.git("add", "notes.md", cwd=docs)
+        before = self.remote_tip()
+        code, state = self.pub_check()
+        self.assertEqual(code, 3)
+        self.assertIn("docs repo has uncommitted or staged changes", state["blocked"])
+        prepared = self.publication("prepare", "--docs-repo", docs, ok=False)
+        self.assertEqual(prepared.returncode, 3)
+        self.assertEqual(read(docs / "notes.md"), "user work in progress\n")   # preserved
+        self.assertIn("A  notes.md", replay_setup.git("status", "--porcelain", cwd=docs))
+        self.assertEqual(self.remote_tip(), before)                              # not published
+
+    def test_behind_branch_is_fast_forwarded_before_copy(self):
+        self.save_round()
+        self.other_writer()
+        docs = self.docs()
+        state = json.loads(self.publication("prepare", "--docs-repo", docs).stdout)
+        self.assertEqual(state["status"], "pending-publish")
+        self.assertEqual(replay_setup.git("rev-parse", "HEAD", cwd=docs), self.remote_tip())
+        self.assertTrue((docs / "other.md").exists())
+        self.assertEqual(self.docs_commit()[0].returncode, 0)
+        self.assertEqual(json.loads(self.publication("push", "--docs-repo", docs).stdout)["status"],
+                         "published")
+
+    def test_diverged_branch_is_not_published(self):
+        self.save_round()
+        docs = self.docs()
+        (docs / "local.md").write_text("local only\n")
+        replay_setup.git("add", "local.md", cwd=docs)
+        replay_setup.git("commit", "-qm", "local", cwd=docs)
+        self.other_writer()
+        before = self.remote_tip()
+        code, state = self.pub_check()
+        self.assertEqual(code, 3)
+        self.assertEqual(self.publication("push", "--docs-repo", docs, ok=False).returncode, 3)
+        self.assertEqual(self.remote_tip(), before)
+        self.assertTrue((docs / "local.md").exists())                            # not reset
+
+    def test_recorded_commit_rechecked_on_fresh_tip(self):
+        self.save_round()
+        result, sha = self.docs_commit()
+        self.assertEqual(result.returncode, 0)
+        self.other_writer()                     # destination moved after `committed`
+        before = self.remote_tip()
+        pushed = self.publication("push", "--docs-repo", self.docs(), ok=False)
+        self.assertEqual(pushed.returncode, 3)
+        self.assertIn("recorded docs commit does not match the save", pushed.stdout)
+        self.assertEqual(self.remote_tip(), before)
+        self.assertEqual(json.loads(read(self.art / "respond-publish.json"))["docs_commit"], sha)
+
+    def test_two_interrupted_commits_are_rejected(self):
+        self.save_round()
+        docs = self.docs()
+        shutil.copy(self.art / "03-design.md", docs / self.manifest["design_path"])
+        replay_setup.git("commit", "-qam", "part 1", cwd=docs)
+        shutil.copy(self.art / "04-testplan.md", docs / self.manifest["testplan_path"])
+        replay_setup.git("commit", "-qam", "part 2", cwd=docs)
+        code, state = self.pub_check()
+        self.assertEqual(code, 3)
+        self.assertTrue(any("single commit" in b for b in state["blocked"]), state)
+
+    def test_push_failure_output_is_redacted(self):
+        self.save_round()
+        self.docs_commit()
+        self.reject_pushes()
+        try:
+            failed = json.loads(self.publication("push", "--docs-repo", self.docs(), ok=False).stdout)
+        finally:
+            self.reject_pushes(on=False)
+        self.assertEqual(failed["status"], "push-failed")
+        self.assertTrue(failed["error"].startswith("push to the recorded destination"))
+        self.assertNotIn("remote:", failed["error"])
+
+    def test_respond_resolver_invocation_and_pinned_identity(self):
+        """Runs publish.py resolve-remotes exactly as respond.md does. Only the
+        forge metadata read (`gh repo view`) is a local stand-in; nothing is
+        pushed and no network is used."""
+        repo = self.ws / "resolver-docs"
+        repo.mkdir(parents=True)
+        # hermetic git: ignore any global/system URL rewriting
+        hermetic = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def g(*args):
+            done = subprocess.run(["git", *args], cwd=repo, env=hermetic, text=True,
+                                  capture_output=True, check=True)
+            return done.stdout.strip()
+        g("init", "-q")
+        canonical = "https://github.com/fixture-org/planning-docs.git"
+        fork = "https://github.com/fork-owner/planning-docs.git"
+        g("remote", "add", "origin", canonical)
+        g("remote", "add", "contrib", fork)
+        userinfo = "fixture-user" + ":" + "fixture-placeholder"   # synthetic
+        g("remote", "set-url", "--push", "contrib", fork.replace("https://", f"https://{userinfo}@"))
+        bindir = self.ws / "forge-stub"
+        bindir.mkdir()
+        stub = bindir / "gh"
+        stub.write_text(
+            "#!/usr/bin/env python3\nimport json, sys\n"
+            "a = sys.argv[1:]\n"
+            "meta = {'fixture-org/planning-docs': {'nameWithOwner': 'fixture-org/planning-docs', "
+            "'isFork': False, 'parent': None}, 'fork-owner/planning-docs': {'nameWithOwner': "
+            "'fork-owner/planning-docs', 'isFork': True, 'parent': {'name': 'planning-docs', "
+            "'owner': {'login': 'fixture-org'}}}}\n"
+            "if a[:2] == ['repo', 'view'] and a[2] in meta:\n"
+            "    print(json.dumps(meta[a[2]])); sys.exit(0)\n"
+            "sys.exit(1)\n")
+        stub.chmod(0o755)
+        env = {**hermetic, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+        publish = REPO / "_shared/scripts/publish.py"
+        result = subprocess.run([sys.executable, str(publish), "resolve-remotes",
+                                 "--configured-remote", canonical],
+                                cwd=repo, env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual((out["upstream_remote"], out["push_remote"], out["cross_repository"]),
+                         ("origin", "contrib", True))
+        self.assertNotIn("fixture-placeholder", result.stdout)
+        sys.path.insert(0, str(REPO / "design/scripts"))
+        import respond_handoff
+        raw = g("remote", "get-url", "--push", "contrib")
+        self.assertEqual(respond_handoff.redact_url(raw), out["push_url"])   # same identity
+        g("remote", "set-url", "--add", "--push", "contrib",
+          "https://github.com/someone-else/planning-docs.git")
+        again = subprocess.run([sys.executable, str(publish), "resolve-remotes",
+                                "--configured-remote", canonical],
+                               cwd=repo, env=env, text=True, capture_output=True)
+        self.assertNotEqual(again.returncode, 0)                    # stops on several destinations
+
+    def delete_round(self):
+        self.build()
+        self.handoff("snapshot", "--staging", self.staging)
+        sub(self.staging / "candidate/03-design.md", REDIS, PG)
+        (self.staging / "candidate/04-testplan.md").unlink()
+        self.handoff("commit", "--staging", self.staging, "--docs-repo", self.docs(),
+                     "--push-remote", "origin", "--push-url", self.push_url("origin"),
+                     "--delete", "04-testplan.md", "--comment-id", "910001")
+        shutil.rmtree(self.staging)
+
+    def test_deletion_resume_with_metadata_already_cleared(self):
+        self.delete_round()
+        meta = self.art / "publish-metadata.json"     # cleared by an older run/interruption
+        data = json.loads(read(meta))
+        data.pop("testplan_file_path")
+        meta.write_text(json.dumps(data))
+        state = json.loads(self.publication("prepare", "--docs-repo", self.docs()).stdout)
+        self.assertEqual(state["publish"][self.manifest["testplan_path"]], "delete")
+        # consumer follows the publish map, not the current metadata
+        result, _ = self.docs_commit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = json.loads(self.publication("push", "--docs-repo", self.docs()).stdout)
+        self.assertEqual(out["status"], "published")
+        shown = subprocess.run(["git", "--git-dir", str(self.remote()), "cat-file", "-e",
+                                f"refs/heads/{self.manifest['branch']}:{self.manifest['testplan_path']}"])
+        self.assertNotEqual(shown.returncode, 0)            # removed at the destination
+
+    def published_deletion_pending(self):
+        """Deletion pushed to the destination, then a crash before bookkeeping."""
+        self.delete_round()
+        self.docs_commit()
+        replay_setup.git("push", "-q", "origin", f"HEAD:refs/heads/{self.manifest['branch']}",
+                         cwd=self.docs())
+        return replay_setup.git("rev-parse", "HEAD", cwd=self.docs())
+
+    def test_deletion_already_published_is_finalized_by_clear(self):
+        head = self.published_deletion_pending()
+        meta = self.art / "publish-metadata.json"
+        self.assertIn("testplan_file_path", read(meta))     # still present after the crash
+        state = json.loads(self.publication("prepare", "--docs-repo", self.docs()).stdout)
+        self.assertEqual((state["status"], state["publish"]), ("published", {}))
+        self.assertEqual(replay_setup.git("rev-parse", "HEAD", cwd=self.docs()), head)
+        self.reply("910001", line=True)
+        out = json.loads(self.publication("clear", "--docs-repo", self.docs()).stdout)
+        self.assertTrue(out["metadata_cleaned"])
+        self.assertNotIn("testplan_file_path", json.loads(read(meta)))
+        self.assertFalse((self.art / "respond-publish.json").exists())
+        self.assertEqual(replay_setup.git("rev-parse", "HEAD", cwd=self.docs()), head)
+        posts = [line for line in read(self.ws / "stub/replies.jsonl").splitlines() if line]
+        self.assertEqual(len(posts), 1)
+
+    def test_deletion_finalized_with_explicit_skip(self):
+        self.published_deletion_pending()
+        self.publication("clear", "--docs-repo", self.docs(), "--skip-reply", "910001")
+        self.assertNotIn("testplan_file_path", json.loads(read(self.art / "publish-metadata.json")))
+        self.assertEqual(read(self.ws / "stub/replies.jsonl"), "")
+
+    def test_clear_keeps_record_on_mismatch_or_unverified(self):
+        self.delete_round()
+        meta = self.art / "publish-metadata.json"
+        before = read(meta)
+        # unverified: nothing published yet
+        self.reply("910001", line=True)
+        self.assertEqual(self.publication("clear", "--docs-repo", self.docs(), ok=False).returncode, 3)
+        self.assertEqual(read(meta), before)
+        self.assertTrue((self.art / "respond-publish.json").exists())
+        # published, but metadata now names a different testplan path
+        self.docs_commit()
+        self.publication("push", "--docs-repo", self.docs())
+        data = json.loads(before)
+        data["testplan_file_path"] = "elsewhere/testplan.md"
+        meta.write_text(json.dumps(data))
+        self.assertEqual(self.publication("clear", "--docs-repo", self.docs(), ok=False).returncode, 3)
+        self.assertEqual(json.loads(read(meta))["testplan_file_path"], "elsewhere/testplan.md")
+        self.assertTrue((self.art / "respond-publish.json").exists())
+
+    def test_ordinary_clear_leaves_metadata_unchanged(self):
+        self.save_round()
+        meta = self.art / "publish-metadata.json"
+        before = read(meta)
+        self.docs_commit()
+        self.publication("push", "--docs-repo", self.docs())
+        self.reply("910001", line=True)
+        out = json.loads(self.publication("clear", "--docs-repo", self.docs()).stdout)
+        self.assertFalse(out["metadata_cleaned"])
+        self.assertEqual(read(meta), before)
+
+    def recovered_round(self, edit_testplan=True):
+        self.build()
+        (self.art / "04-testplan.md").unlink()
+        out = self.art / "recovered-testplan.md"
+        self.handoff_plain("published-file", "--docs-repo", self.docs(), "--push-remote", "origin",
+                           "--push-url", self.push_url(), "--branch", self.manifest["branch"],
+                           "--path", self.manifest["testplan_path"], "--out", out)
+        self.handoff("snapshot", "--staging", self.staging, "--recovered-testplan", out)
+        cand = self.staging / "candidate"
+        sub(cand / "03-design.md", REDIS, PG)
+        if edit_testplan:
+            sub(cand / "04-testplan.md", TC_OLD, TC_NEW)
+        self.other_writer(self.manifest["testplan_path"])   # newer testplan upstream
+        return self.handoff("commit", "--staging", self.staging, "--docs-repo", self.docs(),
+                            "--push-remote", "origin", "--push-url", self.push_url(),
+                            "--comment-id", "910001", ok=False)
+
+    def test_recovered_testplan_changed_upstream_blocks_save(self):
+        result = self.recovered_round()
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("published testplan changed since it was recovered", result.stderr)
+        self.assertFalse((self.art / "04-testplan.md").exists())        # no stale write
+        self.assertIn(REDIS, read(self.art / "03-design.md"))           # nothing saved
+        self.assertTrue((self.staging / "candidate/04-testplan.md").exists())   # bundle kept
+        self.assertFalse((self.art / "respond-publish.json").exists())
+
+    def test_recovered_testplan_unchanged_does_not_block_other_paths(self):
+        result = self.recovered_round(edit_testplan=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(PG, read(self.art / "03-design.md"))
+        self.assertFalse((self.art / "04-testplan.md").exists())
+
+    def test_replied_but_unlogged_is_repaired_without_reposting(self):
+        self.save_round()
+        self.docs_commit()
+        self.publication("push", "--docs-repo", self.docs())
+        body = self.ws / "reply.md"
+        body.write_text("Thanks, addressed.\n")
+        self.run_cmd(sys.executable, PR_COMMENTS, "reply", "--owner", "fixture-org", "--repo",
+                     "planning-docs", "--pr", "7", "--body-file", body, "--comment-id", "910001")
+        self.publication("replied", "--comment-id", "910001")
+        # interrupted before the responses log
+        refused = self.publication("clear", "--docs-repo", self.docs(), ok=False)
+        self.assertEqual(refused.returncode, 1)
+        state = self.pub_check()[1]
+        self.assertEqual(state["replied"], ["910001"])
+        # resume: log only (respond.md Step 1), no second post
+        self.run_cmd(sys.executable, PR_COMMENTS, "log", "--responses-log",
+                     self.art / "responses.jsonl", "--comment-id", "910001")
+        self.publication("clear", "--docs-repo", self.docs())
+        posts = [line for line in read(self.ws / "stub/replies.jsonl").splitlines() if line]
+        self.assertEqual(len(posts), 1)
+
+    def test_publish_set_follows_saved_files(self):
+        self.save_round(testplan=False)
+        code, state = self.pub_check()
+        self.assertEqual(state["publish"], {self.manifest["design_path"]: "write"})
+
+    def test_recover_after_save_before_docs_commit(self):
+        self.save_round()
+        self.assertEqual(self.pub_check()[1]["status"], "pending-publish")
+        result, _ = self.docs_commit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.publication("push", "--docs-repo", self.docs()).returncode, 0)
+        self.reply("910001", line=True)
+        self.publication("clear", "--docs-repo", self.docs())
+        self.assertEqual(self.pub_check()[0], 2)
+
+    def test_failed_push_then_resume_after_commit(self):
+        self.save_round()
+        self.assertEqual(self.docs_commit()[0].returncode, 0)
+        self.reject_pushes()
+        failed = self.publication("push", "--docs-repo", self.docs(), ok=False)
+        self.assertEqual(failed.returncode, 3)
+        self.assertEqual(json.loads(failed.stdout)["status"], "push-failed")
+        self.assertEqual(read(self.ws / "stub/replies.jsonl"), "")      # no reply yet
+        self.reject_pushes(on=False)
+        self.assertEqual(self.pub_check()[1]["status"], "pending-push")      # resumed next round
+        pushed = json.loads(self.publication("push", "--docs-repo", self.docs()).stdout)
+        self.assertEqual(pushed["status"], "published")                   # fresh verification
+        refused = self.publication("clear", "--docs-repo", self.docs(), ok=False)
+        self.assertEqual(refused.returncode, 1)                           # reply not logged
+        self.reply("910001", line=True)
+        self.publication("clear", "--docs-repo", self.docs())
+
+    def test_push_done_before_bookkeeping(self):
+        self.save_round()
+        self.docs_commit()
+        replay_setup.git("push", "-q", "origin", f"HEAD:refs/heads/{self.manifest['branch']}",
+                         cwd=self.docs())
+        self.assertEqual(self.pub_check()[1]["status"], "published")
+        # reply posted but log bookkeeping interrupted: record it, do not re-post
+        self.publication("replied", "--comment-id", "910001")
+        self.assertEqual(self.pub_check()[1]["replied"], ["910001"])
+        self.publication("clear", "--docs-repo", self.docs(), "--skip-reply", "910001")
+
+    def test_publication_fails_closed(self):
+        self.save_round()
+        # divergent affected remote content before any docs commit
+        other = self.ws / "other"
+        subprocess.run(["git", "clone", "-q", "-b", self.manifest["branch"], str(self.remote()),
+                        str(other)], check=True, capture_output=True)
+        (other / self.manifest["design_path"]).write_text("someone else\n")
+        replay_setup.git("commit", "-qam", "other", cwd=other)
+        replay_setup.git("push", "-q", cwd=other)
+        code, state = self.pub_check()
+        self.assertEqual(code, 3)
+        self.assertIn("affected docs content changed on the push destination since the save",
+                      state["blocked"])
+
+    def test_identity_branch_fetch_and_local_checks(self):
+        self.save_round()
+        docs = self.docs()
+        replay_setup.git("checkout", "-q", "-b", "unrelated", cwd=docs)
+        self.assertIn(f"docs repo is not on branch {self.manifest['branch']}", self.pub_check()[1]["blocked"])
+        replay_setup.git("checkout", "-q", self.manifest["branch"], cwd=docs)
+        good = replay_setup.git("remote", "get-url", "origin", cwd=docs)
+        replay_setup.git("remote", "set-url", "--push", "origin", str(self.ws / "elsewhere.git"), cwd=docs)
+        self.assertIn("push destination differs from the recorded target",
+                      self.pub_check()[1]["blocked"])
+        replay_setup.git("remote", "set-url", "--push", "origin", good, cwd=docs)
+        moved = self.remote().with_name("moved.git")
+        self.remote().rename(moved)
+        self.assertIn("could not read the push destination", self.pub_check()[1]["blocked"])
+        moved.rename(self.remote())
+        text = read(self.art / "04-testplan.md")
+        (self.art / "04-testplan.md").write_text(text + "edit\n")
+        self.assertIn("local 04-testplan.md does not match the saved content", self.pub_check()[1]["blocked"])
+        (self.art / "04-testplan.md").write_text(text)
+        meta = self.art / "publish-metadata.json"
+        data = json.loads(read(meta))
+        data["branch"] = "other-branch"
+        meta.write_text(json.dumps(data))
+        self.assertIn("publish target changed since the save", self.pub_check()[1]["blocked"])
+
+    def test_committed_rejects_wrong_bundle(self):
+        self.save_round()
+        docs = self.docs()
+        (docs / "extra.md").write_text("not approved\n")
+        result, _ = self.docs_commit()
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("unexpected paths: extra.md", result.stdout)
+        self.assertEqual(self.pub_check()[1]["docs_commit"], None)          # nothing recorded
+
+    def test_partial_save_is_not_auto_finished(self):
+        self.save_round()
+        record = self.art / "respond-publish.json"
+        data = json.loads(read(record))
+        data["state"] = "saving"
+        record.write_text(json.dumps(data))
+        (self.art / "03-design.md").write_text("half written\n")
+        code, state = self.pub_check()
+        self.assertEqual(code, 3)
+        self.assertIn("local 03-design.md does not match the saved content (partial save)",
+                      state["blocked"])
+
+    def test_installed_script_hashes_without_rendered_footer(self):
+        self.manifest = replay_setup.build(REPO, self.ws, True, True)   # real install.sh
+        self.art = self.ws / "project/.artifacts/design/FIX-101"
+        self.staging = self.art / "respond-staging"
+        self.env = {**os.environ, "HOME": str(self.ws / "home"),
+                    "PATH": f"{self.ws / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                    "REPLAY_WORKSPACE": str(self.ws)}
+        installed = self.ws / "home/.ai-workflows/design/scripts/respond_handoff.py"
+        self.assertTrue(installed.is_file())
+        run = lambda *a, ok=True: self.run_cmd(sys.executable, installed, *a, ok=ok)
+        run("snapshot", "--artifact-dir", self.art, "--staging", self.staging)
+        sub(self.staging / "candidate/03-design.md", REDIS, PG)
+        run("commit", "--artifact-dir", self.art, "--staging", self.staging,
+            "--docs-repo", self.docs(), "--push-remote", "origin",
+            "--push-url", self.push_url("origin"), "--comment-id", "910001")
+        design = self.art / "03-design.md"
+        footer = ("\n---\n\n## Provenance\n\nAuthored: fixture\n\n"
+                  '<!-- ai-workflow-provenance:{"schema_version":1} -->\n')
+        design.write_text(read(design) + footer)          # renderer-owned footer only
+        ok = run("publication", "--artifact-dir", self.art, "check", "--docs-repo", self.docs())
+        self.assertEqual(json.loads(ok.stdout)["status"], "pending-publish")
+        design.write_text(read(design).replace("PostgreSQL", "MySQL"))  # body change
+        bad = run("publication", "--artifact-dir", self.art, "check", "--docs-repo",
+                  self.docs(), ok=False)
+        self.assertEqual(bad.returncode, 3)
+
+    def test_approved_testplan_deletion_publishes_and_clears(self):
+        self.build()
+        self.handoff("snapshot", "--staging", self.staging)
+        sub(self.staging / "candidate/03-design.md", REDIS, PG)
+        (self.staging / "candidate/04-testplan.md").unlink()
+        self.handoff("commit", "--staging", self.staging, "--docs-repo", self.docs(),
+                     "--push-remote", "origin", "--push-url", self.push_url("origin"),
+                     "--delete", "04-testplan.md",
+                     "--comment-id", "910001")
+        shutil.rmtree(self.staging)
+        meta = self.art / "publish-metadata.json"           # respond.md removes the field
+        data = json.loads(read(meta))
+        data.pop("testplan_file_path")
+        meta.write_text(json.dumps(data))
+        self.assertEqual(self.pub_check()[1]["publish"],
+                         {self.manifest["design_path"]: "write",
+                          self.manifest["testplan_path"]: "delete"})
+        result, _ = self.docs_commit()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(self.publication("push", "--docs-repo", self.docs()).stdout)["status"],
+                         "published")
+        self.reply("910001", line=True)
+        self.publication("clear", "--docs-repo", self.docs())
+
+    def test_blocked_record_can_be_explicitly_abandoned(self):
+        self.save_round()
+        (self.art / "03-design.md").write_text("changed by hand\n")
+        self.assertEqual(self.pub_check()[0], 3)
+        self.publication("abandon")
+        self.assertEqual(self.pub_check()[0], 2)
+
+    def test_no_pending_round_does_not_touch_docs(self):
+        self.build()
+        before = replay_setup.git("rev-parse", "HEAD", cwd=self.docs())
+        result = self.publication("check", "--docs-repo", self.docs(), ok=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(replay_setup.git("rev-parse", "HEAD", cwd=self.docs()), before)
+
+    def test_commit_refused_while_publication_pending(self):
+        self.save_round()
+        self.handoff("snapshot", "--staging", self.staging)
+        sub(self.staging / "candidate/03-design.md", "IC-1:", "IC-1 :")
+        result = self.handoff("commit", "--staging", self.staging, "--docs-repo",
+                              self.docs(), "--push-remote", "origin",
+                              "--push-url", self.push_url("origin"), ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("pending publication", result.stderr)
 
     # -- removed IC analog -----------------------------------------------
     def removed_ic(self, story=True):

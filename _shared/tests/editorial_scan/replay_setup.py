@@ -125,6 +125,12 @@ def build(candidate: Path, ws: Path, published: bool, install: bool,
         run(["git", "init", "-q", "--bare", str(remote)])
         docs = ws / "docs"
         run(["git", "clone", "-q", str(remote), str(docs)])
+        # Persist a synthetic identity in the disposable checkout only, so
+        # plain `git commit` works under the isolated HOME of a replay.
+        for key, value in (("user.name", "Fixture Author"),
+                           ("user.email", "fixture@example.invalid"),
+                           ("commit.gpgsign", "false")):
+            run(["git", "-C", str(docs), "config", "--local", key, value])
         git("checkout", "-q", "-b", BRANCH, cwd=docs)
         for src, dst in (("03-design.md", DESIGN_PATH),
                          ("04-testplan.md", TESTPLAN_PATH)):

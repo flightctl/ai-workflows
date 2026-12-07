@@ -62,7 +62,10 @@ and run:
 python3 "$HANDOFF_SCRIPT" check --artifact-dir .artifacts/design/{issue-key}
 ```
 
-Exit 2 means no handoff; continue normally. Otherwise follow "Consume:
+If `.artifacts/design/{issue-key}/respond-publish.json` exists, an
+earlier `/respond` saved changes whose publication is unfinished: stop
+and ask the user to resume it with `/respond` (or abandon it there)
+before revising. Exit 2 means no handoff; continue normally. Otherwise follow "Consume:
 `/revise`" in `../coverage-impact-gate.md`: show the handoff's approved
 edits and, separately, its proposals marked **unapproved**, and ask
 whether to carry them into this revision, supersede them, or abandon
@@ -110,10 +113,12 @@ based idempotency is always safe.
 - **Splitting stories:** Keep the original story file. Add new stories
   with the next available number (above any existing or removed
   file's number in that epic).
-- **Reordering:** Update `05-epics.md` implementation notes to reflect
-  the new order. Do not rename files — numbering does not imply order.
+- **Reordering:** Plan the `05-epics.md` implementation-note update for
+  the new order; Step 3 applies it to the staged copy, and Step 5 saves
+  it. Do not rename files — numbering does not imply order.
 
 Clarify with the user if the feedback is ambiguous before making changes.
+Everything in this step is a plan; no file changes until Step 3.
 
 ### Step 3: Apply Changes
 
@@ -126,13 +131,22 @@ being consumed, create it with `apply --out-dir` (see Step 1), passing
 when the handoff lists a `recovered` testplan (recover it first, as
 below); otherwise
 copy the canonical `03-design.md`, `04-testplan.md`, and `06-stories/`
-files the revision may touch into it. If `04-testplan.md` is missing
+files the revision may touch into it. In both cases also copy
+`05-epics.md` and `07-coverage.md` into it when they exist, so their
+approved edits are staged too (never create them when absent). If
+`04-testplan.md` is missing
 locally but `publish-metadata.json` has `testplan_file_path`, recover
 the published bytes read-only to `.artifacts/design/{issue-key}/recovered-testplan.md`
-with `git -C "{docs_repo_path}" show "origin/{branch-name}:{testplan_file_path}"`
-(after `git -C "{docs_repo_path}" fetch origin`; remove any earlier copy
-first, and count the recovery only when the read exits 0 and returns a
-non-empty file). That file is a comparison only and is never copied in
+from the feature branch at the confirmed push destination (resolve and
+confirm `{push_remote}` and `{push_url}` with `publish.py
+resolve-remotes`, as in `/respond`'s "Publish destination"):
+`python3 "$HANDOFF_SCRIPT" published-file --docs-repo "{docs_repo_path}"
+--push-remote {push_remote} --push-url "{push_url}" --branch
+{branch-name} --path "{testplan_file_path}" --out
+.artifacts/design/{issue-key}/recovered-testplan.md`. It removes any
+earlier copy before reading and succeeds only for a non-empty file read
+now; on a nonzero exit nothing was recovered, so never reuse an older
+copy (a handoff that needs it then reads as stale). That file is a comparison only and is never copied in
 Step 5. If `apply` already
 staged `04-testplan.md` or reported it under `deleted`, keep that result
 unchanged. Otherwise copy the recovered bytes to the staged
@@ -347,6 +361,20 @@ proceeding to Step 5.
 
 ### Step 5: Update Artifacts
 
+**Handoff receipt (when consuming a handoff).** Before any save or
+publication, record the final staged result that passed Step 4:
+
+```bash
+python3 "$HANDOFF_SCRIPT" receipt --artifact-dir .artifacts/design/{issue-key} --staging .artifacts/design/{issue-key}/revise-staging
+```
+
+Add `--delete 04-testplan.md` only for a testplan deletion the user
+approved in this revision, and `--published-testplan
+.artifacts/design/{issue-key}/recovered-testplan.md` when Step 3
+recovered the published testplan. Keep the printed `run_id`. If the
+command fails, stop before writing anything and keep the handoff and
+`revise-staging/`.
+
 Overwrite the affected artifact files with the staged copies that
 differ from the canonical files. A file missing from `revise-staging/`
 is not a deletion unless it is a testplan deletion the user requested
@@ -487,8 +515,9 @@ git -C "{docs_repo_path}" push
 ```
 
 After the artifact update (and the push, when the design is published)
-succeeded, close a consumed handoff with
-`python3 "$HANDOFF_SCRIPT" close --artifact-dir .artifacts/design/{issue-key} --reason consumed`,
+succeeded, close a consumed handoff with the `run_id` from the receipt
+at the start of this step:
+`python3 "$HANDOFF_SCRIPT" close --artifact-dir .artifacts/design/{issue-key} --reason consumed --run-id {run_id}`,
 or with `--reason superseded` or `--reason abandoned` when the user
 chose that in Step 1. Then delete `revise-staging/` and any
 `recovered-testplan.md`. If any write or

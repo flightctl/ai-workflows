@@ -76,6 +76,28 @@ PR_COMMENTS_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/pr-comments.py"
 Use `$PR_COMMENTS_SCRIPT` instead of the relative path in all subsequent
 commands.
 
+**Publish destination.** For a published design, resolve the docs
+feature-branch destination once per round, the first time a step below
+needs it, with the existing shared resolver (as in `/publish`; see
+`../../_shared/recipes/resolve-docs-publish-remotes.md`):
+
+```bash
+PUBLISH_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/publish.py"
+```
+
+```bash
+(cd "{docs_repo_path}" && python3 "$PUBLISH_SCRIPT" resolve-remotes --configured-remote "{docs_repo_remote}")
+```
+
+`{docs_repo_path}` and `{docs_repo_remote}` come from
+`.artifacts/config.json`. If the command exits nonzero or its result is
+ambiguous, stop before any artifact save or docs-repo change. Otherwise
+confirm its `push_remote` and redacted `push_url` with the user; below,
+`{push_remote}` and `{push_url}` are those confirmed values. Every
+helper call that takes them checks that the remote still has exactly
+that single push URL, so a remote changed after confirmation stops the
+step instead of becoming a new target.
+
 Fetch all comments using the shared script. The script fetches line-level
 review comments, top-level comments, and reviews in a single call and
 outputs a unified JSON array to stdout:
@@ -87,6 +109,32 @@ python3 "$PR_COMMENTS_SCRIPT" fetch --owner {owner} --repo {repo} --pr {pr-numbe
 The `--responses-log` flag excludes comment IDs already addressed in
 prior respond rounds. The `--include-review-threads` flag annotates
 line comments with thread resolution status via GraphQL.
+
+**Pending publication.** Before any early exit (no comments, or later
+no local change), resolve
+`HANDOFF_SCRIPT="${HOME}/.ai-workflows/design/scripts/respond_handoff.py"`.
+Only if `.artifacts/design/{issue-key}/respond-publish.json` exists, run:
+
+```bash
+python3 "$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} check --docs-repo "{docs_repo_path}"
+```
+
+It reads the feature branch from the recorded push destination (never
+the canonical remote) and verifies that destination, the checked-out
+branch, the publish target, the saved local files, and the remote
+baseline. Any nonzero exit other than 2 (blocked, or any other error)
+stops the phase: report the reasons and change nothing; the record
+stays for a later retry. Otherwise an earlier round saved approved changes whose
+publication did not finish. Act on its `status` with Step 4's
+"Publication dispatch" (the record's `publish` set only). Then, for each
+recorded `comment_ids` entry already in `replied` but not in the
+responses log, the reply was posted: run only the `log` command from
+"Posting replies" for it, without posting again (if `log` fails, stop
+and keep the record). For each entry in neither, draft the reply again
+and get the user's approval in this run before posting it as in
+"Posting replies". Then clear the record. Do not repeat the local save
+or provenance capture. To give up a blocked record, the user may
+explicitly choose `publication ... abandon`; it removes only the record.
 
 If no comments are found, tell the user and suggest checking back later.
 
@@ -196,9 +244,14 @@ run), stop; post only clarification-only replies. If it reports
 published testplan that is missing locally), recover a read-only copy
 before any edit (first remove any earlier
 `recovered-testplan.md`; recovery counts only when the read below exits
-0 and returns a non-empty file): `git -C "{docs_repo_path}" fetch origin`, then
-`git -C "{docs_repo_path}" show "origin/{branch-name}:{testplan_file_path}"`
-into `.artifacts/design/{issue-key}/recovered-testplan.md`; delete the
+0 and returns a non-empty file). Using `{push_remote}` and `{push_url}`
+from "Publish destination" (Step 1), read the testplan from the feature
+branch at that push destination; a nonzero exit means it was not
+recovered (the command removes any older copy before reading):
+`python3 "$HANDOFF_SCRIPT" published-file --docs-repo "{docs_repo_path}"
+--push-remote {push_remote} --push-url "{push_url}" --branch {branch-name} --path
+"{testplan_file_path}" --out .artifacts/design/{issue-key}/recovered-testplan.md`.
+Then delete the
 staging directory and re-run the snapshot with
 `--recovered-testplan .artifacts/design/{issue-key}/recovered-testplan.md`.
 If no copy can be recovered, the coverage gate returns `blocked` for any
@@ -485,12 +538,31 @@ the handoff baseline stays valid.
 
 #### Commit boundary
 
-Copy the staged files that differ from the baseline from
-`{staging}/candidate/` to `.artifacts/design/{issue-key}/` in one step
-(only an approved testplan deletion removes `04-testplan.md`; a file
-missing from staging is otherwise an error, not a deletion). If nothing
-differs, write nothing and skip provenance and docs-repo sync. Delete
-`{staging}` after the copy.
+Save the staged files that differ from the baseline with the command
+below. For a published design, add `--docs-repo "{docs_repo_path}"
+--push-remote {push_remote} --push-url "{push_url}"` from "Publish
+destination" (Step 1). The command then records that redacted push URL
+and the branch tip there as the remote baseline; it stops before saving
+when the remote has several push destinations, no longer has the
+confirmed URL, or lacks the branch.
+
+```bash
+python3 "$HANDOFF_SCRIPT" commit --artifact-dir .artifacts/design/{issue-key} --staging {staging} --comment-id {id}
+```
+
+Pass `--comment-id` for each comment whose change this saves, and
+`--delete 04-testplan.md` only for an approved testplan deletion (a file
+missing from staging is otherwise an error, not a deletion). Before its
+first write, the command revalidates every baseline input against
+`baseline.json` — including files recorded absent and new files the
+round adds. On any nonzero exit (exit 3: a canonical file changed or
+appeared after the snapshot, or the destination check failed), stop:
+keep `{staging}`, and make no provenance, docs-repo, reply, or log
+change; ask the user to reconcile. This check is not a
+lock against concurrent writers. For a published design, the command
+first writes `respond-publish.json`, the pending-publication record
+that Step 1 resumes. If it reports `no-op`, write nothing and skip
+provenance and docs-repo sync. Delete `{staging}` after it succeeds.
 
 Read and follow `../../_shared/recipes/capture-provenance-event.md` with
 `WORKFLOW=design`, `ISSUE_KEY={issue-key}`, `PHASE=respond`,
@@ -504,33 +576,35 @@ absolute source-repo path to `.artifacts/design/{issue-key}/03-design.md`.
 `.artifacts/design/{issue-key}/publish-metadata.json` to get the file
 path. If metadata doesn't exist, ask the user for the path.
 
-Copy the updated artifact to the docs repo and commit:
-
-```bash
-git -C "{docs_repo_path}" fetch origin
-```
-
-```bash
-git -C "{docs_repo_path}" status
-```
-
-If there are uncommitted changes, ask the user before continuing.
-
-```bash
-git -C "{docs_repo_path}" branch --show-current
-```
-
-If not on the PR branch (`{branch-name}`), check it out:
+If not on the PR branch (`{branch-name}`), check it out (ask the user
+first if there are uncommitted changes):
 
 ```bash
 git -C "{docs_repo_path}" checkout {branch-name}
 ```
 
-Fast-forward the local branch if the remote is ahead:
+**Publication dispatch.** Run:
 
 ```bash
-git -C "{docs_repo_path}" pull --ff-only
+python3 "$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} prepare --docs-repo "{docs_repo_path}"
 ```
+
+It fetches the branch from the recorded push destination, requires a
+clean docs checkout (no staged or modified tracked files) on the
+recorded branch, and fast-forwards a branch that is only behind. Any
+nonzero exit, and any status not listed here, stops: change nothing and
+keep the pending record. Act on `status` exactly once:
+
+- `published` (already verified at the destination) or `local-only`
+  (nothing to publish): write and commit nothing in the docs repo; go
+  to the replies.
+- `pending-push` (a recorded commit, or one matching local commit found
+  after an interruption): run only `publication ... push` below.
+- `pending-publish`: copy or remove only the paths listed under
+  `publish` (`write` or `delete`) with the steps below, commit, run
+  `publication ... committed`, then `publication ... push`.
+
+If `publish` lists `{design_file_path}`:
 
 ```bash
 mkdir -p "{docs_repo_path}/$(dirname "{design_file_path}")"
@@ -555,47 +629,47 @@ git -C "{docs_repo_path}" add "{design_file_path}"
   (testplan was never published — changes are applied locally only; re-run
   `/publish` to include the testplan in the docs repo)
 
-**If `04-testplan.md` does NOT exist but `publish-metadata.json`
-contains `testplan_file_path`** (testplan was removed), remove the
-published testplan only when this round's commit boundary applied an
-approved testplan deletion. If the published testplan state (see
-`../coverage-impact-gate.md`) is `recovered` or `unavailable` and this
-round applied no testplan change or deletion, leave the published
-testplan untouched — no copy and no `git rm` — and continue. Any other
-missing local file is a
-defense-in-depth stop before the docs commit: ask the user; never infer
-removal from a missing local file. With that approval, remove it from the docs repo if it is still
-tracked:
+The testplan follows only the `publish` set, whose paths come from the
+pending record — not from the current `publish-metadata.json`. Below,
+`{published_testplan_path}` is the testplan path listed there. If the
+published testplan state (see `../coverage-impact-gate.md`) is
+`recovered` or `unavailable` and `publish` does not list it, leave the
+published testplan untouched — no copy and no `git rm`. Never infer a
+removal from a missing local file.
 
-Check whether the file is tracked:
+**If `publish` lists `{published_testplan_path}` as `delete`** (an
+approved deletion, also on a resumed round), remove it from the docs
+repo if it is still tracked:
 
 ```bash
-git -C "{docs_repo_path}" ls-files --error-unmatch "{testplan_file_path}"
+git -C "{docs_repo_path}" ls-files --error-unmatch "{published_testplan_path}"
 ```
 
 - If exit 0 (file is tracked), remove it:
 
 ```bash
-git -C "{docs_repo_path}" rm "{testplan_file_path}"
+git -C "{docs_repo_path}" rm "{published_testplan_path}"
 ```
 
 - If exit 1 with "did not match any file(s) known to git" (file is not
   tracked — already deleted by another process), skip the `git rm`.
 - If any other non-zero exit (unexpected git error), stop and report
-  the error to the user. Do not proceed with metadata cleanup until the
-  error is resolved.
+  the error to the user, keeping the pending record.
 
-In either case, remove `testplan_file_path` from `publish-metadata.json`.
+Do not edit `publish-metadata.json` here. For a record that approved
+the testplan deletion, `publication ... clear` removes
+`testplan_file_path` only after it verified publication and the reply
+dispositions, on every success path.
 
-**If both `04-testplan.md` exists and `publish-metadata.json` contains
-`testplan_file_path`**, copy the testplan to the docs repo:
+**If `publish` lists `{published_testplan_path}` as `write`**, copy the
+testplan to the docs repo:
 
 ```bash
-cp ".artifacts/design/{issue-key}/04-testplan.md" "{docs_repo_path}/{testplan_file_path}"
+cp ".artifacts/design/{issue-key}/04-testplan.md" "{docs_repo_path}/{published_testplan_path}"
 ```
 
 ```bash
-git -C "{docs_repo_path}" add "{testplan_file_path}"
+git -C "{docs_repo_path}" add "{published_testplan_path}"
 ```
 
 ```bash
@@ -603,12 +677,28 @@ git -C "{docs_repo_path}" commit -m "Design {issue-key}: address review feedback
 ```
 
 ```bash
-git -C "{docs_repo_path}" push
+python3 "$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} committed --docs-repo "{docs_repo_path}" --sha "$(git -C "{docs_repo_path}" rev-parse HEAD)"
 ```
 
+`committed` accepts only the checked-out commit that is a single commit
+on the verified destination tip and changes exactly the saved paths to
+the saved content; on any nonzero exit stop and report. Then push that commit
+to the recorded branch and verify it:
+
+```bash
+python3 "$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} push --docs-repo "{docs_repo_path}"
+```
+
+It rechecks the outgoing commit against the freshly read destination
+tip, pushes it to the recorded branch only, re-fetches, and exits 0
+only with status `published`. On any nonzero exit, report it and stop;
+the record lets the next
+`/respond` resume it.
+
 **Post the reply** as a PR comment — only after the commit boundary and,
-when the design is published, a successful docs-repo push. If the push
-fails, post no success reply for the affected comments.
+when the design is published, after the publication dispatch ended in
+`published` (from `prepare` or `push`) or `local-only`. Otherwise post
+no success reply for the affected comments.
 
 #### Clarification-only replies
 
@@ -644,6 +734,13 @@ If the reply command fails (non-zero exit), report the error and
 continue to the next comment **without calling `log`** — the comment
 must remain unaddressed so it is retried on the next respond round.
 
+For a comment listed in the pending record's `comment_ids`, record each
+successful reply there first (`publication --artifact-dir
+.artifacts/design/{issue-key} replied --comment-id {id}`). When resuming, do not re-post a comment
+that is in `replied` or the responses log; if a reply may have been
+posted without being recorded, check the PR thread for it before
+posting, and ask the user when unsure.
+
 After each **successful** reply, record the `id` in the responses log:
 
 ```bash
@@ -653,6 +750,16 @@ python3 "$PR_COMMENTS_SCRIPT" log --responses-log .artifacts/design/{issue-key}/
 **If the log command fails (non-zero exit), stop immediately** — do not
 post the next reply.  Continuing without logging would allow duplicate
 replies on the next respond round.
+
+When a pending record exists, after every reply for its saved changes
+is posted and logged, clear it. It re-fetches and refuses unless the docs remote has
+the saved files and every recorded comment is in the responses log or
+named with `--skip-reply {id}` (the user chose no reply, or the reply
+was confirmed already posted):
+
+```bash
+python3 "$HANDOFF_SCRIPT" publication --artifact-dir .artifacts/design/{issue-key} clear --docs-repo "{docs_repo_path}"
+```
 
 Delete the temp file after posting:
 

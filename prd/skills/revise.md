@@ -52,7 +52,15 @@ Clarify with the user if the feedback is ambiguous before making changes.
 
 ### Step 3: Apply Changes
 
-Edit the PRD to incorporate the feedback:
+Before editing, copy the canonical `.artifacts/prd/{issue-key}/03-prd.md`
+twice: to `.artifacts/prd/{issue-key}/03-prd-pre-edit.md` (the preserved
+pre-edit snapshot; never edited) and to
+`.artifacts/prd/{issue-key}/03-prd-staged.md` (this run's working copy).
+If either file already exists, another run may own it — stop and ask.
+The canonical `03-prd.md` stays unchanged until Step 5. Apply every edit
+below to the working copy only.
+
+Edit the working copy to incorporate the feedback:
 - For specific edits: apply them directly
 - For directional feedback: propose concrete changes and confirm with the user before applying
 - For new information: add it to the appropriate sections, maintaining document structure
@@ -61,29 +69,27 @@ Edit the PRD to incorporate the feedback:
 ### Step 4: Consistency Check
 
 **Editorial consistency resolution:** If the changes applied in
-Step 3 included document-body edits (not a no-op or rejection),
-write the full revised PRD to a staging file at
-`.artifacts/prd/{issue-key}/03-prd-staged.md` (if it already exists,
-another run may own it — stop and ask) so the editorial
-recipe can read the current revised content from disk. Do not
-overwrite the canonical `03-prd.md` here — that happens in Step 5.
-Then read and follow
+Step 3 included document-body edits (not a no-op or rejection), the
+working copy `.artifacts/prd/{issue-key}/03-prd-staged.md` from Step 3
+already holds the full revised PRD on disk for the editorial recipe. Do
+not overwrite the canonical `03-prd.md` here — that happens in Step 5.
+Read and follow
 `../../_shared/recipes/editorial-consistency-scan.md` with
 `WORKFLOW=prd`, `ISSUE_KEY={issue-key}`,
 `CANDIDATE=.artifacts/prd/{issue-key}/03-prd-staged.md`,
-`PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd.md`,
+`PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd-pre-edit.md`,
 `SCAN_CONTEXT=revise-consistency-check`. If the recipe returns an
 edited candidate (approved editorial changes applied), the selected
 draft is the returned content. If the recipe returns the candidate
 unchanged (no findings, all skipped, incomplete, or failed
-validation), the selected draft is the staged revised PRD. If the
-recipe file is unavailable or the staging write fails, the selected
-draft is the revised PRD from Step 3. In all cases the full revised
+validation), the selected draft is the working copy. If the recipe
+file is unavailable, the selected draft is also the working copy. In all cases the full revised
 PRD — with or without approved editorial changes — is the selected
 draft; the pre-revision content on disk is never substituted.
 Include the resolution summary in Step 6's presentation, separately
-from the revision summary. Delete `03-prd-staged.md` after Step 5
-completes; if the phase stops before saving, keep it and report it.
+from the revision summary. Delete `03-prd-staged.md` and
+`03-prd-pre-edit.md` after Step 5
+completes; if the phase stops before saving, keep both and report them.
 
 Run the checks below on the selected draft (the Step 3 revision when
 the recipe was not invoked), after any editorial edits, so a contradiction resolution cannot bypass them. If an
