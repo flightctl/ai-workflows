@@ -95,10 +95,13 @@ _shared/
     capture-provenance-event.md   # Append session-local provenance on doc-mutating phases
     e2e-coverage-policy.md        # E2E test coverage policy discovery and resolution (used by ui-implement)
     phase-override-resolution.md  # Project-level phase override lookup and activation
+    editorial-consistency-scan.md # Approval-driven editorial resolution for PRD/design docs (used by prd, design)
     record-manual-edit.md         # Tier 3 manual-edit attribution (wraps capture recipe)
     render-provenance-footer.md   # Render durable footer into docs-repo markdown before commit
     self-review-gate.md           # Pre-PR self-review quality gate (used by bugfix, implement, e2e, cve-fix)
     validation-gate.md            # Pre-commit build/test/lint discovery gate (used by bugfix)
+  tests/
+    editorial_scan/               # Editorial scan tests, replay harness, and test-only fixtures
 ```
 
 Recipes are self-contained, parameterized procedures that packages reference via relative path (e.g., `../../_shared/recipes/self-review-gate.md` from a workflow phase). Workflows and simple skills may also reference shared files from guidelines, phases, references, templates, prompts, scripts, and other behavioral files — all such references count as consumers for the shared-file cascade (see Package Versioning). The **prd** and **design** workflows use the provenance recipes on `/draft`, `/revise`, `/respond` (capture) and `/publish` plus docs-sync paths (render). The **ux-design** workflow uses them on `/handoff`, `/revise`, `/respond` (capture) and `/publish` plus `/respond` (render). See `_shared/provenance-schema.md` for the published footer format.
@@ -264,6 +267,7 @@ ai-workflows/
 │   └── recipes/
 │       ├── capture-provenance-event.md
 │       ├── e2e-coverage-policy.md   # E2E test coverage policy discovery/resolution
+│       ├── editorial-consistency-scan.md  # Approval-driven editorial resolution
 │       ├── phase-override-resolution.md  # Project-level phase override lookup
 │       ├── record-manual-edit.md
 │       ├── render-provenance-footer.md

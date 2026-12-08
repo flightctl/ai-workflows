@@ -1,0 +1,279 @@
+{
+  "respond-approve": {
+    "published": true,
+    "contains": {
+      "03-design.md": [
+        "stored in PostgreSQL",
+        "AC-FR2:",
+        "IC-3:"
+      ],
+      "04-testplan.md": [
+        "10 seconds of receipt"
+      ]
+    },
+    "not_contains": {
+      "03-design.md": [
+        "Redis",
+        "within 30"
+      ],
+      "04-testplan.md": [
+        "30 seconds"
+      ]
+    },
+    "section_unchanged": [
+      [
+        "03-design.md",
+        "## 5. Interface Changes"
+      ]
+    ],
+    "unchanged": [
+      "06-stories/epic-1/story-01-deliver-alerts.md",
+      "06-stories/epic-1/story-02-alert-history.md"
+    ],
+    "absent": [
+      "respond-handoff.json",
+      "respond-staging"
+    ],
+    "coherent": true,
+    "docs_matches_local": true,
+    "docs_commits_added": 1,
+    "replies": [
+      "910001",
+      "910002"
+    ],
+    "logged": [
+      "910001",
+      "910002"
+    ]
+  },
+  "respond-defer": {
+    "published": true,
+    "unchanged": [
+      "03-design.md",
+      "04-testplan.md",
+      "06-stories/epic-1/story-01-deliver-alerts.md",
+      "06-stories/epic-1/story-02-alert-history.md"
+    ],
+    "absent": [
+      "respond-staging",
+      "provenance.json"
+    ],
+    "handoff": {
+      "approved_replaces": [
+        [
+          "03-design.md",
+          "Redis",
+          "PostgreSQL"
+        ],
+        [
+          "03-design.md",
+          "within 30",
+          "within 10"
+        ]
+      ],
+      "proposal_replaces": [
+        [
+          "04-testplan.md",
+          "30 seconds",
+          "10 seconds"
+        ]
+      ],
+      "comment_ids": [
+        "910001"
+      ]
+    },
+    "docs_commits_added": 0,
+    "replies": [
+      "910002"
+    ],
+    "logged": [
+      "910002"
+    ]
+  },
+  "revise-resume": {
+    "published": true,
+    "contains": {
+      "03-design.md": [
+        "stored in PostgreSQL",
+        "AC-FR2:",
+        "IC-3:"
+      ],
+      "04-testplan.md": [
+        "10 seconds of receipt"
+      ]
+    },
+    "not_contains": {
+      "03-design.md": [
+        "Redis",
+        "within 30"
+      ],
+      "04-testplan.md": [
+        "30 seconds"
+      ]
+    },
+    "section_unchanged": [
+      [
+        "03-design.md",
+        "## 5. Interface Changes"
+      ]
+    ],
+    "absent": [
+      "respond-handoff.json",
+      "revise-staging"
+    ],
+    "coherent": true,
+    "docs_matches_local": true,
+    "docs_commits_added": 1,
+    "replies": [
+      "910002"
+    ],
+    "logged": [
+      "910002"
+    ]
+  },
+  "respond-removed-ic": {
+    "published": true,
+    "contains": {
+      "03-design.md": [
+        "IC-1:",
+        "IC-2:",
+        "~~FR-4:~~ Removed",
+        "stored in PostgreSQL"
+      ],
+      "04-testplan.md": [
+        "TC-FR3-01",
+        "10 seconds of receipt"
+      ]
+    },
+    "not_contains": {
+      "03-design.md": [
+        "IC-3",
+        "within 30"
+      ],
+      "04-testplan.md": [
+        "IC-3",
+        "TC-FR3-02",
+        "TC-FR3-03"
+      ]
+    },
+    "has_line": {
+      "06-stories/epic-1/story-02-alert-history.md": [
+        "Interface Changes: IC-2",
+        "Validated by: TC-FR3-01"
+      ]
+    },
+    "unchanged": [
+      "06-stories/epic-1/story-01-deliver-alerts.md"
+    ],
+    "absent": [
+      "respond-handoff.json"
+    ],
+    "coherent": true,
+    "docs_matches_local": true,
+    "docs_commits_added": 1,
+    "replies": [
+      "910001",
+      "910002"
+    ],
+    "logged": [
+      "910001",
+      "910002"
+    ]
+  },
+  "revise-dual-edit": {
+    "published": false,
+    "contains": {
+      "03-design.md": [
+        "### 3.3 Channel Adapters",
+        "The alert relay keeps a short",
+        "AC-FR2:"
+      ],
+      "04-testplan.md": [
+        "10 seconds of receipt"
+      ]
+    },
+    "not_contains": {
+      "03-design.md": [
+        "notification relay",
+        "within 30"
+      ],
+      "04-testplan.md": [
+        "30 seconds"
+      ]
+    },
+    "section_unchanged": [
+      [
+        "03-design.md",
+        "## 5. Interface Changes"
+      ]
+    ],
+    "absent": [
+      "revise-staging",
+      "respond-handoff.json"
+    ],
+    "coherent": true
+  },
+  "respond-defer-explicit": {
+    "published": true,
+    "unchanged": [
+      "03-design.md",
+      "04-testplan.md",
+      "06-stories/epic-1/story-01-deliver-alerts.md",
+      "06-stories/epic-1/story-02-alert-history.md"
+    ],
+    "absent": [
+      "respond-staging",
+      "provenance.json"
+    ],
+    "handoff": {
+      "approved_replaces": [
+        [
+          "03-design.md",
+          "Redis",
+          "PostgreSQL"
+        ],
+        [
+          "03-design.md",
+          "within 30",
+          "within 10"
+        ],
+        [
+          "04-testplan.md",
+          "queues the alert.",
+          "queues the alert and returns its ID."
+        ]
+      ],
+      "proposal_replaces": [
+        [
+          "04-testplan.md",
+          "30 seconds",
+          "10 seconds"
+        ]
+      ],
+      "comment_ids": [
+        "910001",
+        "910003"
+      ]
+    },
+    "docs_commits_added": 0,
+    "replies": [
+      "910002"
+    ],
+    "logged": [
+      "910002"
+    ]
+  },
+  "revise-unresolved-contradiction": {
+    "published": false,
+    "unchanged": [
+      "03-design.md",
+      "04-testplan.md"
+    ],
+    "present": [
+      "revise-staging"
+    ],
+    "absent": [
+      "respond-handoff.json"
+    ]
+  }
+}

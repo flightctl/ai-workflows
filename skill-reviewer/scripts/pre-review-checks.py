@@ -30,6 +30,8 @@ KNOWN_ENTRIES = {"SKILL.md", "guidelines.md", "README.md", "GUIDE.md",
                  "skills", "commands", "templates", "scripts", "prompts"}
 EXEMPT_FILES = {"SKILL.md", "guidelines.md", "README.md", "GUIDE.md"}
 EXEMPT_DIRS = {"prompts"}
+# Test-only inputs under _shared/ that are not shared workflow files.
+SHARED_TEST_FIXTURES = Path("tests/editorial_scan/fixtures")
 STEP_THRESHOLD = 10
 REF_PATTERN = re.compile(
     r'(?:\.\./)*(?:skills|commands|templates|prompts|scripts)/[a-zA-Z0-9_-]+\.md')
@@ -882,6 +884,8 @@ class RepoChecker:
             return
         for md_file in sorted(shared_dir.rglob("*.md")):
             rel = str(md_file.relative_to(self.repo_root))
+            if md_file.is_relative_to(shared_dir / SHARED_TEST_FIXTURES):
+                continue  # test-only inputs, not shared workflow files
             fields = parse_frontmatter(md_file)
             if fields is None:
                 self._fail(f"{rel}: missing YAML frontmatter")

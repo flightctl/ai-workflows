@@ -51,7 +51,26 @@ Determine which artifacts exist and read them:
 
 If the user edited `03-design.md` manually since the last workflow phase, read
 and follow `../../_shared/recipes/record-manual-edit.md` with `WORKFLOW=design`
-and `ISSUE_KEY={issue-key}` before applying revisions.
+and `ISSUE_KEY={issue-key}` before applying revisions. Content carried in
+from a `/respond` handoff is not a manual edit.
+
+**Pending `/respond` handoff.** First set `HANDOFF_SCRIPT` to the absolute path of `../scripts/respond_handoff.py`
+resolved from the directory of this skill file as loaded (not from the
+current working directory or a fixed install root); then
+run:
+
+```bash
+python3 "$HANDOFF_SCRIPT" check --artifact-dir .artifacts/design/{issue-key}
+```
+
+If `.artifacts/design/{issue-key}/respond-publish.json` exists, an
+earlier `/respond` saved changes whose publication is unfinished: stop
+and ask the user to resume it with `/respond` (or abandon it there)
+before revising. Exit 2 means no handoff; continue normally. Otherwise follow "Consume:
+`/revise`" in `../coverage-impact-gate.md`: show the handoff's approved
+edits and, separately, its proposals marked **unapproved**, and ask
+whether to carry them into this revision, supersede them, or abandon
+them. Exit 1 (unreadable handoff) stops the phase.
 
 ### Step 2: Understand the Feedback
 
@@ -95,12 +114,54 @@ based idempotency is always safe.
 - **Splitting stories:** Keep the original story file. Add new stories
   with the next available number (above any existing or removed
   file's number in that epic).
-- **Reordering:** Update `05-epics.md` implementation notes to reflect
-  the new order. Do not rename files — numbering does not imply order.
+- **Reordering:** Plan the `05-epics.md` implementation-note update for
+  the new order; Step 3 applies it to the staged copy, and Step 5 saves
+  it. Do not rename files — numbering does not imply order.
 
 Clarify with the user if the feedback is ambiguous before making changes.
+Everything in this step is a plan; no file changes until Step 3.
 
 ### Step 3: Apply Changes
+
+Materialize the complete revision in staging before any check reads it.
+Create a new staging directory owned by this run,
+`.artifacts/design/{issue-key}/revise-staging/`; if it already exists,
+another run may own it — stop and ask before removing it. If a handoff is
+being consumed, create it with `apply --out-dir` (see Step 1), passing
+`--published-testplan .artifacts/design/{issue-key}/recovered-testplan.md`
+when the handoff lists a `recovered` testplan (recover it first, as
+below); otherwise
+copy the canonical `03-design.md`, `04-testplan.md`, and `06-stories/`
+files the revision may touch into it. In both cases also copy
+`05-epics.md` and `07-coverage.md` into it when they exist, so their
+approved edits are staged too (never create them when absent). If
+`04-testplan.md` is missing
+locally but `publish-metadata.json` has `testplan_file_path`, recover
+the published bytes read-only to `.artifacts/design/{issue-key}/recovered-testplan.md`
+from the feature branch at the confirmed push destination (resolve and
+confirm `{push_remote}` and `{push_url}` with `publish.py
+resolve-remotes`, as in `/respond`'s "Publish destination"):
+`python3 "$HANDOFF_SCRIPT" published-file --docs-repo "{docs_repo_path}"
+--push-remote {push_remote} --push-url "{push_url}" --branch
+{branch-name} --path "{testplan_file_path}" --out
+.artifacts/design/{issue-key}/recovered-testplan.md`. It removes any
+earlier copy before reading and succeeds only for a non-empty file read
+now; on a nonzero exit nothing was recovered, so never reuse an older
+copy (a handoff that needs it then reads as stale). That file is a comparison only and is never copied in
+Step 5. If `apply` already
+staged `04-testplan.md` or reported it under `deleted`, keep that result
+unchanged. Otherwise copy the recovered bytes to the staged
+`04-testplan.md` only when this revision edits the testplan, including
+when the Step 4 coverage gate's `reconcile` changes it (copy before
+rendering). If no copy
+can be recovered and the revision has a `semantic` design change or a
+testplan edit, or if `apply` refused a handoff whose testplan edits
+were rendered on a recovered copy because the published bytes are
+missing or changed, stop before Step 5, keep `revise-staging/` and the
+handoff, and report; never infer the testplan's deletion or empty
+coverage. Apply every edit below to the
+staged copies; the canonical files stay unchanged as the pre-edit
+comparison until Step 5.
 
 Edit the affected artifacts:
 - For specific edits: apply them directly
@@ -110,7 +171,48 @@ Edit the affected artifacts:
 
 ### Step 4: Consistency Check
 
-After applying changes, verify:
+**Editorial consistency resolution:** If the changes applied in
+Step 3 included design-document-body edits (not a no-op, rejection,
+or decomposition/testplan/task-breakdown-only changes), read and
+follow `../../_shared/recipes/editorial-consistency-scan.md` with
+`WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
+`CANDIDATE=.artifacts/design/{issue-key}/revise-staging/03-design.md`,
+`PRE_EDIT_SNAPSHOT=.artifacts/design/{issue-key}/03-design.md`,
+`SCAN_CONTEXT=revise-consistency-check`. The selected draft is the
+returned edited candidate when edits were approved; on skip, no
+findings, incomplete, failed, rejected, or invalid results, it is the
+staged revision from Step 3. Never fall back to the canonical
+pre-edit file. Keep the Step 3 revision as
+`revise-staging/step3-design.md` (comparison only; never copied in
+Step 5), then write the selected draft to the staged `03-design.md`
+and use it for every check and cascade below and for Step 5. Include
+the resolution summary in Step 6's presentation, separately from the
+revision summary.
+
+Run the checks below on the selected draft. If an approved editorial
+edit causes a contradiction or locked-decision conflict, rebuild the
+staged `03-design.md` from `step3-design.md` plus only the approved
+editorial edits that do not cause it, re-run the checks on that draft,
+and report the dropped edits. If a contradiction or locked-decision conflict remains in the
+final draft, stop and ask the user for explicit guidance; do not save.
+A contradiction the driver deferred in the editorial resolution still
+remains in the final draft: the deferral alone is not that guidance.
+Preserve requirement history and retired IDs.
+
+If the selected draft's design body differs from the canonical
+`03-design.md`, read and follow `../coverage-impact-gate.md` with
+`BASELINE=.artifacts/design/{issue-key}` (canonical, read-only),
+`TESTPLAN_BASELINE=.artifacts/design/{issue-key}/recovered-testplan.md`
+when Step 3 recovered the published testplan (so its test cases count as
+dependents even before any staged copy exists),
+`CANDIDATE=.artifacts/design/{issue-key}/revise-staging/03-design.md`,
+`CONTEXT=revise`. Its `reconcile` result runs the testplan, IC, story,
+and `[DOCS]` cascades below on the staged copies; `defer` (uncertain,
+declined, or incoherent) stops before Step 5 and asks the user how to
+proceed.
+
+After applying changes, verify (every cascade edit in this step goes to
+the staged copies in `revise-staging/`):
 
 **If the design document changed:**
 - Do the architectural decisions still support all PRD requirements?
@@ -125,6 +227,10 @@ After applying changes, verify:
   that affect the epic/story breakdown (e.g., new components, changed APIs,
   different data model), flag this to the user and recommend re-running
   `/decompose`.
+- If the design changed behavior, constraints, or acceptance criteria
+  that existing test cases assert — including cross-cutting TCs with
+  `Interface Change: —` — the coverage impact gate lists them; update
+  them in the testplan cascade below.
 
 **If the decomposition changed:**
 - Does every epic still organize around user value?
@@ -258,7 +364,27 @@ proceeding to Step 5.
 
 ### Step 5: Update Artifacts
 
-Overwrite the affected artifact files.
+**Handoff receipt (when consuming a handoff).** Before any save or
+publication, record the final staged result that passed Step 4:
+
+```bash
+python3 "$HANDOFF_SCRIPT" receipt --artifact-dir .artifacts/design/{issue-key} --staging .artifacts/design/{issue-key}/revise-staging
+```
+
+Add `--delete 04-testplan.md` only for a testplan deletion the user
+approved in this revision, and `--published-testplan
+.artifacts/design/{issue-key}/recovered-testplan.md` when Step 3
+recovered the published testplan. Keep the printed `run_id`. If the
+command fails, stop before writing anything and keep the handoff and
+`revise-staging/`.
+
+Overwrite the affected artifact files with the staged copies that
+differ from the canonical files. A file missing from `revise-staging/`
+is not a deletion unless it is a testplan deletion the user requested
+in this revision or that `apply` reported under `deleted`. A staged
+`04-testplan.md` identical to the recovered published bytes is not a
+change and is not written. If none differ (no-op), write nothing and
+skip provenance and docs-repo sync.
 
 If `03-design.md` was updated, read and follow
 `../../_shared/recipes/capture-provenance-event.md` with `WORKFLOW=design`,
@@ -338,7 +464,15 @@ Read and follow `../../_shared/recipes/render-provenance-footer.md` with
 
 **If `04-testplan.md` does NOT exist but `publish-metadata.json`
 contains `testplan_file_path`** (testplan was removed during revision),
-remove the published testplan from the docs repo if it is still tracked:
+remove the published testplan only when the user requested the testplan
+deletion in this revision (or approved it in a consumed handoff). If
+the published testplan state (see `../coverage-impact-gate.md`) is
+`recovered` or `unavailable` and this revision applied no testplan
+change or deletion, leave the published testplan untouched — no copy
+and no `git rm` — and continue. If the local file is missing for any other
+reason, stop and ask the user; never infer removal from a missing local
+file. With that approval,
+remove it from the docs repo if it is still tracked:
 
 Check whether the file is tracked:
 
@@ -382,6 +516,15 @@ git -C "{docs_repo_path}" commit -m "Design {issue-key}: revise — {brief descr
 ```bash
 git -C "{docs_repo_path}" push
 ```
+
+After the artifact update (and the push, when the design is published)
+succeeded, close a consumed handoff with the `run_id` from the receipt
+at the start of this step:
+`python3 "$HANDOFF_SCRIPT" close --artifact-dir .artifacts/design/{issue-key} --reason consumed --run-id {run_id}`,
+or with `--reason superseded` or `--reason abandoned` when the user
+chose that in Step 1. Then delete `revise-staging/` and any
+`recovered-testplan.md`. If any write or
+the push failed, keep both and report.
 
 ### Step 6: Present Changes
 
