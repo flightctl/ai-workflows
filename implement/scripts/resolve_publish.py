@@ -70,37 +70,63 @@ def _normalize_github_repo(url: str) -> str:
 
 
 def _is_github_ssh(url: str) -> bool:
-    """Check if URL is a supported GitHub SSH transport.
+    """Check if URL is a supported GitHub SSH transport with valid path.
 
-    Accepts both SCP-like (git@github.com:owner/repo.git) and
-    URI-form (ssh://git@github.com/owner/repo.git). The 'git' user
-    is the standard SSH login for GitHub, not secret userinfo.
+    Accepts:
+      SCP-like: git@github.com:owner/repo.git (or without .git)
+      URI-form: ssh://git@github.com/owner/repo.git (or without .git)
+
+    Requires exact github.com host, 'git' as the SSH user (the
+    standard GitHub login, not secret userinfo), valid two-segment
+    owner/repo path, no port, no query/fragment, no password.
     """
+    from urllib.parse import urlsplit
     if url.startswith("git@github.com:"):
-        return True
-    if url.startswith("ssh://git@github.com/"):
-        return True
+        path = url.split(":", 1)[1]
+        segs = path.strip("/").removesuffix(".git").split("/")
+        return len(segs) == 2 and all(segs)
+    if url.startswith("ssh://"):
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return False
+        if parsed.hostname != "github.com":
+            return False
+        if parsed.username != "git" or parsed.password is not None:
+            return False
+        if parsed.port is not None:
+            return False
+        if parsed.query or parsed.fragment:
+            return False
+        segs = parsed.path.strip("/").removesuffix(".git").split("/")
+        return len(segs) == 2 and all(segs)
     return False
 
 
 def _url_has_credentials(url: str) -> bool:
     """Check if a URL embeds credentials (userinfo before @).
 
-    GitHub SSH URLs use 'git' as the standard SSH login, which is
-    not a secret credential. Only HTTPS userinfo and SSH URLs with
-    a password or non-'git' username are rejected.
+    GitHub SSH with 'git' user and no password is not a credential.
+    HTTPS userinfo, SSH passwords, and non-'git' SSH users rejected.
     """
     from urllib.parse import urlsplit
     if _is_github_ssh(url):
-        # SSH URI form: check for password in userinfo
-        if url.startswith("ssh://"):
+        return False  # Validated: git@ with no password
+    # SSH-like but not validated (wrong user, password, etc.)
+    if url.startswith("ssh://"):
+        try:
             parsed = urlsplit(url)
-            if parsed.password is not None:
-                return True  # SSH with embedded password
-            # username 'git' is the expected SSH login
-            if parsed.username and parsed.username != "git":
-                return True  # unexpected SSH user
-        return False  # SCP-like or clean SSH URI
+            return (parsed.password is not None
+                    or (parsed.username is not None
+                        and parsed.username != "git"))
+        except ValueError:
+            return True
+    # SCP-like with non-git user
+    if "@" in url and "://" not in url:
+        user_host = url.split(":", 1)[0] if ":" in url else url
+        if "@" in user_host:
+            user = user_host.split("@")[0]
+            return user != "git"
     try:
         parsed = urlsplit(url if "://" in url else f"//{url}")
         return parsed.username is not None or parsed.password is not None
@@ -194,26 +220,16 @@ def _try_fork_only(expected_upstream: str) -> dict[str, Any] | None:
         return None  # Different repos (split remote) → shared resolver
 
     # Strict URL validation for the fork-only special case: accept
-    # only recognized credential-free GitHub HTTPS or SSH URLs with
-    # valid owner/repo, no path extras, query, fragment, or auth.
+    # only credential-free GitHub HTTPS or supported SSH with valid
+    # owner/repo, no extras.  _is_github_ssh validates host, user,
+    # path, port, query/fragment for SSH forms.
     for url in (fetch_url, push_url):
         if _url_has_credentials(url):
             _fail("remote URL embeds credentials")
         if _is_github_ssh(url):
-            # SCP-like (git@github.com:o/r.git) or SSH URI
-            # (ssh://git@github.com/o/r.git)
-            if url.startswith("git@github.com:"):
-                path = url.split(":", 1)[1]
-            else:
-                from urllib.parse import urlsplit
-                parsed = urlsplit(url)
-                if parsed.query or parsed.fragment:
-                    _fail("remote URL contains query or fragment")
-                path = parsed.path
-            segs = path.strip("/").removesuffix(".git").split("/")
-            if len(segs) != 2 or not all(segs):
-                _fail("SSH remote URL has invalid path")
-        elif url.startswith("https://github.com/") or url.startswith("https://www.github.com/"):
+            pass  # Validated by _is_github_ssh (host, user, path)
+        elif (url.startswith("https://github.com/")
+              or url.startswith("https://www.github.com/")):
             from urllib.parse import urlsplit
             parsed = urlsplit(url)
             if parsed.query or parsed.fragment:

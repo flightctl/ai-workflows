@@ -250,16 +250,26 @@ then edit, commit, and push.
    without saved metadata, skip that check. Stop on any mismatch,
    empty/null field, or failed read.
 
-**Before editing**, verify no already-staged changes are present:
+**Before editing**, verify the current HEAD equals the bound live PR
+head SHA `{live-head-sha}`:
 
 ```bash
-git diff --cached --stat
+git rev-parse HEAD
 ```
 
-If the output is non-empty (any staged changes exist), stop and
-report — do not edit, unstage, stash, or clear preexisting staged
-work. If the command fails, stop and report. Only proceed when the
-staged area is confirmed empty.
+If it does not equal `{live-head-sha}`, stop — do not auto-fetch,
+rebase, switch, or clean to make it equal. This ensures no prior
+unapproved local commits exist between the PR head and the edits.
+
+Then verify no already-staged changes using the exit-status check
+(exit 0 = clean, exit 1 = staged changes, other = failure):
+
+```bash
+git diff --cached --quiet --no-ext-diff --ignore-submodules=none HEAD --
+```
+
+If exit is not 0, stop and report — do not edit, unstage, stash,
+or clear preexisting staged work.
 
 **Apply the change:**
 
@@ -272,37 +282,69 @@ staged area is confirmed empty.
    before committing. Re-verify `git branch --show-current` equals
    `{branch-name}` and re-read the PR target from the plan.
 
-   Before staging, re-check that the staged area is still empty
-   (`git diff --cached --stat` produces no output). Stage only the
-   explicit approved literal file paths from the repository root,
-   using `GIT_LITERAL_PATHSPECS=1` and `--` option boundary:
+   Before staging, verify HEAD still equals `{live-head-sha}` and
+   the index is still clean:
 
    ```bash
-   GIT_LITERAL_PATHSPECS=1 git add -- {explicit approved paths}
+   git rev-parse HEAD
+   git diff --cached --quiet --no-ext-diff --ignore-submodules=none HEAD --
    ```
 
-   Inspect the full staged delta without path filters and record
-   the approved base tree SHA (`git rev-parse HEAD`) and exact
-   staged diff (all bytes, modes, and both paths of renames):
+   Stop if HEAD changed or exit is not 0.
+
+   Stage only individually quoted repo-root literal approved file
+   paths (no directories), using `GIT_LITERAL_PATHSPECS=1` and
+   `--` option boundary:
 
    ```bash
-   git diff --cached
+   GIT_LITERAL_PATHSPECS=1 git add -- "{path1}" "{path2}" ...
    ```
 
-   Commit with the project's format:
+   Enumerate the full set of staged changed paths without rename
+   collapsing, NUL-separated, unfiltered from the bound base:
+
+   ```bash
+   git diff --cached -z --no-renames --name-only HEAD
+   ```
+
+   Every listed path must be in the approved set. If any path is
+   not approved, stop. Inspect the full staged delta for content
+   approval (`git diff --cached`); present any new scope or
+   content not covered by Step 4 for user approval.
+
+   Capture the immutable approved tree from the index:
+
+   ```bash
+   git write-tree
+   ```
+
+   Record this as `{approved-tree}`. Show the diff from the bound
+   commit to this tree for final confirmation:
+
+   ```bash
+   git diff-tree -p {live-head-sha} {approved-tree}
+   ```
+
+   Commit with the project's format using path-limited `--only`:
 
    ```bash
    GIT_LITERAL_PATHSPECS=1 git commit --only \
      -m "{issue-key}: Address review feedback — {brief description}" \
-     -- {same explicit approved paths}
+     -- "{path1}" "{path2}" ...
    ```
 
-   Record `git rev-parse HEAD` as `{candidate-sha}` (full 40-hex).
-   Verify the actual committed diff equals the approved staged
-   change: `git diff {approved-base}..{candidate-sha}` must match
-   the recorded staged diff exactly. If the committed tree includes
-   unrelated changes (e.g., prior unapproved local commits between
-   the bound PR head SHA and the approved base), stop and report.
+   Record `git rev-parse HEAD` as `{candidate-sha}`. Verify the
+   candidate has exactly one parent equal to `{live-head-sha}` and
+   exactly the approved tree:
+
+   ```bash
+   git rev-list --parents -n 1 {candidate-sha}
+   git rev-parse {candidate-sha}^{tree}
+   ```
+
+   The parent must be `{live-head-sha}` (no extra outgoing
+   commits). The tree must equal `{approved-tree}`. If either
+   fails, stop — even if the changed-path list looks the same.
 
    Re-run the affected tests and lint/format checks on the clean
    committed tree. After successful checks, verify `git status

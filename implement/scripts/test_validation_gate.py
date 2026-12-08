@@ -2792,7 +2792,11 @@ class TestResolvePublishMetadataArgv(unittest.TestCase):
 
 
 class TestRespondStagedGuard(unittest.TestCase):
-    """Test respond Step 5 staged-change guard using real disposable repos."""
+    """Test respond Step 5 staged-change guard with real disposable repos.
+
+    Uses the documented git diff --cached --quiet exit-status check,
+    literal pathspec staging, write-tree/rev-list parent+tree proof.
+    """
 
     def setUp(self):
         self.repo = make_temp_repo()
@@ -2803,67 +2807,113 @@ class TestRespondStagedGuard(unittest.TestCase):
         os.chdir(self.orig_dir)
         shutil.rmtree(self.repo, ignore_errors=True)
 
-    def test_staged_change_blocks_respond_edit(self):
-        """Pre-existing staged change detected by git diff --cached --stat."""
-        # Stage an unrelated file
+    def test_staged_change_blocks_pre_edit(self):
+        """Pre-existing staged change: --quiet exits 1, all bytes preserved."""
+        head_before = get_head(self.repo)
+        # Stage an unrelated file (partially staged scenario)
         with open("unrelated.txt", "w") as f:
             f.write("staged work\n")
         subprocess.run(["git", "add", "unrelated.txt"],
                        check=True, capture_output=True)
-        # Guard check: git diff --cached --stat must be non-empty
-        r = subprocess.run(["git", "diff", "--cached", "--stat"],
-                           capture_output=True, text=True, check=True)
-        self.assertTrue(r.stdout.strip(),
-                        "staged change must be detected")
-        # Verify index content preserved (not cleared)
-        r2 = subprocess.run(["git", "diff", "--cached", "--name-only"],
-                            capture_output=True, text=True, check=True)
-        self.assertIn("unrelated.txt", r2.stdout)
+        # Also have different worktree content
+        with open("unrelated.txt", "w") as f:
+            f.write("unstaged edit\n")
+        # Documented guard: exit-status check
+        r = subprocess.run(
+            ["git", "diff", "--cached", "--quiet", "--no-ext-diff",
+             "--ignore-submodules=none", "HEAD", "--"],
+            capture_output=True)
+        self.assertEqual(r.returncode, 1, "staged change must exit 1")
+        # Index blob preserved (staged bytes unchanged)
+        r_blob = subprocess.run(
+            ["git", "ls-files", "-s", "unrelated.txt"],
+            capture_output=True, text=True, check=True)
+        self.assertIn("unrelated.txt", r_blob.stdout)
+        # Worktree content preserved
+        with open("unrelated.txt") as f:
+            self.assertEqual(f.read(), "unstaged edit\n")
         # HEAD unchanged
-        head_before = get_head(self.repo)
         self.assertEqual(get_head(self.repo), head_before)
 
-    def test_clean_index_allows_scoped_commit(self):
-        """Clean index allows scoped commit of approved literal paths."""
-        # Verify empty staged area
-        r = subprocess.run(["git", "diff", "--cached", "--stat"],
-                           capture_output=True, text=True, check=True)
-        self.assertEqual(r.stdout.strip(), "",
-                         "index must be empty before respond edit")
-        # Make a change and stage with literal pathspec
-        with open("fix.txt", "w") as f:
+    def test_clean_literal_path_commit_with_tree_proof(self):
+        """Clean index → scoped literal-path commit with tree/parent proof."""
+        base_sha = get_head(self.repo)
+        # Confirm clean index
+        r = subprocess.run(
+            ["git", "diff", "--cached", "--quiet", "--no-ext-diff",
+             "--ignore-submodules=none", "HEAD", "--"],
+            capture_output=True)
+        self.assertEqual(r.returncode, 0, "index must be clean")
+        # Edit and stage with literal pathspec (use a [bracket] name)
+        fname = "[fix].txt"
+        with open(fname, "w") as f:
             f.write("review fix\n")
         subprocess.run(
-            ["git", "add", "--", "fix.txt"],
+            ["git", "add", "--", fname],
             check=True, capture_output=True,
             env={**os.environ, "GIT_LITERAL_PATHSPECS": "1"})
-        # Commit with --only on the literal path
-        base_sha = get_head(self.repo)
+        # Capture approved tree
+        approved_tree = subprocess.run(
+            ["git", "write-tree"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        # Commit with --only
         subprocess.run(
-            ["git", "commit", "--only", "-m", "fix: review feedback",
-             "--", "fix.txt"],
+            ["git", "commit", "--only", "-m", "fix: review",
+             "--", fname],
             check=True, capture_output=True,
             env={**os.environ, "GIT_LITERAL_PATHSPECS": "1"})
         candidate = get_head(self.repo)
-        self.assertNotEqual(candidate, base_sha)
-        # Verify committed diff matches expected change
-        r_diff = subprocess.run(
-            ["git", "diff", f"{base_sha}..{candidate}", "--name-only"],
+        # Verify single parent = base
+        r_parents = subprocess.run(
+            ["git", "rev-list", "--parents", "-n", "1", candidate],
             capture_output=True, text=True, check=True)
-        self.assertEqual(r_diff.stdout.strip(), "fix.txt",
-                         "committed diff must only contain approved path")
+        parts = r_parents.stdout.strip().split()
+        self.assertEqual(len(parts), 2, "candidate must have one parent")
+        self.assertEqual(parts[1], base_sha, "parent must be bound base")
+        # Verify tree = approved tree
+        actual_tree = subprocess.run(
+            ["git", "rev-parse", f"{candidate}^{{tree}}"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(actual_tree, approved_tree,
+                         "committed tree must equal approved tree")
 
-    def test_committed_tree_mismatch_detected(self):
-        """Unrelated delta in committed tree vs approved change detected."""
-        # Create an unrelated commit first (simulating prior local work)
+    def test_different_blob_same_path_fails_tree_check(self):
+        """Different content for same path produces different tree OID."""
+        base_sha = get_head(self.repo)
+        with open("fix.txt", "w") as f:
+            f.write("version A\n")
+        subprocess.run(["git", "add", "--", "fix.txt"],
+                       check=True, capture_output=True)
+        tree_a = subprocess.run(
+            ["git", "write-tree"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        # Change content without committing
+        subprocess.run(["git", "reset", "HEAD", "--", "fix.txt"],
+                       check=True, capture_output=True)
+        with open("fix.txt", "w") as f:
+            f.write("version B\n")
+        subprocess.run(["git", "add", "--", "fix.txt"],
+                       check=True, capture_output=True)
+        tree_b = subprocess.run(
+            ["git", "write-tree"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertNotEqual(tree_a, tree_b,
+                            "different content must produce different tree")
+
+    def test_prior_commit_detected_by_parent(self):
+        """Prior unapproved commit makes parent != bound PR SHA."""
+        bound_pr_sha = get_head(self.repo)
+        # Prior unapproved local commit
         with open("prior.txt", "w") as f:
-            f.write("prior unapproved\n")
+            f.write("prior\n")
         subprocess.run(["git", "add", "prior.txt"],
                        check=True, capture_output=True)
         subprocess.run(["git", "commit", "-m", "prior"],
                        check=True, capture_output=True)
-        bound_pr_sha = get_head(self.repo)  # Pretend PR is at this
-        # Now the respond fix
+        # HEAD no longer equals bound PR SHA → guard stops
+        self.assertNotEqual(get_head(self.repo), bound_pr_sha,
+                            "HEAD must differ from bound PR SHA")
+        # Even if we now commit a fix, parent won't be bound_pr_sha
         with open("fix.txt", "w") as f:
             f.write("fix\n")
         subprocess.run(["git", "add", "fix.txt"],
@@ -2871,20 +2921,23 @@ class TestRespondStagedGuard(unittest.TestCase):
         subprocess.run(["git", "commit", "-m", "fix"],
                        check=True, capture_output=True)
         candidate = get_head(self.repo)
-        # Check outgoing delta from the BOUND PR sha
-        # In the first-fix case, bound_pr_sha IS the base, so
-        # only fix.txt should be in the diff
         r = subprocess.run(
-            ["git", "diff", f"{bound_pr_sha}..{candidate}",
-             "--name-only"],
+            ["git", "rev-list", "--parents", "-n", "1", candidate],
             capture_output=True, text=True, check=True)
-        changed = r.stdout.strip().splitlines()
-        self.assertEqual(changed, ["fix.txt"],
-                         "outgoing delta from PR head must be only approved")
+        parent = r.stdout.strip().split()[1]
+        self.assertNotEqual(parent, bound_pr_sha,
+                            "parent must not be bound PR SHA")
 
 
 class TestSSHURIResolver(unittest.TestCase):
-    """Test resolve_publish.py with SSH URI form (ssh://git@github.com/...)."""
+    """Test resolve_publish.py SSH URI support with real Git configs.
+
+    Exercises actual installed CLI from disposable Git directories.
+    Provider metadata stubbed at command level for deterministic tests.
+    """
+
+    RESOLVE_SCRIPT = os.path.join(validation_gate.SCRIPT_DIR,
+                                  "resolve_publish.py")
 
     def setUp(self):
         self.repo = make_temp_repo()
@@ -2899,6 +2952,52 @@ class TestSSHURIResolver(unittest.TestCase):
         subprocess.run(["git", "remote", "remove", "origin"],
                        capture_output=True)
 
+    def _run_resolver(self, expected_upstream="", meta=None):
+        """Run actual resolver with stubbed metadata via monkeypatch."""
+        import resolve_publish
+        shared_scripts = os.path.realpath(os.path.join(
+            os.path.dirname(validation_gate.SCRIPT_DIR),
+            "..", "_shared", "scripts"))
+        if shared_scripts not in sys.path:
+            sys.path.insert(0, shared_scripts)
+        import publish
+
+        def _intercept(cmd, **kw):
+            if isinstance(cmd, list) and "publish.py" in str(cmd[1:3]):
+                with mock.patch.object(publish, "_github_repo_metadata",
+                                       side_effect=lambda r: meta[r]):
+                    cap = StringIO()
+                    with mock.patch("sys.stdout", cap):
+                        ns = argparse.Namespace(configured_remote="")
+                        try:
+                            rc = publish.cmd_resolve_remotes(ns)
+                        except SystemExit as e:
+                            rc = e.code
+                    return subprocess.CompletedProcess(
+                        cmd, rc, stdout=cap.getvalue(), stderr="")
+            return subprocess.run.__wrapped__(cmd, **kw)
+
+        # Wrap subprocess.run to intercept shared subprocess only
+        real_run = subprocess.run
+        subprocess.run.__wrapped__ = real_run
+
+        with mock.patch.object(resolve_publish, "_gh_repo_metadata",
+                               side_effect=lambda r: meta[r]):
+            captured = StringIO()
+            with mock.patch("sys.stdout", captured), \
+                 mock.patch("sys.stderr", StringIO()):
+                old_argv = sys.argv
+                sys.argv = ["resolve_publish.py"]
+                if expected_upstream:
+                    sys.argv += ["--expected-upstream",
+                                 expected_upstream]
+                try:
+                    rc = resolve_publish.main()
+                except SystemExit as e:
+                    rc = e.code
+                sys.argv = old_argv
+            return rc, captured.getvalue()
+
     @staticmethod
     def _make_meta(name, is_fork=False, parent=None):
         m = {"nameWithOwner": name, "isFork": is_fork}
@@ -2906,8 +3005,8 @@ class TestSSHURIResolver(unittest.TestCase):
             m["parent"] = {"nameWithOwner": parent}
         return m
 
-    def test_ssh_uri_fork_only(self):
-        """ssh://git@github.com/owner/repo.git recognized as fork."""
+    def test_ssh_uri_fork_only_cli(self):
+        """ssh:// fork origin resolves via actual resolver main()."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
@@ -2918,32 +3017,30 @@ class TestSSHURIResolver(unittest.TestCase):
                 "contributor/project", is_fork=True,
                 parent="upstream/project"),
         }
-        import resolve_publish
-        with mock.patch.object(resolve_publish, "_gh_repo_metadata",
-                               side_effect=lambda r: meta[r]):
-            result = resolve_publish._try_fork_only("upstream/project")
-        self.assertIsNotNone(result, "SSH URI fork must resolve")
+        rc, output = self._run_resolver(
+            expected_upstream="upstream/project", meta=meta)
+        self.assertEqual(rc, 0, f"SSH URI fork must resolve, got {rc}")
+        result = json.loads(output)
         self.assertEqual(result["upstream_repo"], "upstream/project")
         self.assertEqual(result["push_repo"], "contributor/project")
+        self.assertTrue(result["cross_repository"])
 
-    def test_ssh_uri_direct_clone(self):
-        """ssh://git@github.com/org/repo.git direct clone delegates."""
+    def test_ssh_uri_direct_delegates_to_shared(self):
+        """ssh:// direct clone: fork-only returns None, shared resolves."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
              "ssh://git@github.com/org/project.git"],
             check=True, capture_output=True)
-        meta = {
-            "org/project": self._make_meta("org/project"),
-        }
+        meta = {"org/project": self._make_meta("org/project")}
         import resolve_publish
         with mock.patch.object(resolve_publish, "_gh_repo_metadata",
                                side_effect=lambda r: meta[r]):
             result = resolve_publish._try_fork_only("")
-        self.assertIsNone(result, "direct clone via SSH URI must delegate")
+        self.assertIsNone(result, "direct clone must delegate")
 
-    def test_scp_still_works(self):
-        """git@github.com:owner/repo.git still works."""
+    def test_scp_fork_still_works(self):
+        """git@github.com: SCP-like fork still works."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
@@ -2953,47 +3050,65 @@ class TestSSHURIResolver(unittest.TestCase):
             "dev/repo": self._make_meta(
                 "dev/repo", is_fork=True, parent="org/repo"),
         }
-        import resolve_publish
-        with mock.patch.object(resolve_publish, "_gh_repo_metadata",
-                               side_effect=lambda r: meta[r]):
-            result = resolve_publish._try_fork_only("org/repo")
-        self.assertIsNotNone(result, "SCP-like SSH must still work")
+        rc, output = self._run_resolver(
+            expected_upstream="org/repo", meta=meta)
+        self.assertEqual(rc, 0, "SCP-like SSH fork must work")
 
-    def test_ssh_with_password_rejected(self):
-        """ssh://user:pass@github.com/o/r.git rejected as credentials."""
+    def test_ssh_password_rejected(self):
+        """ssh://user:pass@ rejected by _url_has_credentials."""
         import resolve_publish
-        self.assertTrue(
-            resolve_publish._url_has_credentials(
-                "ssh://user:pass@github.com/o/r.git"),
-            "SSH with password must be rejected")
+        self.assertTrue(resolve_publish._url_has_credentials(
+            "ssh://user:fakepass@github.com/o/r.git"))
 
-    def test_https_with_userinfo_rejected(self):
-        """HTTPS with userinfo rejected."""
+    def test_https_userinfo_rejected(self):
+        """HTTPS userinfo rejected."""
         import resolve_publish
-        self.assertTrue(
-            resolve_publish._url_has_credentials(
-                "https://token:x-oauth@github.com/o/r.git"),
-            "HTTPS with credentials must be rejected")
+        self.assertTrue(resolve_publish._url_has_credentials(
+            "https://faketoken:x@github.com/o/r.git"))
 
     def test_ssh_non_git_user_rejected(self):
-        """ssh://admin@github.com/o/r.git rejected (non-git user)."""
+        """ssh://admin@ rejected (non-git user)."""
         import resolve_publish
-        self.assertTrue(
-            resolve_publish._url_has_credentials(
-                "ssh://admin@github.com/o/r.git"),
-            "non-git SSH user must be rejected")
+        self.assertTrue(resolve_publish._url_has_credentials(
+            "ssh://admin@github.com/o/r.git"))
 
-    def test_unsupported_protocol_fails(self):
-        """Non-GitHub host in fork-only path fails."""
+    def test_ssh_port_rejected_by_predicate(self):
+        """ssh://git@github.com:2222/ rejected (non-standard port)."""
+        import resolve_publish
+        self.assertFalse(resolve_publish._is_github_ssh(
+            "ssh://git@github.com:2222/o/r.git"))
+
+    def test_ssh_query_fragment_rejected(self):
+        """ssh:// with query or fragment rejected."""
+        import resolve_publish
+        self.assertFalse(resolve_publish._is_github_ssh(
+            "ssh://git@github.com/o/r.git?foo=bar"))
+
+    def test_credential_origin_cli_rejected(self):
+        """HTTPS origin with credentials: resolver rejects, no leak."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
-             "https://gitlab.com/dev/repo.git"],
+             "https://fakeuser:fakepass@github.com/dev/repo.git"],
             check=True, capture_output=True)
+        meta = {
+            "dev/repo": self._make_meta(
+                "dev/repo", is_fork=True, parent="org/repo"),
+        }
         import resolve_publish
-        # Cannot normalize to GitHub → delegates
-        result = resolve_publish._try_fork_only("org/repo")
-        self.assertIsNone(result, "non-GitHub must delegate")
+        with mock.patch.object(resolve_publish, "_gh_repo_metadata",
+                               side_effect=lambda r: meta[r]):
+            captured_err = StringIO()
+            with mock.patch("sys.stderr", captured_err):
+                try:
+                    resolve_publish._try_fork_only("org/repo")
+                    self.fail("should have called sys.exit")
+                except SystemExit:
+                    pass
+            # Verify no raw credentials in stderr
+            err_text = captured_err.getvalue()
+            self.assertNotIn("fakeuser", err_text)
+            self.assertNotIn("fakepass", err_text)
 
 
 if __name__ == "__main__":
