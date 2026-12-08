@@ -605,6 +605,10 @@ intact. Staging the changes does not satisfy this step.
 After committing, rebase onto the latest base branch to keep subsequent
 tasks building against head-of-line.
 
+Whenever this step calls for tests, re-run the tests selected by Step 4d
+on current HEAD. Integration tests deferred under Step 4d remain pending
+`/validate`; do not report them as passed.
+
 Check the **Repository Topology** section of `01-context.md`. Read
 `{owner}/{repo}` from the **Origin** field (this is the fork, not the
 upstream). If the repo is a fork, sync the fork with upstream first:
@@ -639,7 +643,7 @@ base is current from missing output.
 
 If the count is 0, skip the base update. For a task not resumed from a
 checkpoint, proceed directly to Step 4i. For a resumed task, re-run the
-task's tests on current HEAD before proceeding.
+selected tests on current HEAD before proceeding.
 
 If new commits exist, sync the branch with the base. Check whether a
 PR has already been created by looking for
@@ -659,9 +663,9 @@ comments and disrupts reviewers:
 git merge origin/{local-base}
 ```
 
-If the operation applies cleanly, re-run the task's tests to confirm
-the committed work still passes against the updated base. If tests
-fail, diagnose using the failure routing in Step 5.
+If the operation applies cleanly, re-run the selected tests on current
+HEAD to confirm the committed work still passes against the updated base.
+If tests fail, diagnose using the failure routing in Step 5.
 
 **If there are conflicts:**
 
@@ -671,10 +675,10 @@ fail, diagnose using the failure routing in Step 5.
 4. Proceed only after the user approves the resolution (or resolves it
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
-   resolution as appropriate, then re-run the task's tests
+   resolution as appropriate, then re-run the selected tests on current HEAD
 
 For any task resumed from a checkpoint, proceed to Step 4i only after the
-task's tests pass on current HEAD. If the tests fail or are interrupted,
+selected tests all pass on current HEAD. If the tests fail or are interrupted,
 leave the task `Pending` and keep the checkpoint. Use Step 5 to diagnose
 failures.
 
