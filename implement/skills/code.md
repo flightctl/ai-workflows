@@ -331,7 +331,10 @@ Look up the test commands from the **Pre-PR Checks** section of
 "integration test"). Match the label to the type of tests you wrote:
 
 1. Run the unit test command for the specific package first (fast feedback)
-2. If integration tests were written, run the integration test command
+2. If integration tests were written and the project already declares a
+   focused integration target covering the task's tests, run that target
+   for feedback. Use an existing project target; do not invent one. Otherwise
+   leave integration execution to `/validate`.
 
 Run each test command as a separate invocation — do not chain commands.
 Fix any failures before proceeding.
@@ -357,8 +360,8 @@ the lint for this commit and note the skip in the implementation report
 before committing. The full validation suite in `/validate` will catch
 any remaining issues once all tasks are complete and the code compiles.
 
-Do not run the full validation suite here — save expensive checks
-(full test suite, coverage analysis, integration tests) for `/validate`.
+Do not run the full validation suite here — save full test suites,
+coverage analysis, and full integration tests for `/validate`.
 
 #### 4f: Code Review
 
