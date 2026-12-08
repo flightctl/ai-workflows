@@ -195,6 +195,10 @@ files, submodule state, and external inputs when applicable. If any state
 or input cannot be established, the check still runs normally but its
 result cannot be reused. Keep this evidence in memory for this invocation;
 do not infer a full suite from a purpose label or a partial run.
+Changes to ignored workflow artifacts that are not inputs to the suite do
+not invalidate evidence. Compare secret environment values privately in
+memory; never record or log their values or secret-derived fingerprints.
+If a safe comparison cannot be established, do not reuse the result.
 
 **If a check fails:**
 
@@ -267,13 +271,14 @@ interrupted, skipped, partial, or uncertain run is not evidence. Any
 change to the candidate or relevant inputs since that run, or uncertainty
 about equivalence or intervening changes, invalidates reuse. If any
 condition is not met, run the full suite at this step. Preserve
-unit-before-integration order: reuse
-integration evidence only if that execution followed the full unit
-execution satisfying Step 6; otherwise run integration after the unit
-suite here. Never reuse a prior invocation's results.
-Record each reuse and its Step 4 command and result in the validation
-report. Post-fix checks retain their existing requirements: pre-fix
-evidence cannot satisfy validation of a changed candidate.
+unit-before-integration order: reuse integration evidence only if that
+execution followed the full unit execution satisfying Step 6; otherwise run
+integration after the unit suite here. Never reuse a prior invocation's
+results. Record each reuse and its Step 4 command and result in the
+validation report, redacting secret values from commands and output. Do not
+include environment values or secret-derived fingerprints in the report.
+Post-fix checks retain their existing requirements: pre-fix evidence cannot
+satisfy validation of a changed candidate.
 
 If regressions are found:
 - Diagnose whether the story's changes caused them

@@ -333,8 +333,9 @@ Look up the test commands from the **Pre-PR Checks** section of
 1. Run the unit test command for the specific package first (fast feedback)
 2. If integration tests were written and the project already declares a
    focused integration target covering the task's tests, run that target
-   for feedback. Use an existing project target; do not invent one. Otherwise
-   leave integration execution to `/validate`.
+   for feedback. Consult existing project instructions or build targets if
+   needed; do not invent a target. Otherwise leave integration execution to
+   `/validate`.
 
 Run each test command as a separate invocation — do not chain commands.
 Fix any failures before proceeding.
