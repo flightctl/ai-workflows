@@ -2506,15 +2506,16 @@ class TestRespondPushHandoff(unittest.TestCase):
             capture_output=True, text=True, check=True)
         self.assertEqual(r_feat.stdout.split()[0], sha_fix)
 
-    def test_explicit_push_works_regardless_of_auto_setup(self):
-        """Explicit SHA:ref push works with push.autoSetupRemote on/off.
+    def test_bare_push_fails_with_auto_setup_remote_off(self):
+        """Bare push fails with push.autoSetupRemote=false (default).
 
-        The respond fix uses explicit SHA:ref push, so it does not
-        depend on tracking configuration or autoSetupRemote behavior.
+        Verifies that the lack of tracking after explicit SHA:ref
+        initial publish causes bare push to fail with the expected
+        'no upstream branch' error, even with autoSetupRemote
+        explicitly disabled.
         """
-        # Enable autoSetupRemote
         subprocess.run(
-            ["git", "config", "push.autoSetupRemote", "true"],
+            ["git", "config", "push.autoSetupRemote", "false"],
             check=True, capture_output=True)
         # Initial publish via explicit SHA:ref
         subprocess.run(
@@ -2533,30 +2534,22 @@ class TestRespondPushHandoff(unittest.TestCase):
             ["git", "rev-parse", "HEAD"],
             capture_output=True, text=True,
             check=True).stdout.strip()
-        # Explicit SHA:ref respond push works regardless
-        subprocess.run(
-            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
-             "--", self.remote,
-             f"{sha_fix}:refs/heads/feature-branch"],
-            check=True, capture_output=True)
-        # Verify remote updated
-        r = subprocess.run(
-            ["git", "ls-remote", self.remote, "refs/heads/feature-branch"],
-            capture_output=True, text=True, check=True)
-        self.assertEqual(r.stdout.split()[0], sha_fix,
-                         "explicit push must work with autoSetupRemote")
+        # Bare push must fail — no tracking set
+        r_push = subprocess.run(["git", "push"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(r_push.returncode, 0,
+                            "bare push must fail with autoSetupRemote=false")
+        self.assertIn("no upstream", r_push.stderr.lower(),
+                      "error should mention missing upstream")
 
 
 class TestImplementResolvePublish(unittest.TestCase):
     """Test implement-specific resolve_publish.py with real Git config.
 
-    Uses real disposable repos with SSH-style URLs (bypasses workspace
-    proxy). Mocks only GitHub metadata (_gh_repo_metadata). Exercises
-    the production resolve_publish.py CLI.
+    Uses real disposable repos with GitHub SSH URLs. Mocks only
+    _gh_repo_metadata (network access). Exercises the production
+    resolve_publish.py consumer paths.
     """
-
-    RESOLVE_SCRIPT = os.path.join(validation_gate.SCRIPT_DIR,
-                                  "resolve_publish.py")
 
     def setUp(self):
         self.repo = make_temp_repo()
@@ -2571,28 +2564,18 @@ class TestImplementResolvePublish(unittest.TestCase):
         subprocess.run(["git", "remote", "remove", "origin"],
                        capture_output=True)
 
-    def _run_resolve(self, expected_upstream="", meta=None,
-                     extra_env=None):
-        """Run resolve_publish.py CLI with mocked GitHub metadata."""
+    def _run_resolve_fork_only(self, expected_upstream="", meta=None):
+        """Run _try_fork_only with mocked GitHub metadata.
+
+        Tests the fork-only path directly. For shared resolver
+        delegation, the split and direct tests verify _try_fork_only
+        returns None and then exercise the shared resolver separately.
+        """
         import resolve_publish
         with mock.patch.object(resolve_publish, "_gh_repo_metadata",
                                side_effect=lambda r: meta[r]):
-            captured = StringIO()
-            err_captured = StringIO()
-            with mock.patch("sys.stdout", captured), \
-                 mock.patch("sys.stderr", err_captured):
-                try:
-                    old_argv = sys.argv
-                    sys.argv = ["resolve_publish.py"]
-                    if expected_upstream:
-                        sys.argv += ["--expected-upstream",
-                                     expected_upstream]
-                    rc = resolve_publish.main()
-                    sys.argv = old_argv
-                except SystemExit as e:
-                    sys.argv = old_argv
-                    return e.code, captured.getvalue()
-            return rc, captured.getvalue()
+            result = resolve_publish._try_fork_only(expected_upstream)
+        return result
 
     @staticmethod
     def _make_meta(name, is_fork=False, parent=None):
@@ -2602,7 +2585,7 @@ class TestImplementResolvePublish(unittest.TestCase):
         return m
 
     def test_fork_only_origin_resolves(self):
-        """Single fork origin resolves upstream from metadata."""
+        """Single fork origin with expected upstream resolves."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
@@ -2613,17 +2596,16 @@ class TestImplementResolvePublish(unittest.TestCase):
                 "contributor/project", is_fork=True,
                 parent="upstream/project"),
         }
-        rc, output = self._run_resolve(meta=meta)
-        self.assertEqual(rc, 0, f"expected success, got exit {rc}")
-        result = json.loads(output)
+        result = self._run_resolve_fork_only(
+            expected_upstream="upstream/project", meta=meta)
+        self.assertIsNotNone(result, "fork-only must succeed")
         self.assertEqual(result["upstream_repo"], "upstream/project")
         self.assertEqual(result["push_repo"], "contributor/project")
         self.assertTrue(result["cross_repository"])
         self.assertEqual(result["upstream_remote"], "")
-        self.assertEqual(result["fork_owner"], "contributor")
 
-    def test_fork_only_with_expected_upstream(self):
-        """Fork-only with matching --expected-upstream succeeds."""
+    def test_fork_only_without_expected_upstream_fails(self):
+        """Fork-only without --expected-upstream stops."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
@@ -2633,11 +2615,9 @@ class TestImplementResolvePublish(unittest.TestCase):
             "dev/repo": self._make_meta(
                 "dev/repo", is_fork=True, parent="org/repo"),
         }
-        rc, output = self._run_resolve(
-            expected_upstream="org/repo", meta=meta)
-        self.assertEqual(rc, 0)
-        result = json.loads(output)
-        self.assertEqual(result["upstream_repo"], "org/repo")
+        with self.assertRaises(SystemExit) as cm:
+            self._run_resolve_fork_only(expected_upstream="", meta=meta)
+        self.assertNotEqual(cm.exception.code, 0)
 
     def test_fork_only_wrong_expected_upstream_fails(self):
         """Fork-only with mismatched --expected-upstream stops."""
@@ -2650,9 +2630,10 @@ class TestImplementResolvePublish(unittest.TestCase):
             "dev/repo": self._make_meta(
                 "dev/repo", is_fork=True, parent="org/repo"),
         }
-        rc, _ = self._run_resolve(
-            expected_upstream="other/repo", meta=meta)
-        self.assertNotEqual(rc, 0, "mismatched upstream must fail")
+        with self.assertRaises(SystemExit) as cm:
+            self._run_resolve_fork_only(
+                expected_upstream="other/repo", meta=meta)
+        self.assertNotEqual(cm.exception.code, 0)
 
     def test_fork_only_missing_parent_fails(self):
         """Fork with no parent metadata stops."""
@@ -2665,30 +2646,57 @@ class TestImplementResolvePublish(unittest.TestCase):
             "dev/repo": self._make_meta(
                 "dev/repo", is_fork=True, parent=None),
         }
-        rc, _ = self._run_resolve(meta=meta)
-        self.assertNotEqual(rc, 0, "missing parent must fail")
+        with self.assertRaises(SystemExit) as cm:
+            self._run_resolve_fork_only(
+                expected_upstream="org/repo", meta=meta)
+        self.assertNotEqual(cm.exception.code, 0)
 
-    def test_fork_only_extra_fetch_url_fails(self):
-        """Fork origin with multiple fetch URLs stops."""
+    def test_split_origin_delegates_to_shared(self):
+        """Split fetch upstream / push fork: fork-only returns None,
+        shared resolver handles the topology correctly."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
-             "git@github.com:dev/repo.git"],
+             "git@github.com:upstream/project.git"],
             check=True, capture_output=True)
-        # Add an extra fetch URL
         subprocess.run(
-            ["git", "remote", "set-url", "--add", "origin",
-             "git@github.com:dev/other.git"],
+            ["git", "remote", "set-url", "--push", "origin",
+             "git@github.com:contributor/project.git"],
             check=True, capture_output=True)
         meta = {
-            "dev/repo": self._make_meta(
-                "dev/repo", is_fork=True, parent="org/repo"),
+            "upstream/project": self._make_meta("upstream/project"),
+            "contributor/project": self._make_meta(
+                "contributor/project", is_fork=True,
+                parent="upstream/project"),
         }
-        rc, _ = self._run_resolve(meta=meta)
-        self.assertNotEqual(rc, 0, "extra fetch URL must fail")
+        # Fork-only path returns None (different fetch/push identity)
+        import resolve_publish
+        with mock.patch.object(resolve_publish, "_gh_repo_metadata",
+                               side_effect=lambda r: meta[r]):
+            result = resolve_publish._try_fork_only("")
+        self.assertIsNone(result, "split remote must delegate")
+        # Shared resolver handles it (tested via shared resolver tests)
+        shared_scripts = os.path.realpath(os.path.join(
+            os.path.dirname(validation_gate.SCRIPT_DIR),
+            "..", "_shared", "scripts"))
+        if shared_scripts not in sys.path:
+            sys.path.insert(0, shared_scripts)
+        import publish
+        with mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda r: meta[r]):
+            captured = StringIO()
+            with mock.patch("sys.stdout", captured):
+                ns = argparse.Namespace(configured_remote="")
+                rc = publish.cmd_resolve_remotes(ns)
+        self.assertEqual(rc, 0, "shared resolver must handle split")
+        shared_result = json.loads(captured.getvalue())
+        self.assertEqual(shared_result["upstream_repo"], "upstream/project")
+        self.assertEqual(shared_result["push_repo"], "contributor/project")
+        self.assertTrue(shared_result["cross_repository"])
+        self.assertEqual(shared_result["upstream_remote"], "origin")
 
-    def test_direct_clone_falls_through_to_shared(self):
-        """Non-fork origin returns None from fork-only, falls through."""
+    def test_direct_clone_delegates_to_shared(self):
+        """Non-fork direct clone: fork-only returns None, shared works."""
         self._remove_default_origin()
         subprocess.run(
             ["git", "remote", "add", "origin",
@@ -2697,14 +2705,35 @@ class TestImplementResolvePublish(unittest.TestCase):
         meta = {
             "org/project": self._make_meta("org/project"),
         }
-        # _try_fork_only returns None for non-fork repos
         import resolve_publish
-        result = None
         with mock.patch.object(resolve_publish, "_gh_repo_metadata",
                                side_effect=lambda r: meta[r]):
             result = resolve_publish._try_fork_only("")
-        self.assertIsNone(result,
-                          "non-fork origin must return None (shared path)")
+        self.assertIsNone(result, "direct clone must delegate")
+
+    def test_multi_fetch_url_delegates(self):
+        """Multiple fetch URLs delegate to shared resolver (not hard fail)."""
+        self._remove_default_origin()
+        subprocess.run(
+            ["git", "remote", "add", "origin",
+             "git@github.com:dev/repo.git"],
+            check=True, capture_output=True)
+        subprocess.run(
+            ["git", "remote", "set-url", "--add", "origin",
+             "git@github.com:dev/other.git"],
+            check=True, capture_output=True)
+        meta = {
+            "dev/repo": self._make_meta(
+                "dev/repo", is_fork=True, parent="org/repo"),
+            "dev/other": self._make_meta("dev/other"),
+        }
+        # Should not hard-fail; delegates to shared which may fail
+        # for its own reasons (ambiguous), but not fork-only error
+        import resolve_publish
+        with mock.patch.object(resolve_publish, "_gh_repo_metadata",
+                               side_effect=lambda r: meta.get(r, {})):
+            result = resolve_publish._try_fork_only("org/repo")
+        self.assertIsNone(result, "multi-fetch must delegate")
 
 
 if __name__ == "__main__":

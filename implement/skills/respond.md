@@ -262,7 +262,14 @@ then edit, commit, and push.
    `{branch-name}` and re-read the PR target from the plan. Stage
    and commit: `git add {specific files}` then
    `git commit -m "{issue-key}: Address review feedback — {brief description}"`.
-   Record `git rev-parse HEAD` as `{tested-sha}` (full 40-hex SHA).
+   Record `git rev-parse HEAD` as `{candidate-sha}` (full 40-hex).
+   Re-run the affected tests and lint/format checks on the clean
+   committed tree to confirm they still pass. After successful
+   checks, verify the worktree is still clean (`git status
+   --porcelain` empty), `git branch --show-current` equals
+   `{branch-name}`, the PR target from the plan is unchanged, and
+   `git rev-parse HEAD` still equals `{candidate-sha}`. Only then
+   record `{candidate-sha}` as `{tested-sha}`.
 
 **Push the fix:**
 
@@ -279,11 +286,14 @@ Before push, freshly verify the full PR identity and branch:
      "repos/{owner}/{repo}/pulls/{pr-number}"
    ```
 
-   Require all the same checks as bind item 4. Additionally
-   compare the fresh `.head.repo.full_name` equals the original
-   `{head-repo}`, fresh `.head.sha` equals `{live-head-sha}`, and
-   fresh `.base.ref` equals `{pr-target}`. If any field changed
-   since the bind, stop — another push may have occurred.
+   Require all the same field checks as the bind step above:
+   `.state` open, `.number` equals `{pr-number}`, `.base.repo
+   .full_name` equals `{owner}/{repo}`, `.base.ref` equals
+   `{pr-target}`, `.head.ref` equals `{branch-name}`,
+   `.head.repo.full_name` equals the original `{head-repo}` (not
+   empty or null), `.head.sha` equals `{live-head-sha}` (not empty
+   or null). If any field changed since the bind, stop — another
+   push may have occurred.
 
    Resolve the sole effective push endpoint for `{head-repo}`:
    find the local remote whose push URL identifies `{head-repo}`,

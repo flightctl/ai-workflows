@@ -108,14 +108,15 @@ def _redact_url(url: str) -> str:
 
 
 def _gh_repo_metadata(repo: str) -> dict[str, Any]:
-    """Load fork-parent metadata from GitHub."""
+    """Load fork-parent metadata from an explicit github.com repository."""
     r = subprocess.run(
         ["gh", "repo", "view", repo,
+         "--hostname", "github.com",
          "--json", "nameWithOwner,isFork,parent"],
         capture_output=True, text=True, timeout=30,
     )
     if r.returncode != 0:
-        _fail(f"could not inspect GitHub repository '{repo}'")
+        _fail("could not inspect the GitHub repository")
     try:
         return json.loads(r.stdout)
     except (json.JSONDecodeError, ValueError):
@@ -139,67 +140,74 @@ def _try_fork_only(expected_upstream: str) -> dict[str, Any] | None:
         _fail("could not read fetch URLs for 'origin'")
     fetch_urls = [u.strip() for u in r_fetch.stdout.splitlines() if u.strip()]
     if len(fetch_urls) != 1:
-        _fail(f"fork-only: origin has {len(fetch_urls)} fetch URLs, need exactly 1")
+        return None  # Multiple fetch URLs → shared resolver
 
     r_push = _run_git("remote", "get-url", "--push", "--all", "--", "origin")
     if r_push.returncode != 0:
-        _fail("could not read push URLs for 'origin'")
+        return None  # Cannot read push URLs → shared resolver
     push_urls = [u.strip() for u in r_push.stdout.splitlines() if u.strip()]
     if len(push_urls) != 1:
-        _fail(f"fork-only: origin has {len(push_urls)} push URLs, need exactly 1")
+        return None  # Multiple push URLs → shared resolver
 
     fetch_url = fetch_urls[0]
     push_url = push_urls[0]
 
-    # Credential and transport checks
-    for url in (fetch_url, push_url):
-        if _url_has_credentials(url):
-            _fail("fork-only: URL embeds credentials")
-        if not _is_supported_transport(url):
-            # Allow non-github.com URLs only if they normalize to a
-            # GitHub repo (e.g., proxy rewrites)
-            if not _normalize_github_repo(url):
-                _fail(f"fork-only: unsupported transport: {_redact_url(url)}")
-
-    # Both must identify the same GitHub fork
+    # Both URLs must normalize to the same GitHub repository for
+    # the fork-only path.  When they differ (e.g. split fetch
+    # upstream / push fork) or cannot be identified, delegate to
+    # the shared resolver which handles that topology.
     fetch_repo = _normalize_github_repo(fetch_url)
     push_repo = _normalize_github_repo(push_url)
-    if not fetch_repo:
-        _fail("fork-only: could not identify fetch URL as GitHub repository")
-    if not push_repo:
-        _fail("fork-only: could not identify push URL as GitHub repository")
+    if not fetch_repo or not push_repo:
+        return None  # Cannot identify → shared resolver
     if fetch_repo.casefold() != push_repo.casefold():
-        _fail("fork-only: fetch and push URLs identify different repositories")
+        return None  # Different repos (split remote) → shared resolver
+
+    # Credential and transport checks (hard errors for the matched fork)
+    for url in (fetch_url, push_url):
+        if _url_has_credentials(url):
+            _fail("remote URL embeds credentials")
+        if not _is_supported_transport(url):
+            if not _normalize_github_repo(url):
+                _fail("unsupported remote transport")
 
     fork_identity = fetch_repo
 
-    # GitHub metadata
+    # GitHub metadata — require explicit boolean isFork and valid
+    # canonical nameWithOwner matching the endpoint identity.
     meta = _gh_repo_metadata(fork_identity)
     canonical = meta.get("nameWithOwner", "")
-    if not canonical or canonical.casefold() != fork_identity.casefold():
-        _fail(f"fork-only: canonical name '{canonical}' does not match "
-              f"remote identity '{fork_identity}'")
-    if not meta.get("isFork"):
-        return None  # Not a fork → fall through to shared resolver (direct clone)
+    if not isinstance(canonical, str) or "/" not in canonical:
+        _fail("repository metadata is missing or malformed")
+    if canonical.casefold() != fork_identity.casefold():
+        _fail("repository canonical name does not match remote identity")
+    if meta.get("isFork") is not True:
+        return None  # Not a fork → fall through to shared resolver
 
     parent_obj = meta.get("parent")
     if not isinstance(parent_obj, dict):
-        _fail("fork-only: fork has no parent metadata")
+        _fail("fork metadata is missing parent information")
     parent_repo = parent_obj.get("nameWithOwner", "")
-    if not parent_repo or "/" not in parent_repo:
-        _fail(f"fork-only: malformed parent: {parent_repo!r}")
+    if (not isinstance(parent_repo, str)
+            or "/" not in parent_repo
+            or len(parent_repo.split("/")) != 2
+            or not all(parent_repo.split("/"))):
+        _fail("fork parent metadata is malformed")
 
     # Parent must be a different owner
     fork_owner = fork_identity.split("/")[0]
     parent_owner = parent_repo.split("/")[0]
     if fork_owner.casefold() == parent_owner.casefold():
-        _fail("fork-only: fork and parent have the same owner")
+        _fail("fork and parent have the same owner")
 
-    # Check against expected upstream if provided
-    if expected_upstream:
-        if parent_repo.casefold() != expected_upstream.casefold():
-            _fail(f"fork-only: parent '{parent_repo}' does not match "
-                  f"expected upstream '{expected_upstream}'")
+    # Expected upstream must be provided from the story context;
+    # the fork-only path cannot safely guess the PR base.
+    if not expected_upstream:
+        _fail("fork-only topology requires --expected-upstream from "
+              "the story context (01-context.md)")
+    if parent_repo.casefold() != expected_upstream.casefold():
+        _fail("fork parent does not match the expected upstream "
+              "repository from the story context")
 
     return {
         "upstream_remote": "",
