@@ -300,30 +300,48 @@ or clear preexisting staged work.
    GIT_LITERAL_PATHSPECS=1 git add -- "{path1}" "{path2}" ...
    ```
 
-   Enumerate the full set of staged changed paths without rename
-   collapsing, NUL-separated, unfiltered from the bound base:
-
-   ```bash
-   git diff --cached -z --no-renames --name-only HEAD
-   ```
-
-   Every listed path must be in the approved set. If any path is
-   not approved, stop. Inspect the full staged delta for content
-   approval (`git diff --cached`); present any new scope or
-   content not covered by Step 4 for user approval.
-
    Capture the immutable approved tree from the index:
 
    ```bash
    git write-tree
    ```
 
-   Record this as `{approved-tree}`. Show the diff from the bound
-   commit to this tree for final confirmation:
+   Record this as `{approved-tree}`. From the same immutable
+   base/tree pair, derive the full changed-path set and content
+   diff for approval:
 
    ```bash
-   git diff-tree -p {live-head-sha} {approved-tree}
+   git diff --no-ext-diff --no-textconv --ignore-submodules=none \
+     --no-renames --name-only -z "{live-head-sha}" "{approved-tree}" --
    ```
+
+   Every NUL-separated path must be in the approved set. Stop on
+   any out-of-scope path or failed command.
+
+   Show the full content diff for user approval:
+
+   ```bash
+   git diff --no-ext-diff --no-textconv --ignore-submodules=none \
+     --no-renames --full-index "{live-head-sha}" "{approved-tree}" --
+   ```
+
+   Present any new scope or content not covered by Step 4 for
+   explicit user approval. Do not silently recapture `{approved-
+   tree}` after the user has approved; if any further edit is
+   needed, re-stage and re-approve from the beginning.
+
+   Immediately before the literal `--only` commit, recheck:
+
+   ```bash
+   git branch --show-current
+   git rev-parse HEAD
+   git write-tree
+   ```
+
+   Require: branch equals `{branch-name}`, HEAD equals
+   `{live-head-sha}`, and current index tree equals
+   `{approved-tree}`. Stop if any value changed — staged work
+   introduced while waiting must not be silently committed.
 
    Commit with the project's format using path-limited `--only`:
 

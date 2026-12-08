@@ -88,15 +88,20 @@ def _is_github_ssh(url: str) -> bool:
     if url.startswith("ssh://"):
         try:
             parsed = urlsplit(url)
+            # Access port inside try — malformed port raises ValueError
+            has_port = parsed.port is not None
         except ValueError:
             return False
         if parsed.hostname != "github.com":
             return False
         if parsed.username != "git" or parsed.password is not None:
             return False
-        if parsed.port is not None:
+        if has_port:
             return False
         if parsed.query or parsed.fragment:
+            return False
+        # Reject control characters in path
+        if any(ord(c) < 0x20 for c in parsed.path):
             return False
         segs = parsed.path.strip("/").removesuffix(".git").split("/")
         return len(segs) == 2 and all(segs)
