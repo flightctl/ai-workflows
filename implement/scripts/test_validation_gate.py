@@ -2360,7 +2360,6 @@ class TestResolveRemotesMechanisms(unittest.TestCase):
         self.assertEqual(result["push_remote"], "origin")
         self.assertTrue(result["cross_repository"])
         self.assertEqual(result["fork_owner"], "contributor")
-        # upstream_remote is empty — no local parent fetch remote
         self.assertEqual(result["upstream_remote"], "")
 
     def test_fork_only_preserves_strict_default(self):
@@ -2372,6 +2371,51 @@ class TestResolveRemotesMechanisms(unittest.TestCase):
         result = json.loads(output)
         self.assertEqual(result["upstream_repo"], "org/project")
         self.assertFalse(result["cross_repository"])
+
+    def test_fork_only_missing_parent_metadata_fails(self):
+        """Fork-only with missing parent metadata stops."""
+        records = [self._make_record(
+            "origin", "contributor/project")]
+        meta = {
+            "contributor/project": self._make_metadata(
+                "contributor/project", is_fork=True, parent=None),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_remote_records",
+                               return_value=records), \
+             mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            with self.assertRaises(SystemExit) as cm:
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=True)
+                publish.cmd_resolve_remotes(ns)
+        self.assertNotEqual(cm.exception.code, 0,
+                            "missing parent metadata must fail")
+
+    def test_fork_only_mixed_push_urls_fails(self):
+        """Fork-only with multiple push URLs stops."""
+        records = [self._make_record(
+            "origin", "contributor/project",
+            push_repos=["contributor/project", "other/project"],
+            push_urls=["https://github.com/contributor/project.git",
+                        "https://github.com/other/project.git"])]
+        meta = {
+            "contributor/project": self._make_metadata(
+                "contributor/project", is_fork=True,
+                parent="upstream/project"),
+            "other/project": self._make_metadata("other/project"),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_remote_records",
+                               return_value=records), \
+             mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            with self.assertRaises(SystemExit) as cm:
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=True)
+                publish.cmd_resolve_remotes(ns)
+        self.assertNotEqual(cm.exception.code, 0,
+                            "mixed push URLs must fail")
 
 
 class TestRespondPushHandoff(unittest.TestCase):
@@ -2560,6 +2604,161 @@ class TestRespondPushHandoff(unittest.TestCase):
             ["git", "ls-remote", self.remote, "refs/heads/feature-branch"],
             capture_output=True, text=True, check=True)
         self.assertEqual(r_feat.stdout.split()[0], sha_fix)
+
+    def test_explicit_push_works_regardless_of_auto_setup(self):
+        """Explicit SHA:ref push works with push.autoSetupRemote on/off.
+
+        The respond fix uses explicit SHA:ref push, so it does not
+        depend on tracking configuration or autoSetupRemote behavior.
+        """
+        # Enable autoSetupRemote
+        subprocess.run(
+            ["git", "config", "push.autoSetupRemote", "true"],
+            check=True, capture_output=True)
+        # Initial publish via explicit SHA:ref
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Make fix commit
+        with open("feat.txt", "a") as f:
+            f.write("auto-fix\n")
+        subprocess.run(["git", "add", "feat.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "auto fix"],
+                       check=True, capture_output=True)
+        sha_fix = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True, text=True,
+            check=True).stdout.strip()
+        # Explicit SHA:ref respond push works regardless
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{sha_fix}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Verify remote updated
+        r = subprocess.run(
+            ["git", "ls-remote", self.remote, "refs/heads/feature-branch"],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(r.stdout.split()[0], sha_fix,
+                         "explicit push must work with autoSetupRemote")
+
+
+class TestResolverWithRealGitConfig(unittest.TestCase):
+    """Test resolve-remotes using real Git remote configuration.
+
+    Uses real disposable repos with actual git remote setup. Mocks
+    only _github_repo_metadata (requires network). Exercises the
+    production cmd_resolve_remotes or CLI against real _remote_records.
+    """
+
+    _publish_mod = None
+
+    @classmethod
+    def setUpClass(cls):
+        shared_scripts = os.path.realpath(os.path.join(
+            os.path.dirname(validation_gate.SCRIPT_DIR),
+            "..", "_shared", "scripts"))
+        if shared_scripts not in sys.path:
+            sys.path.insert(0, shared_scripts)
+        from importlib import import_module
+        cls._publish_mod = import_module("publish")
+
+    def setUp(self):
+        self.repo = make_temp_repo()
+        self.orig_dir = os.getcwd()
+        os.chdir(self.repo)
+
+    def tearDown(self):
+        os.chdir(self.orig_dir)
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    @staticmethod
+    def _make_metadata(name_with_owner, is_fork=False, parent=None):
+        m = {"nameWithOwner": name_with_owner, "isFork": is_fork}
+        if parent:
+            m["parent"] = {"nameWithOwner": parent}
+        return m
+
+    def _remove_default_origin(self):
+        subprocess.run(["git", "remote", "remove", "origin"],
+                       capture_output=True)
+
+    def test_fork_only_real_git_config(self):
+        """Fork-only with real Git remote succeeds with --allow-fork-only.
+
+        Uses SSH-style URLs to bypass workspace URL proxy rewrites.
+        """
+        self._remove_default_origin()
+        subprocess.run(
+            ["git", "remote", "add", "origin",
+             "git@github.com:contributor/project.git"],
+            check=True, capture_output=True)
+        meta = {
+            "contributor/project": self._make_metadata(
+                "contributor/project", is_fork=True,
+                parent="upstream/project"),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            captured = StringIO()
+            with mock.patch("sys.stdout", captured):
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=True)
+                rc = publish.cmd_resolve_remotes(ns)
+        self.assertEqual(rc, 0)
+        result = json.loads(captured.getvalue())
+        self.assertEqual(result["upstream_repo"], "upstream/project")
+        self.assertEqual(result["push_repo"], "contributor/project")
+        self.assertTrue(result["cross_repository"])
+        self.assertEqual(result["upstream_remote"], "")
+
+    def test_fork_only_strict_default_real_git(self):
+        """Fork-only without flag fails with real Git remote."""
+        self._remove_default_origin()
+        subprocess.run(
+            ["git", "remote", "add", "origin",
+             "git@github.com:contributor/project.git"],
+            check=True, capture_output=True)
+        meta = {
+            "contributor/project": self._make_metadata(
+                "contributor/project", is_fork=True,
+                parent="upstream/project"),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            with self.assertRaises(SystemExit) as cm:
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=False)
+                publish.cmd_resolve_remotes(ns)
+        self.assertNotEqual(cm.exception.code, 0)
+
+    def test_direct_clone_real_git_with_fork_only_flag(self):
+        """Direct clone with real Git remote works even with fork-only flag."""
+        self._remove_default_origin()
+        subprocess.run(
+            ["git", "remote", "add", "origin",
+             "git@github.com:org/project.git"],
+            check=True, capture_output=True)
+        meta = {
+            "org/project": self._make_metadata("org/project"),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            captured = StringIO()
+            with mock.patch("sys.stdout", captured):
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=True)
+                rc = publish.cmd_resolve_remotes(ns)
+        self.assertEqual(rc, 0)
+        result = json.loads(captured.getvalue())
+        self.assertEqual(result["upstream_remote"], "origin")
+        self.assertFalse(result["cross_repository"])
 
 
 if __name__ == "__main__":

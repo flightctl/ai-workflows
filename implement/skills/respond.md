@@ -203,6 +203,40 @@ Wait for the user to approve, modify, or reject each response.
 
 ### Step 5: Apply Approved Changes
 
+#### Bind PR identity and branch
+
+Before applying any code changes, bind the PR identity and verify
+the branch:
+
+1. Use the `{owner}/{repo}` and `{pr-number}` resolved in Step 1
+   (explicit PR number takes precedence; never mix identity from a
+   different saved PR). `{owner}/{repo}` is the upstream repository
+   where the PR lives.
+
+2. Read the unique `## Branch` section of `02-plan.md` and extract
+   `- **Name:**` and PR Target. If missing or ambiguous, stop.
+
+3. Verify `git branch --show-current` exactly equals the planned
+   branch name. Stop if HEAD is detached, the branch is wrong, or
+   it is `main`/`master`/the PR target. Do not auto-switch.
+
+4. GET the open PR and verify its identity:
+
+   ```bash
+   gh api "repos/{owner}/{repo}/pulls/{pr-number}"
+   ```
+
+   Require `.state` equals `"open"`, `.number` equals
+   `{pr-number}`, `.base.repo.full_name` equals `{owner}/{repo}`
+   (case-insensitive), `.base.ref` equals the planned PR target,
+   `.head.ref` equals the planned branch name. Record the live
+   `.head.repo.full_name` as `{head-repo}` and `.head.sha` as
+   `{live-head-sha}`. If saved metadata exists for this same PR
+   number, the saved `origin` field may be checked against
+   `{head-repo}` as an additional consistency check; for an
+   explicitly selected PR without saved metadata, skip that check.
+   Stop on any mismatch or failed read.
+
 #### Code changes
 
 For comments requiring code changes:
@@ -216,44 +250,71 @@ For comments requiring code changes:
 4. Run the affected tests to verify
 5. Run lint and format checks on the changed files (same approach as
    the lint-and-format step of `/code`). Fix any issues before committing.
-6. Verify the current branch matches the planned branch name from
-   `02-plan.md` and the open PR's head ref. Commit and push:
+6. Before staging, re-verify `git branch --show-current` equals the
+   planned branch. Stage and commit:
 
    ```bash
    git add {specific files}
    git commit -m "{issue-key}: Address review feedback — {brief description}"
    ```
 
-   Read `publish-metadata.json` for the PR number and origin
-   repository. Verify the open PR via
-   `gh api "repos/{upstream-repo}/pulls/{pr-number}"` — confirm
-   `.state` is `"open"`, `.head.ref` matches the planned branch,
-   `.head.repo.full_name` matches the saved origin, and `.base.ref`
-   matches the planned PR target. Stop on any mismatch.
+   Record `git rev-parse HEAD` as `{tested-sha}`.
 
-   Resolve the push endpoint: run
-   `git remote get-url --push --all -- "{push-remote}"` where
-   `{push-remote}` is the remote whose push URL targets the PR head
-   repository. Require exactly one credential-free URL identifying
-   the same repository as the PR head.
+7. Before push, freshly verify the PR identity and branch:
 
-   Verify the remote branch exists and the local candidate descends
-   from its current tip via
-   `git ls-remote --exit-code -- "{push-endpoint}" "refs/heads/{branch-name}"`.
-   The returned SHA must be an ancestor of the commit to push.
+   Re-read the plan branch name. Verify `git branch --show-current`
+   still matches. Re-GET the same PR:
 
-   Push the exact committed SHA (not a mutable branch name):
+   ```bash
+   gh api "repos/{owner}/{repo}/pulls/{pr-number}"
+   ```
+
+   Require the same identity checks as item 4 above. If `.head.sha`
+   or `.head.ref` or `.base.ref` changed since the initial bind,
+   stop — another push may have occurred.
+
+   Resolve the sole effective push endpoint for `{head-repo}`:
+   find the local remote whose push URL identifies `{head-repo}`,
+   run `git remote get-url --push --all -- "{push-remote}"`, require
+   exactly one credential-free HTTPS or SSH URL identifying
+   `{head-repo}`. Verify the endpoint routes correctly under Git URL
+   rewrites (fetch direction via `git ls-remote --get-url`; push
+   direction via `git config --get-regexp 'url\..*\.pushInsteadOf'`
+   longest-prefix-match check — see `publish.md` Step 3b for the
+   full rewrite verification procedure). Stop if ambiguous, if
+   rewrites redirect to a different repo, or if the endpoint is
+   not credential-free.
+
+   Read the exact live branch ref:
+
+   ```bash
+   git ls-remote --exit-code -- "{push-endpoint}" \
+     "refs/heads/{branch-name}"
+   ```
+
+   Require the returned SHA to be an unambiguous full 40-hex SHA
+   equal to the live `{live-head-sha}` from the fresh PR GET above,
+   and an ancestor of `{tested-sha}`. If the branch moved, stop.
+
+   Push the exact tested commit:
 
    ```bash
    git push --no-follow-tags --recurse-submodules=no \
-     -- "{push-endpoint}" "{commit-sha}:refs/heads/{branch-name}"
+     -- "{push-endpoint}" "{tested-sha}:refs/heads/{branch-name}"
    ```
 
    Normal fast-forward only — do not set upstream tracking. Verify
-   after push via `git ls-remote` that the remote ref equals the
-   pushed SHA. If push or verification fails, stop and report that
-   the fix remains local — do not post a reply claiming the change
-   is applied.
+   after push:
+
+   ```bash
+   git ls-remote --exit-code -- "{push-endpoint}" \
+     "refs/heads/{branch-name}"
+   ```
+
+   Require the returned SHA equals `{tested-sha}`. If push
+   succeeds but verification fails, report that push status is
+   uncertain — do not post a reply claiming the change is applied.
+   If push itself fails, stop and report that the fix remains local.
 
 #### Clarification-only replies
 
