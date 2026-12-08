@@ -339,11 +339,12 @@ tests written for the task. Use this same selection rule on resume:
    needed; do not invent a target. Otherwise leave integration execution to
    `/validate`.
 
-If the test scope, a command, or the existence of an applicable focused
-target cannot be established, stop and report the uncertainty; do not
-treat it as an empty selection or silently omit a target. Run each selected
-command as a separate invocation — do not chain commands. Fix any failures
-before proceeding.
+If the test scope or a command cannot be established, or it is unclear
+whether an applicable focused target exists, stop and report the uncertainty;
+do not treat it as an empty selection or silently omit a target. A known
+absence of an applicable target defers integration to `/validate` as above.
+Run each selected command as a separate invocation — do not chain commands.
+Fix any failures before proceeding.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
