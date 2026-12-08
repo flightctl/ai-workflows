@@ -81,14 +81,6 @@ def _url_has_credentials(url: str) -> bool:
         return "@" in url
 
 
-def _is_supported_transport(url: str) -> bool:
-    """Check URL is HTTPS or SSH GitHub transport."""
-    if url.startswith("git@github.com:"):
-        return True
-    if url.startswith("https://github.com/") or url.startswith("https://www.github.com/"):
-        return True
-    return False
-
 
 def _redact_url(url: str) -> str:
     """Remove credentials from URL for error messages."""
@@ -108,20 +100,31 @@ def _redact_url(url: str) -> str:
 
 
 def _gh_repo_metadata(repo: str) -> dict[str, Any]:
-    """Load fork-parent metadata from an explicit github.com repository."""
+    """Load fork-parent metadata from an explicit github.com repository.
+
+    Uses an HTTPS github.com positional URL to scope the query to
+    github.com regardless of local gh host configuration.
+    """
+    # Validate repo looks like owner/repo before constructing URL
+    parts = repo.strip().split("/")
+    if len(parts) != 2 or not all(parts):
+        _fail("repository identity is not a valid owner/repo")
+    gh_url = f"https://github.com/{parts[0]}/{parts[1]}"
     r = subprocess.run(
-        ["gh", "repo", "view", repo,
-         "--hostname", "github.com",
+        ["gh", "repo", "view", gh_url,
          "--json", "nameWithOwner,isFork,parent"],
         capture_output=True, text=True, timeout=30,
     )
     if r.returncode != 0:
         _fail("could not inspect the GitHub repository")
     try:
-        return json.loads(r.stdout)
+        data = json.loads(r.stdout)
     except (json.JSONDecodeError, ValueError):
-        _fail(f"invalid GitHub metadata for '{repo}'")
-    return {}  # unreachable
+        _fail("GitHub repository metadata is not valid JSON")
+        return {}  # unreachable
+    if not isinstance(data, dict):
+        _fail("GitHub repository metadata has unexpected shape")
+    return data
 
 
 def _try_fork_only(expected_upstream: str) -> dict[str, Any] | None:
@@ -163,13 +166,28 @@ def _try_fork_only(expected_upstream: str) -> dict[str, Any] | None:
     if fetch_repo.casefold() != push_repo.casefold():
         return None  # Different repos (split remote) → shared resolver
 
-    # Credential and transport checks (hard errors for the matched fork)
+    # Strict URL validation for the fork-only special case: accept
+    # only recognized credential-free GitHub HTTPS or SSH URLs with
+    # valid owner/repo, no path extras, query, fragment, or auth.
     for url in (fetch_url, push_url):
         if _url_has_credentials(url):
             _fail("remote URL embeds credentials")
-        if not _is_supported_transport(url):
-            if not _normalize_github_repo(url):
-                _fail("unsupported remote transport")
+        if url.startswith("git@github.com:"):
+            # SSH: must be git@github.com:owner/repo.git or owner/repo
+            path = url.split(":", 1)[1]
+            segs = path.strip("/").removesuffix(".git").split("/")
+            if len(segs) != 2 or not all(segs):
+                _fail("SSH remote URL has invalid path")
+        elif url.startswith("https://github.com/") or url.startswith("https://www.github.com/"):
+            from urllib.parse import urlsplit
+            parsed = urlsplit(url)
+            if parsed.query or parsed.fragment:
+                _fail("remote URL contains query or fragment")
+            segs = parsed.path.strip("/").removesuffix(".git").split("/")
+            if len(segs) != 2 or not all(segs):
+                _fail("HTTPS remote URL has invalid path")
+        else:
+            _fail("remote URL is not a recognized GitHub transport")
 
     fork_identity = fetch_repo
 
@@ -187,7 +205,13 @@ def _try_fork_only(expected_upstream: str) -> dict[str, Any] | None:
     parent_obj = meta.get("parent")
     if not isinstance(parent_obj, dict):
         _fail("fork metadata is missing parent information")
+    # GitHub parent object may use nameWithOwner or owner.login + name
     parent_repo = parent_obj.get("nameWithOwner", "")
+    if not parent_repo:
+        owner_obj = parent_obj.get("owner")
+        name = parent_obj.get("name", "")
+        if isinstance(owner_obj, dict) and owner_obj.get("login") and name:
+            parent_repo = f"{owner_obj['login']}/{name}"
     if (not isinstance(parent_repo, str)
             or "/" not in parent_repo
             or len(parent_repo.split("/")) != 2

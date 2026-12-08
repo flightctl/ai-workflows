@@ -2736,5 +2736,60 @@ class TestImplementResolvePublish(unittest.TestCase):
         self.assertIsNone(result, "multi-fetch must delegate")
 
 
+class TestResolvePublishMetadataArgv(unittest.TestCase):
+    """Verify _gh_repo_metadata uses correct gh CLI argv and handles results."""
+
+    def test_metadata_argv_uses_https_url_no_hostname_flag(self):
+        """_gh_repo_metadata must use HTTPS positional URL, no --hostname."""
+        import resolve_publish
+        captured_cmd = []
+
+        def _capture_run(cmd, **kwargs):
+            captured_cmd.append(list(cmd))
+            return subprocess.CompletedProcess(
+                cmd, 0,
+                stdout='{"nameWithOwner":"org/repo","isFork":false,"parent":null}',
+                stderr="")
+
+        with mock.patch("subprocess.run", side_effect=_capture_run):
+            result = resolve_publish._gh_repo_metadata("org/repo")
+
+        self.assertEqual(len(captured_cmd), 1)
+        argv = captured_cmd[0]
+        # Must use HTTPS github.com URL as positional arg
+        self.assertIn("https://github.com/org/repo", argv)
+        # Must NOT use --hostname (unsupported flag)
+        self.assertNotIn("--hostname", argv)
+        # Must request JSON fields
+        self.assertIn("--json", argv)
+        self.assertIn("nameWithOwner,isFork,parent", argv)
+        # Result must be a dict
+        self.assertIsInstance(result, dict)
+
+    def test_metadata_rejects_non_dict_response(self):
+        """_gh_repo_metadata must reject non-object JSON responses."""
+        import resolve_publish
+
+        def _return_array(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout='[{"nameWithOwner":"org/repo"}]', stderr="")
+
+        with mock.patch("subprocess.run", side_effect=_return_array):
+            with self.assertRaises(SystemExit):
+                resolve_publish._gh_repo_metadata("org/repo")
+
+    def test_metadata_rejects_non_json(self):
+        """_gh_repo_metadata must reject non-JSON stdout."""
+        import resolve_publish
+
+        def _return_help(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="Display the description...\n", stderr="")
+
+        with mock.patch("subprocess.run", side_effect=_return_help):
+            with self.assertRaises(SystemExit):
+                resolve_publish._gh_repo_metadata("org/repo")
+
+
 if __name__ == "__main__":
     unittest.main()
