@@ -390,3 +390,17 @@ class TestRepoChecker:
         rc = RepoChecker(skill_dir.parent)
         result = rc.run()
         assert result == 1
+
+    def test_shared_frontmatter_skips_only_editorial_test_fixtures(self, tmp_path, capsys):
+        shared = tmp_path / "_shared"
+        fixtures = shared / "tests" / "editorial_scan" / "fixtures" / "replay"
+        fixtures.mkdir(parents=True)
+        (fixtures / "input.md").write_text("# Fixture without frontmatter\n")
+        rc = RepoChecker(tmp_path)
+        rc.check_shared_frontmatter()
+        assert rc.total_counts["FAIL"] == 0
+        (shared / "tests" / "notes.md").write_text("# Sibling without frontmatter\n")
+        rc = RepoChecker(tmp_path)
+        rc.check_shared_frontmatter()
+        assert rc.total_counts["FAIL"] == 1
+        assert "_shared/tests/notes.md" in capsys.readouterr().out

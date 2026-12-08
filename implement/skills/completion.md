@@ -16,9 +16,7 @@ user.
   user has already reviewed and accepted the plan.
 - **revise:** Recommend `/code` when the user is satisfied, or another
   `/revise` round when further changes remain.
-- **code:** Recommend `/validate`. If implementation exposed a plan gap, note
-  the inline plan update or offer `/plan` when redesign requires user review.
-  If `/code` paused for a pending scope decision (a `## Pending Scope
+- **code:** If `/code` paused for a pending scope decision (a `## Pending Scope
   Decision` section exists in `02-plan.md`), recommend `/revise` to update
   the plan with the user's decision before resuming `/code`. The user can
   invoke `/revise` directly even though `/code` did not complete — `/revise`
@@ -26,6 +24,14 @@ user.
   validation profile), not the code/test/implementation reports that `/code`
   writes on completion. Do not recommend `/validate` or `/publish`
   while a scope decision is pending.
+  Otherwise, recommend `/validate` only if this run reports that implementation
+  is complete and the worktree passes the clean-worktree check in Step 3 of
+  `validate.md`. Run that check before recommending, but do not start validation.
+  If `/code` is incomplete or the check fails, report the remaining work,
+  affected paths, or check error, as applicable. Explain how to unblock or
+  resume `/code`; do not commit from the completion step.
+  If implementation exposed a plan gap, note the inline plan update or offer
+  `/plan` when redesign requires user review.
 - **validate:** Recommend `/publish` only when validation passed and no scope
   decisions are pending. When failures remain, recommend fixing them and
   rerunning `/validate`; offer `/plan` for a design concern or ambiguous

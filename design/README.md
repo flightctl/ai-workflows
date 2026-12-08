@@ -118,6 +118,7 @@ Jira issue:
   07-coverage.md
   08-pr-description.md
   09-review-responses.md
+  respond-handoff.json                 (only while a /respond bundle awaits /revise)
   publish-metadata.json
   provenance.json
   sync-manifest.json
@@ -177,6 +178,14 @@ The `/sync` phase keeps Jira in sync with the approved decomposition:
 - **Duplicate detection** — queries Jira before each creation to prevent duplicates, independent of the manifest
 - **Deterministic helpers** — a Python helper script handles file comparison, hash computation, reference resolution, description rendering, and manifest checkpointing; the AI retains ownership of Jira API calls, user approvals, and error handling
 
+### Respond Handoff Helper
+
+`/respond` and `/revise` use `scripts/respond_handoff.py` for the
+read-only baseline snapshot, exact before/after edit capture, freshness
+checks, and guarded cleanup of `respond-handoff.json` (see
+`coverage-impact-gate.md`). Standard library only; it never contacts
+GitHub, Jira, or the docs repo.
+
 ### Sync Helper
 
 The `/sync` phase uses `scripts/sync_helper.py` for deterministic
@@ -191,12 +200,15 @@ design/
 ├── SKILL.md                    # Workflow entry point
 ├── guidelines.md               # Behavioral rules and guardrails
 ├── README.md                   # This file
+├── coverage-impact-gate.md     # Coverage gate and /respond → /revise handoff contract
 ├── templates/
 │   ├── design.md               # Design document template
 │   └── section-guidance.md     # AI instructions per section
 ├── references/
 │   └── sync-helper-usage.md    # Sync helper CLI usage reference
 ├── scripts/
+│   ├── respond_handoff.py      # Staging snapshot and exact-edit handoff for /respond and /revise
+│   ├── test_respond_handoff.py # Unit tests for respond_handoff
 │   ├── sync_helper.py          # Deterministic sync operations (hash, diff, render, manifest)
 │   └── test_sync_helper.py     # Unit tests for sync_helper
 ├── skills/

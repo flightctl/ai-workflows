@@ -1,0 +1,24 @@
+[
+  {
+    "id": 910001,
+    "type": "line_comment",
+    "author": "fixture-reviewer",
+    "path": "fixture-release/FIX-101/design.md",
+    "line": 27,
+    "body": "Section 3.2 is wrong: delivered alerts are stored in PostgreSQL, not Redis. Please correct it."
+  },
+  {
+    "id": 910002,
+    "type": "top_level",
+    "author": "fixture-reviewer",
+    "body": "Does the relay need its own queue, or does it reuse the aggregator queue?"
+  },
+  {
+    "id": 910003,
+    "type": "line_comment",
+    "author": "fixture-reviewer",
+    "path": "fixture-release/FIX-101/testplan.md",
+    "line": 30,
+    "body": "TC-FR1-01 should also check that the response returns the new alert ID."
+  }
+]

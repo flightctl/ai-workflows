@@ -130,6 +130,8 @@ semver_lt() {
 is_behavioral() {
   local file="$1"
   case "$file" in
+    _shared/tests/editorial_scan/fixtures/*)
+      return 1 ;;  # test-only inputs, never read by a workflow
     */skills/*.md|*/commands/*.md|*/guidelines.md|skills/*/references/*)
       return 0 ;;
     */templates/*|*/prompts/*|*/scripts/*)
@@ -200,7 +202,8 @@ while IFS= read -r -d '' shared; do
       fail "$shared: version '$ver' is not valid semver"
     fi
   fi
-done < <(find _shared -name '*.md' -print0 2>/dev/null)
+done < <(find _shared -name '*.md' \
+  -not -path '_shared/tests/editorial_scan/fixtures/*' -print0 2>/dev/null)
 
 # ---------------------------------------------------------------------------
 # 7. Detect behavioral changes and version bumps per package
