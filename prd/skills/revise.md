@@ -40,6 +40,10 @@ re-ingest diff shows unsynchronized manual changes, read and follow
 `ISSUE_KEY={issue-key}` before applying revisions. Otherwise ask whether
 manual edits occurred when uncertain.
 
+If `.artifacts/prd/{issue-key}/publish-pending.json` exists, an earlier
+`/revise` saved the PRD but did not finish publishing it: complete
+"Unfinished publication" in Step 5 first, before any new revision.
+
 ### Step 2: Understand the Feedback
 
 The user's feedback may come as:
@@ -80,27 +84,45 @@ Read and follow
 `PRE_EDIT_SNAPSHOT=.artifacts/prd/{issue-key}/03-prd-pre-edit.md`,
 `SCAN_CONTEXT=revise-consistency-check`. If the recipe returns an
 edited candidate (approved editorial changes applied), the selected
-draft is the returned content. If the recipe returns the candidate
+draft is the returned content; keep it, and the recipe's applied-edit
+record, in `03-prd-selected.md` and `03-prd-edits.json`, never over
+`03-prd-staged.md`, which stays unchanged as the reviewed base. If the recipe returns the candidate
 unchanged (no findings, all skipped, incomplete, or failed
 validation), the selected draft is the working copy. If the recipe
 file is unavailable, the selected draft is also the working copy. In all cases the full revised
 PRD — with or without approved editorial changes — is the selected
 draft; the pre-revision content on disk is never substituted.
 Include the resolution summary in Step 6's presentation, separately
-from the revision summary. Delete `03-prd-staged.md` and
-`03-prd-pre-edit.md` after Step 5
-completes; if the phase stops before saving, keep both and report them.
+from the revision summary. If the phase stops before the Step 5 save,
+keep `03-prd-staged.md`, `03-prd-pre-edit.md`, and any
+`03-prd-selected.md` and `03-prd-edits.json`, and report them; Step 5
+deletes them once the canonical PRD is saved.
 
 Run the checks below on the selected draft (the Step 3 revision when
 the recipe was not invoked), after any editorial edits, so a contradiction resolution cannot bypass them. If an
-approved editorial edit causes a failed check, rebuild the draft from
-`03-prd-staged.md` (the Step 3 revision) plus only the approved
-editorial edits that do not cause it, re-run the checks on that draft,
-and report the dropped edits. If a contradiction or locked-decision conflict remains in the
+approved editorial edit causes a failed check, rebuild the draft by
+replaying the recipe's applied-edit record, in its recorded order and
+without the edits that cause the failure, onto `03-prd-staged.md` (the
+Step 3 revision, which is the reviewed base the recipe read). Each
+replayed `before` must match exactly once, at its recorded location, no
+two replayed edits may
+overlap, and an edit whose `before` depends on a dropped edit's output
+cannot be replayed. If the record is missing or any replay fails or is
+ambiguous, stop and ask the author; never guess which edits to keep.
+Re-run all checks on the rebuilt draft and report the dropped edits.
+If a contradiction or locked-decision conflict remains in the
 final draft, stop and ask the user for explicit guidance; do not
 save. Preserve requirement IDs, tombstones, and other valid edits.
 
 After applying changes, verify:
+- Check every internal reference in the selected draft (section
+  numbers, requirement IDs, "see Section X") against its target. A
+  retired ID inside a tombstone or removal history is history, not a
+  broken reference. A break introduced by an approved editorial edit:
+  present a fix for approval or roll that edit back with the rebuild
+  rule above. A break caused by the approved Step 3 revision: present a
+  fix for approval; never revert the requested change. If a break
+  remains unresolved, stop before saving.
 - If a requirement changed, do the acceptance criteria still match?
 - If a goal changed, do the requirements still support it?
 - If scope changed, is the section covering what's excluded (e.g., "Non-Goals" or "Out of Scope", per the resolved template) still accurate?
@@ -118,6 +140,12 @@ content from the recipe, or the unchanged revised PRD if no editorial
 changes were approved, the recipe was skipped, or the recipe was
 unavailable).
 
+Once that overwrite succeeded, delete `03-prd-staged.md`,
+`03-prd-pre-edit.md`, `03-prd-selected.md`, and `03-prd-edits.json`
+(when present): the canonical PRD now holds the selected draft,
+and nothing later in this step reapplies the revision. If the overwrite
+failed, keep them and stop.
+
 Read and follow `../../_shared/recipes/capture-provenance-event.md` with
 `WORKFLOW=prd`, `ISSUE_KEY={issue-key}`, `PHASE=revise`,
 `AUTHORING_MODE=skill`.
@@ -130,26 +158,47 @@ Read `.artifacts/config.json` to get the docs repo path and
 `.artifacts/prd/{issue-key}/publish-metadata.json` to get `{prd-file-path}`
 and `{branch-name}` (from the `branch` field).
 If either file doesn't exist, skip the remaining steps — the PRD hasn't been
-published yet, so the artifact update is sufficient.
+published yet, so the artifact update is sufficient (local-only).
 
-Check whether a PR branch exists in the docs repo:
-
-```bash
-gh pr list --repo {owner}/{repo} --head {branch-name} --state open --json number,url
-```
-
-(Determine `{owner}/{repo}` from the `docs_repo_remote` in the config.)
-
-If no PR exists, skip the remaining steps — the artifact update is sufficient.
-
-If a PR exists, update the docs repo copy. All git operations use the docs
-repo path from the config.
-
-Fetch the latest state from the remote and verify the working tree is clean:
+Resolve the canonical repository and the feature-branch push
+destination with the same shared resolver `/publish` uses
+(`../../_shared/recipes/resolve-docs-publish-remotes.md`), before any
+docs-repo checkout or write:
 
 ```bash
-git -C "{docs_repo_path}" fetch origin
+PUBLISH_SCRIPT="${HOME}/.ai-workflows/_shared/scripts/publish.py"
 ```
+
+```bash
+(cd "{docs_repo_path}" && python3 "$PUBLISH_SCRIPT" resolve-remotes --configured-remote "{docs_repo_remote}")
+```
+
+If it exits nonzero or is ambiguous, stop: the PRD is saved locally but
+not published. Otherwise use its `upstream_repo`, `push_repo`,
+`push_remote`, and redacted `push_url`. Read the existing docs PR — the
+`pr_number` from `publish-metadata.json` — from the canonical repository
+(read-only), and verify its head before touching the docs repo.
+Resolve `RESUME_SCRIPT` to the absolute path of
+`../scripts/publish_resume.py`, from the directory of this skill file as
+loaded:
+
+```bash
+gh pr view {pr_number} --repo {upstream_repo} --json number,state,headRefName,headRepository,headRepositoryOwner > .artifacts/prd/{issue-key}/pr-head.json
+```
+
+```bash
+python3 "$RESUME_SCRIPT" check-pr --artifact-dir .artifacts/prd/{issue-key} --pr-json .artifacts/prd/{issue-key}/pr-head.json --upstream-repo {upstream_repo} --push-repo {push_repo}
+```
+
+It accepts only an open PR with that number whose head is exactly
+`{push_repo}` and `{branch-name}`. If `pr_number` is missing, the read
+fails, or the check fails, stop without any docs-repo change: report
+that the PRD is saved locally but not published. Never fall back to
+another branch or fork with the same name. Confirm `push_remote` and
+`push_url` with the user as that PR's branch destination.
+
+Update the docs repo copy. All git operations use the docs repo path
+from the config. Verify the working tree is clean:
 
 ```bash
 git -C "{docs_repo_path}" status
@@ -167,11 +216,22 @@ If not on the PR branch (`{branch-name}`), check it out:
 git -C "{docs_repo_path}" checkout {branch-name}
 ```
 
-Fast-forward the local branch if the remote is ahead:
+Before copying, record the saved revision against that destination so
+an interrupted publication can be finished exactly later:
 
 ```bash
-git -C "{docs_repo_path}" pull --ff-only
+python3 "$RESUME_SCRIPT" record --artifact-dir .artifacts/prd/{issue-key} --docs-repo "{docs_repo_path}" --push-remote {push_remote} --push-url "{push_url}" --pr-json .artifacts/prd/{issue-key}/pr-head.json --upstream-repo {upstream_repo} --push-repo {push_repo}
 ```
+
+It re-checks the PR head, requires the docs repo to be clean and on
+`{branch-name}`, checks that `{push_remote}` still has exactly the
+confirmed push URL, reads the branch from that destination (never from
+another remote's tracking ref), and fast-forwards a branch that is only
+behind. It records the PR number, canonical and head repository, and
+destination. If the resolver, PR check, or `record` fails, or the run
+stopped earlier in this step, report that the PRD is saved locally but
+not published, and offer to publish it by running this docs-repo update
+again after the user confirms; never reapply the revision.
 
 Ensure the target directory exists, copy the updated artifact, and commit.
 
@@ -199,8 +259,51 @@ git -C "{docs_repo_path}" commit -m "PRD {issue-key}: revise — {brief descript
 ```
 
 ```bash
-git -C "{docs_repo_path}" push
+python3 "$RESUME_SCRIPT" push --artifact-dir .artifacts/prd/{issue-key} --docs-repo "{docs_repo_path}" --pr-json .artifacts/prd/{issue-key}/pr-head.json
 ```
+
+```bash
+python3 "$RESUME_SCRIPT" clear --artifact-dir .artifacts/prd/{issue-key} --docs-repo "{docs_repo_path}"
+```
+
+`push` re-checks the recorded PR head, sends only the one exact commit
+of the saved PRD to `{branch-name}` at the recorded push destination,
+and verifies it there. Delete `pr-head.json` after `clear`. If the commit or push
+fails, report that the PRD is saved locally but not published; the
+record lets the next run finish it.
+
+**Unfinished publication.** When `publish-pending.json` exists, finish
+that saved revision without re-running the revision, provenance
+capture, or its approval. Resolve the config, metadata, and
+`RESUME_SCRIPT` as above; do not re-resolve the destination — the
+record pins the PR number, canonical and head repository, push remote,
+and redacted push URL confirmed when it was created, and `status`,
+`push`, and `clear` refuse if that remote now points elsewhere. Before
+`push`, read the same PR again from the recorded canonical repository
+into `pr-head.json` with the `gh pr view` command above; `push` refuses
+unless it is still open with the recorded head repository and branch,
+and then the user must reconcile. Then:
+
+```bash
+python3 "$RESUME_SCRIPT" status --artifact-dir .artifacts/prd/{issue-key} --docs-repo "{docs_repo_path}"
+```
+
+Act on its `status` once; any nonzero exit stops, keeping the record:
+
+- `published`: run only `clear`.
+- `pending-push` (one exact commit of the saved PRD): run `push`, then
+  `clear`.
+- `pending-commit` (only the exact saved PRD copy is changed): run the
+  `git add` above and commit with the message `PRD {issue-key}: publish
+  saved revision`, then `push` and `clear`.
+- `pending-copy` (clean, nothing done yet): run the copy, footer render,
+  and `git add` above, commit with that message, then `push` and
+  `clear`.
+- `blocked` (exit 3): report the listed reasons — for example a changed
+  canonical PRD, another branch, a moved remote, a changed or missing
+  push destination (including an older record without one), or other
+  local changes — report that the PRD is saved locally but not
+  published, and ask the author; change nothing.
 
 ### Step 6: Present Changes
 

@@ -477,6 +477,35 @@ class TestConsume(Base):
         self.assertNotIn("fixture-placeholder",
                          rh.redact_url(f"https://{userinfo}@example.invalid:8443/x.git"))
 
+    def superseding_round(self, *extra, edit=True):
+        self.defer()
+        created = json.loads(run("check", "--artifact-dir", str(self.art))[1])["created_at"]
+        import shutil
+        shutil.rmtree(self.staging)
+        self.snapshot()
+        if edit:
+            self.edit_candidate("03-design.md", "IC-1:", "IC-1 :")
+        return created, run("commit", "--artifact-dir", str(self.art), "--staging",
+                            str(self.staging), "--supersedes-handoff", *extra or (created,))
+
+    def test_superseded_handoff_retired_after_local_save(self):
+        created, (code, out, err) = self.superseding_round()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["superseded_handoff"], "retired")
+        self.assertFalse((self.art / "respond-handoff.json").exists())
+        self.assertIn("IC-1 :", (self.art / "03-design.md").read_text())
+
+    def test_supersede_with_stale_identity_saves_nothing(self):
+        _, (code, _, err) = self.superseding_round("2000-01-01T00:00:00+00:00")
+        self.assertEqual(code, rh.EXIT_STALE, err)
+        self.assertTrue((self.art / "respond-handoff.json").exists())
+        self.assertNotIn("IC-1 :", (self.art / "03-design.md").read_text())
+
+    def test_supersede_noop_round_keeps_handoff(self):
+        _, (code, out, _) = self.superseding_round(edit=False)
+        self.assertEqual(json.loads(out)["status"], "no-op")
+        self.assertTrue((self.art / "respond-handoff.json").exists())
+
     def test_close_abandoned_is_explicit(self):
         self.defer()
         self.assertEqual(run("close", "--artifact-dir", str(self.art), "--reason", "abandoned")[0], 0)

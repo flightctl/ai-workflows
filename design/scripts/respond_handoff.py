@@ -65,6 +65,7 @@ Usage:
                                --push-url REDACTED_URL]
                               [--delete 04-testplan.md]
                               [--comment-id ID ...]
+                              [--supersedes-handoff CREATED_AT]
   respond_handoff.py publication --artifact-dir DIR --docs-repo DIR
                               check | prepare | committed --sha SHA | push
                               | clear [--skip-reply ID ...]
@@ -475,7 +476,7 @@ def cmd_check(args: argparse.Namespace) -> dict:
     stale = (stale_files(artifact_dir, data["baseline"])
              + published_stale(data, args.published_testplan))
     result = {"status": "stale" if stale else "fresh", "stale": stale,
-              "reason": data.get("reason"),
+              "reason": data.get("reason"), "created_at": data.get("created_at"),
               "comment_ids": data.get("comment_ids", []),
               "approved": [e["id"] for e in data["approved_edits"]],
               "proposals": [e["id"] for e in data["proposals"]]}
@@ -709,8 +710,32 @@ def _tree_hash(repo: Path, rev: str, path: str) -> str | None:
     return sha256_text(_strip_footer(shown.stdout)) if shown.returncode == 0 else None
 
 
+def _superseded_matches(artifact_dir: Path, created_at: str) -> bool:
+    path = handoff_path(artifact_dir)
+    if not path.is_file():
+        return False
+    try:
+        return json.loads(read_text(path)).get("created_at") == created_at
+    except json.JSONDecodeError:
+        return False
+
+
+def _retire_superseded(artifact_dir: Path, created_at: str | None) -> str:
+    """Remove the explicitly superseded handoff, but only that exact one."""
+    if not created_at:
+        return "none"
+    if _superseded_matches(artifact_dir, created_at):
+        handoff_path(artifact_dir).unlink()
+        return "retired"
+    return "kept (a different or no handoff is present)"
+
+
 def cmd_commit(args: argparse.Namespace) -> dict:
     artifact_dir, staging = Path(args.artifact_dir), Path(args.staging)
+    if args.supersedes_handoff and not _superseded_matches(artifact_dir,
+                                                           args.supersedes_handoff):
+        raise HandoffError("the handoff to supersede is no longer the pending one; "
+                           "nothing saved", EXIT_STALE)
     manifest = _load_staging(artifact_dir, staging)   # baseline revalidation
     record = manifest["files"]
     recovered = manifest.get("recovered", {})
@@ -769,6 +794,7 @@ def cmd_commit(args: argparse.Namespace) -> dict:
                    "remote_base": remote_base,
                    "comment_ids": [str(c) for c in (args.comment_id or [])],
                    "replied": [],
+                   "supersedes_handoff": args.supersedes_handoff,
                    "files": {**{rel: sha256_text(_strip_footer(text))
                                 for rel, text in writes.items()},
                              **{rel: None for rel in removals}},
@@ -780,12 +806,16 @@ def cmd_commit(args: argparse.Namespace) -> dict:
     for rel in removals:
         if (artifact_dir / rel).exists():
             (artifact_dir / rel).unlink()
+    superseded = "deferred to publication"
     if pending is not None:
         pending["state"] = "saved"
         atomic_write(artifact_dir / PUBLISH_NAME,
                      json.dumps(pending, indent=2, sort_keys=True) + "\n")
+    else:
+        superseded = _retire_superseded(artifact_dir, args.supersedes_handoff)
     return {"status": "committed", "written": sorted(writes),
-            "removed": removals, "pending_publication": pending is not None}
+            "removed": removals, "pending_publication": pending is not None,
+            "superseded_handoff": superseded if args.supersedes_handoff else "none"}
 
 
 def _load_pending(artifact_dir: Path) -> dict:
@@ -1050,8 +1080,10 @@ def cmd_publication(args: argparse.Namespace) -> dict:
             meta.pop("testplan_file_path")
             atomic_write(meta_path, json.dumps(meta, indent=2) + "\n")
             metadata_cleaned = True
+    superseded = _retire_superseded(artifact_dir, pending.get("supersedes_handoff"))
     (artifact_dir / PUBLISH_NAME).unlink()
-    return {"cleared": True, "metadata_cleaned": metadata_cleaned, **status}
+    return {"cleared": True, "metadata_cleaned": metadata_cleaned,
+            "superseded_handoff": superseded, **status}
 
 
 # ---------------------------------------------------------------------------
@@ -1111,6 +1143,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--docs-repo")
     p.add_argument("--push-remote")
     p.add_argument("--push-url")
+    p.add_argument("--supersedes-handoff")
     p.set_defaults(func=cmd_commit)
 
     p = sub.add_parser("published-file")

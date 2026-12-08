@@ -54,9 +54,10 @@ and follow `../../_shared/recipes/record-manual-edit.md` with `WORKFLOW=design`
 and `ISSUE_KEY={issue-key}` before applying revisions. Content carried in
 from a `/respond` handoff is not a manual edit.
 
-**Pending `/respond` handoff.** Resolve
-`HANDOFF_SCRIPT="${HOME}/.ai-workflows/design/scripts/respond_handoff.py"`
-and run:
+**Pending `/respond` handoff.** First set `HANDOFF_SCRIPT` to the absolute path of `../scripts/respond_handoff.py`
+resolved from the directory of this skill file as loaded (not from the
+current working directory or a fixed install root); then
+run:
 
 ```bash
 python3 "$HANDOFF_SCRIPT" check --artifact-dir .artifacts/design/{issue-key}
@@ -194,6 +195,8 @@ staged `03-design.md` from `step3-design.md` plus only the approved
 editorial edits that do not cause it, re-run the checks on that draft,
 and report the dropped edits. If a contradiction or locked-decision conflict remains in the
 final draft, stop and ask the user for explicit guidance; do not save.
+A contradiction the driver deferred in the editorial resolution still
+remains in the final draft: the deferral alone is not that guidance.
 Preserve requirement history and retired IDs.
 
 If the selected draft's design body differs from the canonical

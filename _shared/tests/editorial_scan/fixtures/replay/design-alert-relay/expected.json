@@ -186,12 +186,19 @@
       "03-design.md": [
         "### 3.3 Channel Adapters",
         "The alert relay keeps a short",
-        "within 30 seconds of receipt"
+        "AC-FR2:"
+      ],
+      "04-testplan.md": [
+        "10 seconds of receipt"
       ]
     },
     "not_contains": {
       "03-design.md": [
-        "notification relay"
+        "notification relay",
+        "within 30"
+      ],
+      "04-testplan.md": [
+        "30 seconds"
       ]
     },
     "section_unchanged": [
@@ -254,6 +261,19 @@
     ],
     "logged": [
       "910002"
+    ]
+  },
+  "revise-unresolved-contradiction": {
+    "published": false,
+    "unchanged": [
+      "03-design.md",
+      "04-testplan.md"
+    ],
+    "present": [
+      "revise-staging"
+    ],
+    "absent": [
+      "respond-handoff.json"
     ]
   }
 }

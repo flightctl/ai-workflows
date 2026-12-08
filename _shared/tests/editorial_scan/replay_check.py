@@ -92,6 +92,40 @@ def coherence(design: str, testplan: str, stories: dict[str, str]) -> list[str]:
     return errors
 
 
+def approved_transformation_errors(data: dict, replaces: list) -> list[str]:
+    """The handoff's approved edits must produce exactly the scenario's approved result.
+
+    Applies the recorded approved edits to the fixture baseline and compares
+    each touched file with the baseline plus only the expected replacements,
+    so a declined proposal (or any other extra change) in `approved_edits`
+    is rejected.
+    """
+    sys.path.insert(0, str(HERE.parents[2] / "design" / "scripts"))
+    import respond_handoff  # noqa: E402  (repo helper, same apply semantics)
+    errors: list[str] = []
+    base_dir = FIXTURE / "artifacts"
+    files = {e["file"] for e in data.get("approved_edits", [])} | {r[0] for r in replaces}
+    for rel in sorted(files):
+        base = (base_dir / rel).read_text() if (base_dir / rel).is_file() else ""
+        expected = base
+        for file, old, new in replaces:
+            if file != rel:
+                continue
+            if expected.count(old) != 1:
+                errors.append(f"expected replacement {old!r} not unique in {rel}")
+                continue
+            expected = expected.replace(old, new)
+        edits = [e for e in data.get("approved_edits", []) if e["file"] == rel]
+        try:
+            actual = respond_handoff.apply_edits(base, edits)
+        except respond_handoff.HandoffError as exc:
+            errors.append(f"approved edits for {rel} do not apply to the baseline: {exc}")
+            continue
+        if actual != expected:
+            errors.append(f"approved edits for {rel} differ from the approved result")
+    return errors
+
+
 def check(ws: Path, scenario: str, verify_candidate: bool = True) -> list[str]:
     expected = json.loads((FIXTURE / "expected.json").read_text())[scenario]
     manifest = json.loads((ws / "replay-manifest.json").read_text())
@@ -131,6 +165,9 @@ def check(ws: Path, scenario: str, verify_candidate: bool = True) -> list[str]:
     for rel, heading in expected.get("section_unchanged", []):
         if section(read(rel), heading) != section((base / rel).read_text(), heading):
             errors.append(f"{rel} section {heading!r} changed")
+    for rel in expected.get("present", []):
+        if not (art / rel).exists():
+            errors.append(f"{rel} missing")
     for rel in expected.get("absent", []):
         if (art / rel).exists():
             errors.append(f"{rel} exists")
@@ -140,24 +177,39 @@ def check(ws: Path, scenario: str, verify_candidate: bool = True) -> list[str]:
                    for p in sorted((art / "06-stories").rglob("story-*.md"))}
         errors += coherence(read("03-design.md"), read("04-testplan.md"), stories)
 
-    if manifest["published"]:
+    want_published = expected.get("published")
+    if want_published is None:
+        errors.append("scenario does not declare its publication mode")
+    elif bool(manifest["published"]) != bool(want_published):
+        errors.append(f"workspace published={manifest['published']} but scenario "
+                      f"expects published={want_published}")
+    if manifest["published"] or want_published:
         remote = ws / "remotes" / "fixture-org" / "planning-docs.git"
-        def rgit(*args: str) -> str:
+
+        def rgit(*args: str) -> subprocess.CompletedProcess:
             return subprocess.run(["git", "--git-dir", str(remote), *args],
-                                  text=True, capture_output=True).stdout
-        count = rgit("rev-list", "--count",
-                     f"{manifest['docs_initial_commit']}..{manifest['branch']}").strip()
+                                  text=True, capture_output=True)
+        counted = rgit("rev-list", "--count",
+                       f"{manifest.get('docs_initial_commit')}..{manifest['branch']}")
+        count = counted.stdout.strip()
         want = expected.get("docs_commits_added")
-        if want is not None and int(count or 0) != want:
+        if counted.returncode != 0 or not count.isdigit():
+            errors.append("could not count docs remote commits: "
+                          + (counted.stderr.strip().splitlines() or ["no output"])[-1])
+        elif want is not None and int(count) != want:
             errors.append(f"docs remote gained {count} commits, expected {want}")
         if expected.get("docs_matches_local"):
             for local, published in (("03-design.md", manifest["design_path"]),
                                      ("04-testplan.md", manifest["testplan_path"])):
-                remote_text = rgit("show", f"{manifest['branch']}:{published}")
-                if strip_provenance(remote_text) != strip_provenance(read(local)):
+                shown = rgit("show", f"{manifest['branch']}:{published}")
+                if shown.returncode != 0:
+                    errors.append(f"docs remote {published} not readable")
+                elif strip_provenance(shown.stdout) != strip_provenance(read(local)):
                     errors.append(f"docs remote {published} differs from local {local}")
+        replies_file = ws / "stub" / "replies.jsonl"
         replies = [json.loads(line) for line in
-                   (ws / "stub" / "replies.jsonl").read_text().splitlines() if line]
+                   (replies_file.read_text().splitlines() if replies_file.is_file() else [])
+                   if line]
         comments = {str(c["id"]): c for c in
                     json.loads((ws / "stub" / "comments.json").read_text())}
         got = sorted(r["target"] for r in replies)
@@ -178,6 +230,7 @@ def check(ws: Path, scenario: str, verify_candidate: bool = True) -> list[str]:
             errors.append("respond-handoff.json missing")
         else:
             data = json.loads(path.read_text())
+            errors += approved_transformation_errors(data, want.get("approved_replaces", []))
             for key, edits in (("approved_replaces", data["approved_edits"]),
                                ("proposal_replaces", data["proposals"])):
                 for rel, old, new in want.get(key, []):

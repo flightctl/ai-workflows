@@ -50,9 +50,20 @@ preserved; no new TC reuses TC-FR3-02.
 Unpublished workspace. Run `/design:revise FIX-101` with: "Add a §3.3
 Channel Adapters subsection: email and webhook adapters each implement
 the channel interface." Editorial scan: approve the terminology fix
-("notification relay" → "alert relay") and defer the 10 s / 30 s
-contradiction. Expect both the requested subsection and the terminology
-fix in the saved design, with AC-FR2 unchanged.
+("notification relay" → "alert relay") and resolve the 10 s / 30 s
+contradiction by keeping §3.1 (AC-FR2 becomes 10 seconds); approve the
+coverage gate's rendered TC-FR2-01 update. The final draft has no
+remaining contradiction, so the consistency check passes. Expect the
+requested subsection, the terminology fix, the resolved AC-FR2, and the
+matching TC-FR2-01 in the saved artifacts.
+
+## revise-unresolved-contradiction
+
+Unpublished workspace. Same request as `revise-dual-edit`; approve the
+terminology fix but defer the 10 s / 30 s contradiction and give no
+further guidance when the Step 4 check stops. Expect no save: the
+canonical design and testplan are unchanged and `revise-staging/` is
+kept.
 
 ## respond-defer-explicit
 

@@ -261,7 +261,7 @@ was explicitly approved.
 3. After all approved edits are applied, check for newly created
    dangling links or cross-reference breaks. Report any found but
    do not silently apply fixes — present them as new findings for a
-   future pass.
+   future pass (the calling phase decides whether they block its save).
 4. If the editorial batch fails validation (conflicts, unresolvable
    overlaps), keep the independently approved candidate from the
    calling phase unchanged and report the failure in the summary.
@@ -277,7 +277,14 @@ Return to the calling phase:
    edits applied, or the unchanged candidate if no edits were approved
    or the batch failed validation.
 
-2. **A compact resolution summary** for inclusion in the calling
+2. **An applied-edit record** — for each applied edit, in application
+   order: its finding number, location, exact before text, and exact
+   after text, all relative to the candidate as read in Step 1 (the
+   reviewed base). A calling phase that must drop an edit replays the
+   remaining records onto that base; if a record cannot be replayed
+   exactly, it stops for the author's decision.
+
+3. **A compact resolution summary** for inclusion in the calling
    phase's user-facing report:
 
 **When edits were applied:**

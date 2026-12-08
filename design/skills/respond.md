@@ -111,8 +111,9 @@ prior respond rounds. The `--include-review-threads` flag annotates
 line comments with thread resolution status via GraphQL.
 
 **Pending publication.** Before any early exit (no comments, or later
-no local change), resolve
-`HANDOFF_SCRIPT="${HOME}/.ai-workflows/design/scripts/respond_handoff.py"`.
+no local change), set `HANDOFF_SCRIPT` to the absolute path of `../scripts/respond_handoff.py`
+resolved from the directory of this skill file as loaded (not from the
+current working directory or a fixed install root).
 Only if `.artifacts/design/{issue-key}/respond-publish.json` exists, run:
 
 ```bash
@@ -223,13 +224,21 @@ design, testplan, or stories, provenance, the docs repo,
 record above, which attributes edits made before this round. Clarification-only replies that change
 no artifact skip staging and go straight to "Posting replies".
 
-Resolve `HANDOFF_SCRIPT="${HOME}/.ai-workflows/design/scripts/respond_handoff.py"`.
+Use `HANDOFF_SCRIPT` as resolved in Step 1 (the absolute path of
+`../scripts/respond_handoff.py` from this skill file's loaded directory).
 If `.artifacts/design/{issue-key}/respond-handoff.json` exists when
 Step 4 starts, an earlier round's approved edits are waiting for
 `/revise`: tell the
 user, and apply no new design-body or testplan edit until the user runs
-`/revise`, or explicitly chooses to supersede it (a later handoff write
-uses `--supersede`) or abandon it (`close --reason abandoned`).
+`/revise`, or explicitly chooses to supersede it or abandon it
+(`close --reason abandoned`). On supersede, note its `created_at` from
+`check`. If this round later writes a new handoff, `write --supersede`
+replaces it. If the round saves without writing one, pass
+`--supersedes-handoff {created_at}` to `commit` in "Commit boundary": the
+old handoff is retired only after the save (unpublished design) or
+after verified publication (`publication ... clear`), and kept on
+cancellation, a no-op round, a failed publication, or when the pending
+handoff is no longer that one.
 
 When the round changes any artifact, take the read-only baseline and
 working copies:
@@ -549,6 +558,22 @@ confirmed URL, or lacks the branch.
 ```bash
 python3 "$HANDOFF_SCRIPT" commit --artifact-dir .artifacts/design/{issue-key} --staging {staging} --comment-id {id}
 ```
+
+When the user explicitly superseded a pending handoff in "Staging
+boundary" and this round writes no new handoff, run the same command —
+including the published-design `--docs-repo`, `--push-remote`, and
+`--push-url` arguments above when they apply — with that handoff's
+identity added:
+
+```bash
+python3 "$HANDOFF_SCRIPT" commit --artifact-dir .artifacts/design/{issue-key} --staging {staging} --comment-id {id} --supersedes-handoff "{created_at}"
+```
+
+Never add `--supersedes-handoff` otherwise. The command refuses (exit 3,
+nothing saved) when the pending handoff is no longer that one; it
+retires the handoff only after the save of an unpublished design, or
+in `publication ... clear` after verified publication, and keeps it on
+a no-op or failure.
 
 Pass `--comment-id` for each comment whose change this saves, and
 `--delete 04-testplan.md` only for an approved testplan deletion (a file

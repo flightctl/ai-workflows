@@ -7,8 +7,10 @@ not replace their testplan, Interface Change (IC), story, or `[DOCS]` rule
 bodies — it decides when those bodies must run and what must agree before
 anything is saved or published.
 
-The deterministic parts use `scripts/respond_handoff.py` (resolve it as
-`HANDOFF_SCRIPT="${HOME}/.ai-workflows/design/scripts/respond_handoff.py"`).
+The deterministic parts use `scripts/respond_handoff.py`, relative to
+this file's directory. The calling skills resolve it from their own
+loaded location (`../scripts/respond_handoff.py` from `skills/`) into
+`HANDOFF_SCRIPT`.
 The script never writes canonical artifacts, provenance, the docs repo,
 Jira, or GitHub.
 
@@ -179,3 +181,7 @@ prose summary or a staging directory:
    carries. Use `close --reason superseded` or
    `close --reason abandoned` only on the driver's explicit choice.
    A missing handoff file is never evidence of consumption or removal.
+5. In `/respond`, a handoff the driver explicitly supersedes without
+   writing a replacement is retired by `commit --supersedes-handoff
+   {created_at}` only after the verified save (or, when published, by
+   `publication ... clear`), and only while it is still that handoff.
