@@ -326,9 +326,11 @@ Write the production code that makes the tests from 4b pass:
 
 #### 4d: Run Tests
 
-Look up the test commands from the **Pre-PR Checks** section of
-`01-context.md`. Each entry has a purpose label (e.g., "unit test",
-"integration test"). Match the label to the type of tests you wrote:
+**Select tests:** Use the task's added or modified tests and affected
+packages, the task plan, the **Pre-PR Checks** in `01-context.md`, and
+applicable project test instructions and declared targets. Match each
+command's purpose label (e.g., "unit test", "integration test") to the
+tests written for the task. Use this same selection rule on resume:
 
 1. Run the unit test command for the specific package first (fast feedback)
 2. If integration tests were written and the project already declares a
@@ -337,8 +339,11 @@ Look up the test commands from the **Pre-PR Checks** section of
    needed; do not invent a target. Otherwise leave integration execution to
    `/validate`.
 
-Run each test command as a separate invocation — do not chain commands.
-Fix any failures before proceeding.
+If the test scope, a command, or the existence of an applicable focused
+target cannot be established, stop and report the uncertainty; do not
+treat it as an empty selection or silently omit a target. Run each selected
+command as a separate invocation — do not chain commands. Fix any failures
+before proceeding.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -608,6 +613,22 @@ tasks building against head-of-line.
 Whenever this step calls for tests, re-run the tests selected by Step 4d
 on current HEAD. Integration tests deferred under Step 4d remain pending
 `/validate`; do not report them as passed.
+
+**Recover selection on resume.** Both the staged Step 4g and committed
+Step 4h resume paths skipped Step 4d. Before any base update, use the
+verified checkpoint `parent` and `tree` to inspect the task delta
+(`git diff {parent} {tree}`) and the relevant files in those snapshots.
+Apply the Step 4d selection rule to that delta, the task plan and validation
+profile, and applicable project guidance and target definitions from those
+snapshots. Do not use the aggregate base-sync diff as the task delta. If
+the original selection or whether a focused target applied cannot be
+established, including when guidance is missing or changed, stop, report
+the blocker, leave the task `Pending`, and keep the checkpoint. This also
+applies to older checkpoints. Recovering the selection does not execute
+tests or change the checkpoint: run all selected commands on current HEAD
+after sync as directed below. If a selected command cannot be run after
+sync, stop with the task `Pending` and the checkpoint intact; do not drop
+it or report it as passed.
 
 Check the **Repository Topology** section of `01-context.md`. Read
 `{owner}/{repo}` from the **Origin** field (this is the fork, not the
