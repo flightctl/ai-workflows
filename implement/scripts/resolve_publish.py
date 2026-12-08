@@ -69,11 +69,38 @@ def _normalize_github_repo(url: str) -> str:
     return "/".join(parts)
 
 
-def _url_has_credentials(url: str) -> bool:
-    """Check if a URL embeds credentials (userinfo before @)."""
-    from urllib.parse import urlsplit
+def _is_github_ssh(url: str) -> bool:
+    """Check if URL is a supported GitHub SSH transport.
+
+    Accepts both SCP-like (git@github.com:owner/repo.git) and
+    URI-form (ssh://git@github.com/owner/repo.git). The 'git' user
+    is the standard SSH login for GitHub, not secret userinfo.
+    """
     if url.startswith("git@github.com:"):
-        return False  # SSH key auth, not embedded credentials
+        return True
+    if url.startswith("ssh://git@github.com/"):
+        return True
+    return False
+
+
+def _url_has_credentials(url: str) -> bool:
+    """Check if a URL embeds credentials (userinfo before @).
+
+    GitHub SSH URLs use 'git' as the standard SSH login, which is
+    not a secret credential. Only HTTPS userinfo and SSH URLs with
+    a password or non-'git' username are rejected.
+    """
+    from urllib.parse import urlsplit
+    if _is_github_ssh(url):
+        # SSH URI form: check for password in userinfo
+        if url.startswith("ssh://"):
+            parsed = urlsplit(url)
+            if parsed.password is not None:
+                return True  # SSH with embedded password
+            # username 'git' is the expected SSH login
+            if parsed.username and parsed.username != "git":
+                return True  # unexpected SSH user
+        return False  # SCP-like or clean SSH URI
     try:
         parsed = urlsplit(url if "://" in url else f"//{url}")
         return parsed.username is not None or parsed.password is not None
@@ -85,7 +112,7 @@ def _url_has_credentials(url: str) -> bool:
 def _redact_url(url: str) -> str:
     """Remove credentials from URL for error messages."""
     from urllib.parse import urlsplit, urlunsplit
-    if not url or url.startswith("git@github.com:"):
+    if not url or _is_github_ssh(url):
         return url
     try:
         parsed = urlsplit(url if "://" in url else f"//{url}")
@@ -172,9 +199,17 @@ def _try_fork_only(expected_upstream: str) -> dict[str, Any] | None:
     for url in (fetch_url, push_url):
         if _url_has_credentials(url):
             _fail("remote URL embeds credentials")
-        if url.startswith("git@github.com:"):
-            # SSH: must be git@github.com:owner/repo.git or owner/repo
-            path = url.split(":", 1)[1]
+        if _is_github_ssh(url):
+            # SCP-like (git@github.com:o/r.git) or SSH URI
+            # (ssh://git@github.com/o/r.git)
+            if url.startswith("git@github.com:"):
+                path = url.split(":", 1)[1]
+            else:
+                from urllib.parse import urlsplit
+                parsed = urlsplit(url)
+                if parsed.query or parsed.fragment:
+                    _fail("remote URL contains query or fragment")
+                path = parsed.path
             segs = path.strip("/").removesuffix(".git").split("/")
             if len(segs) != 2 or not all(segs):
                 _fail("SSH remote URL has invalid path")

@@ -250,6 +250,17 @@ then edit, commit, and push.
    without saved metadata, skip that check. Stop on any mismatch,
    empty/null field, or failed read.
 
+**Before editing**, verify no already-staged changes are present:
+
+```bash
+git diff --cached --stat
+```
+
+If the output is non-empty (any staged changes exist), stop and
+report — do not edit, unstage, stash, or clear preexisting staged
+work. If the command fails, stop and report. Only proceed when the
+staged area is confirmed empty.
+
 **Apply the change:**
 
 1. Read the affected file(s)
@@ -259,14 +270,43 @@ then edit, commit, and push.
 4. Run the affected tests to verify
 5. Run lint and format checks on the changed files. Fix issues
    before committing. Re-verify `git branch --show-current` equals
-   `{branch-name}` and re-read the PR target from the plan. Stage
-   and commit: `git add {specific files}` then
-   `git commit -m "{issue-key}: Address review feedback — {brief description}"`.
+   `{branch-name}` and re-read the PR target from the plan.
+
+   Before staging, re-check that the staged area is still empty
+   (`git diff --cached --stat` produces no output). Stage only the
+   explicit approved literal file paths from the repository root,
+   using `GIT_LITERAL_PATHSPECS=1` and `--` option boundary:
+
+   ```bash
+   GIT_LITERAL_PATHSPECS=1 git add -- {explicit approved paths}
+   ```
+
+   Inspect the full staged delta without path filters and record
+   the approved base tree SHA (`git rev-parse HEAD`) and exact
+   staged diff (all bytes, modes, and both paths of renames):
+
+   ```bash
+   git diff --cached
+   ```
+
+   Commit with the project's format:
+
+   ```bash
+   GIT_LITERAL_PATHSPECS=1 git commit --only \
+     -m "{issue-key}: Address review feedback — {brief description}" \
+     -- {same explicit approved paths}
+   ```
+
    Record `git rev-parse HEAD` as `{candidate-sha}` (full 40-hex).
+   Verify the actual committed diff equals the approved staged
+   change: `git diff {approved-base}..{candidate-sha}` must match
+   the recorded staged diff exactly. If the committed tree includes
+   unrelated changes (e.g., prior unapproved local commits between
+   the bound PR head SHA and the approved base), stop and report.
+
    Re-run the affected tests and lint/format checks on the clean
-   committed tree to confirm they still pass. After successful
-   checks, verify the worktree is still clean (`git status
-   --porcelain` empty), `git branch --show-current` equals
+   committed tree. After successful checks, verify `git status
+   --porcelain` is empty, `git branch --show-current` equals
    `{branch-name}`, the PR target from the plan is unchanged, and
    `git rev-parse HEAD` still equals `{candidate-sha}`. Only then
    record `{candidate-sha}` as `{tested-sha}`.
