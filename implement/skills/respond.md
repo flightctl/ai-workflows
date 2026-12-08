@@ -203,98 +203,108 @@ Wait for the user to approve, modify, or reject each response.
 
 ### Step 5: Apply Approved Changes
 
-#### Bind PR identity and branch
+#### Clarification-only replies
 
-Before applying any code changes, bind the PR identity and verify
-the branch:
-
-1. Use the `{owner}/{repo}` and `{pr-number}` resolved in Step 1
-   (explicit PR number takes precedence; never mix identity from a
-   different saved PR). `{owner}/{repo}` is the upstream repository
-   where the PR lives.
-
-2. Read the unique `## Branch` section of `02-plan.md` and extract
-   `- **Name:**` and PR Target. If missing or ambiguous, stop.
-
-3. Verify `git branch --show-current` exactly equals the planned
-   branch name. Stop if HEAD is detached, the branch is wrong, or
-   it is `main`/`master`/the PR target. Do not auto-switch.
-
-4. GET the open PR and verify its identity:
-
-   ```bash
-   gh api "repos/{owner}/{repo}/pulls/{pr-number}"
-   ```
-
-   Require `.state` equals `"open"`, `.number` equals
-   `{pr-number}`, `.base.repo.full_name` equals `{owner}/{repo}`
-   (case-insensitive), `.base.ref` equals the planned PR target,
-   `.head.ref` equals the planned branch name. Record the live
-   `.head.repo.full_name` as `{head-repo}` and `.head.sha` as
-   `{live-head-sha}`. If saved metadata exists for this same PR
-   number, the saved `origin` field may be checked against
-   `{head-repo}` as an additional consistency check; for an
-   explicitly selected PR without saved metadata, skip that check.
-   Stop on any mismatch or failed read.
+For comments that only need a reply, post directly (with user approval).
+No code changes, branch verification, or push is needed.
 
 #### Code changes
 
-For comments requiring code changes:
+For comments requiring code changes, bind the PR identity first,
+then edit, commit, and push.
+
+**Bind PR identity and branch** (before any code edits):
+
+1. Use the `{owner}/{repo}` and positive `{pr-number}` resolved in
+   Step 1 (explicit PR number takes precedence; never mix identity
+   from a different saved PR). These values are immutable for this
+   invocation.
+
+2. Read the unique `## Branch` section of `02-plan.md` and extract
+   `- **Name:**` as `{branch-name}` and PR Target as `{pr-target}`.
+   If missing or ambiguous, stop.
+
+3. Verify `git branch --show-current` exactly equals `{branch-name}`.
+   Stop if HEAD is detached, the branch is wrong, or it is
+   `main`/`master`/`{pr-target}`. Do not auto-switch.
+
+4. GET the open PR and verify its full identity:
+
+   ```bash
+   gh api --hostname github.com \
+     "repos/{owner}/{repo}/pulls/{pr-number}"
+   ```
+
+   Require all of:
+   - `.state` equals `"open"`
+   - `.number` equals `{pr-number}` (positive integer)
+   - `.base.repo.full_name` equals `{owner}/{repo}` (case-insensitive)
+   - `.base.ref` equals `{pr-target}` (exact)
+   - `.head.ref` equals `{branch-name}` (exact)
+   - `.head.repo.full_name` is non-empty (record as `{head-repo}`)
+   - `.head.sha` is a full 40-hex SHA (record as `{live-head-sha}`)
+
+   If saved metadata exists for this same PR number, the saved
+   `origin` field may be checked against `{head-repo}` as an
+   additional consistency check. For an explicitly selected PR
+   without saved metadata, skip that check. Stop on any mismatch,
+   empty/null field, or failed read.
+
+**Apply the change:**
 
 1. Read the affected file(s)
 2. Apply the change
-3. If the change affects behavior, update or add tests. Tests must
-   validate behavioral contracts through public interfaces, not
-   implementation details — the same standard as the write-tests step of
-   `/code`. Match existing test patterns in the affected package.
+3. If the change affects behavior, update or add tests (same
+   contract-based standard as `/code`).
 4. Run the affected tests to verify
-5. Run lint and format checks on the changed files (same approach as
-   the lint-and-format step of `/code`). Fix any issues before committing.
-6. Before staging, re-verify `git branch --show-current` equals the
-   planned branch. Stage and commit:
+5. Run lint and format checks on the changed files. Fix issues
+   before committing. Re-verify `git branch --show-current` equals
+   `{branch-name}` and re-read the PR target from the plan. Stage
+   and commit: `git add {specific files}` then
+   `git commit -m "{issue-key}: Address review feedback — {brief description}"`.
+   Record `git rev-parse HEAD` as `{tested-sha}` (full 40-hex SHA).
+
+**Push the fix:**
+
+Before push, freshly verify the full PR identity and branch:
+
+   Re-read `02-plan.md` branch name and PR target. Verify
+   `git branch --show-current` still equals `{branch-name}`.
+   Verify `git rev-parse HEAD` equals `{tested-sha}`.
+
+   Re-GET the same PR with explicit host:
 
    ```bash
-   git add {specific files}
-   git commit -m "{issue-key}: Address review feedback — {brief description}"
+   gh api --hostname github.com \
+     "repos/{owner}/{repo}/pulls/{pr-number}"
    ```
 
-   Record `git rev-parse HEAD` as `{tested-sha}`.
-
-7. Before push, freshly verify the PR identity and branch:
-
-   Re-read the plan branch name. Verify `git branch --show-current`
-   still matches. Re-GET the same PR:
-
-   ```bash
-   gh api "repos/{owner}/{repo}/pulls/{pr-number}"
-   ```
-
-   Require the same identity checks as item 4 above. If `.head.sha`
-   or `.head.ref` or `.base.ref` changed since the initial bind,
-   stop — another push may have occurred.
+   Require all the same checks as bind item 4. Additionally
+   compare the fresh `.head.repo.full_name` equals the original
+   `{head-repo}`, fresh `.head.sha` equals `{live-head-sha}`, and
+   fresh `.base.ref` equals `{pr-target}`. If any field changed
+   since the bind, stop — another push may have occurred.
 
    Resolve the sole effective push endpoint for `{head-repo}`:
    find the local remote whose push URL identifies `{head-repo}`,
    run `git remote get-url --push --all -- "{push-remote}"`, require
    exactly one credential-free HTTPS or SSH URL identifying
-   `{head-repo}`. Verify the endpoint routes correctly under Git URL
-   rewrites (fetch direction via `git ls-remote --get-url`; push
-   direction via `git config --get-regexp 'url\..*\.pushInsteadOf'`
-   longest-prefix-match check — see `publish.md` Step 3b for the
-   full rewrite verification procedure). Stop if ambiguous, if
-   rewrites redirect to a different repo, or if the endpoint is
-   not credential-free.
+   `{head-repo}`. Verify the endpoint under Git URL rewrites
+   (see `publish.md` Step 3b rewrite verification). Stop if
+   ambiguous, if rewrites redirect to a different repo, or if the
+   endpoint is not credential-free.
 
-   Read the exact live branch ref:
+   Read the exact qualified live branch ref:
 
    ```bash
    git ls-remote --exit-code -- "{push-endpoint}" \
      "refs/heads/{branch-name}"
    ```
 
-   Require the returned SHA to be an unambiguous full 40-hex SHA
-   equal to the live `{live-head-sha}` from the fresh PR GET above,
-   and an ancestor of `{tested-sha}`. If the branch moved, stop.
+   Require exactly one record whose ref is `refs/heads/{branch-name}`
+   (exact match, not suffix). The returned SHA must be a full 40-hex
+   value equal to `{live-head-sha}` and an ancestor of `{tested-sha}`.
+   Stop if the branch moved or the ref is ambiguous.
 
    Push the exact tested commit:
 
@@ -311,14 +321,11 @@ For comments requiring code changes:
      "refs/heads/{branch-name}"
    ```
 
-   Require the returned SHA equals `{tested-sha}`. If push
-   succeeds but verification fails, report that push status is
-   uncertain — do not post a reply claiming the change is applied.
-   If push itself fails, stop and report that the fix remains local.
-
-#### Clarification-only replies
-
-For comments that only need a reply, post directly (with user approval).
+   Require exactly one record with the exact ref and SHA equal to
+   `{tested-sha}`. If push itself fails, stop and report that the
+   fix remains local. If push succeeds but post-push verification
+   fails, report that push status is uncertain. Never post or log
+   an applied-change reply until the post-push SHA is proven.
 
 #### Posting replies
 

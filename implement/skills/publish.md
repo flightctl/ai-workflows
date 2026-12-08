@@ -181,11 +181,19 @@ Run the following sequence to identify and verify the push endpoint.
 This block is also re-run inside Approved-State Verification to
 detect destination drift.
 
-1. Resolve the publishing repository and push remote:
+1. Resolve the publishing repository and push remote. Use the
+   implement-specific resolver, which handles single-fork-only
+   origin topology in addition to the shared resolver's normal
+   direct/split/named-fork paths:
 
    ```bash
-   python3 "$PUBLISH_SCRIPT" resolve-remotes --allow-fork-only
+   python3 "{resolve-publish-path}" --expected-upstream {expected-upstream-from-context}
    ```
+
+   Where `{resolve-publish-path}` is the absolute path to
+   `../scripts/resolve_publish.py` resolved from this skill file's
+   location, following symlinks. If `01-context.md` records an
+   expected base repository, pass it as `--expected-upstream`.
 
    Parse the JSON output. Record `{push-remote}`, `{push-repo}`,
    `{upstream-repo}`, `{fork-owner}`, and `{cross-repository}`.

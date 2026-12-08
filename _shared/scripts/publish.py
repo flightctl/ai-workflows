@@ -219,7 +219,6 @@ def _repo_parent(metadata: dict[str, Any]) -> str:
 
 def cmd_resolve_remotes(args: argparse.Namespace) -> int:
     """Resolve canonical and push remotes for a GitHub publish operation."""
-    allow_fork_only = getattr(args, "allow_fork_only", False)
     records = _remote_records()
     identities = {
         repo
@@ -266,154 +265,91 @@ def cmd_resolve_remotes(args: argparse.Namespace) -> int:
             for repo, data in metadata.items()
             if not data.get("isFork")
         )
-        fork_parents = sorted(set(
+        fork_parents = [
             _repo_parent(data)
             for data in metadata.values()
             if data.get("isFork") and _repo_parent(data)
-        ))
+        ]
         related_non_fork = [
             repo for repo in non_fork
             if any(_same_repo(repo, parent) for parent in fork_parents)
         ]
         if related_non_fork:
             non_fork = related_non_fork
-        if len(non_fork) == 1:
-            upstream_repo = non_fork[0]
-        elif (
-            allow_fork_only
-            and len(non_fork) == 0
-            and len(fork_parents) == 1
-        ):
-            # Fork-only topology: derive upstream from the single
-            # consistent fork parent.
-            upstream_repo = fork_parents[0]
-        else:
+        if len(non_fork) != 1:
             fail(
                 "resolve-remotes: cannot select a unique canonical repository; "
                 "provide --configured-remote"
             )
+        upstream_repo = non_fork[0]
 
     upstream_candidates = [
         record for record in records
         if _same_repo(record["fetch_repo"], upstream_repo)
     ]
-
-    # --- Fork-only early path ------------------------------------------------
-    # When allow_fork_only is set and no local fetch remote exists for
-    # the upstream, validate that there is exactly one local remote whose
-    # single fetch and single push endpoint both identify the same GitHub
-    # fork of the upstream, with isFork true and a well-formed parent
-    # from a different owner.  This is the only topology the opt-in
-    # supports; mixed/multiple/ambiguous topologies still stop.
-    if (
-        allow_fork_only
-        and len(upstream_candidates) == 0
-        and len(records) == 1
-    ):
-        rec = records[0]
-        fetch_id = rec["fetch_repo"]
-        push_ids = rec["push_repos"]
-        push_urls = rec["push_urls"]
-        # Exactly one push URL identifying the same repo as fetch
-        if (
-            len(push_ids) != 1
-            or len(push_urls) != 1
-            or not _same_repo(push_ids[0], fetch_id)
-        ):
-            fail(
-                "resolve-remotes: fork-only topology requires exactly one "
-                "remote with matching single fetch and push endpoints"
-            )
-        fork_meta = metadata_by_key.get(fetch_id.casefold())
-        if not fork_meta or not fork_meta.get("isFork"):
-            fail(
-                "resolve-remotes: fork-only topology requires the sole "
-                f"remote to be a GitHub fork: {fetch_id}"
-            )
-        parent = _repo_parent(fork_meta)
-        if not parent or not _same_repo(parent, upstream_repo):
-            fail(
-                "resolve-remotes: fork parent does not match derived "
-                f"upstream: parent={parent}, upstream={upstream_repo}"
-            )
-        # Parent must be a different owner
-        fork_owner_part = fetch_id.split("/", 1)[0] if "/" in fetch_id else ""
-        parent_owner = parent.split("/", 1)[0] if "/" in parent else ""
-        if fork_owner_part.casefold() == parent_owner.casefold():
-            fail(
-                "resolve-remotes: fork and parent have the same owner; "
-                "cannot distinguish push destination"
-            )
-        upstream_remote = ""
-        push_remote = rec["name"]
-        push_url = push_urls[0]
-        push_repo = push_ids[0]
-    elif len(upstream_candidates) == 1:
-        upstream_remote = upstream_candidates[0]["name"]
-    else:
+    if len(upstream_candidates) != 1:
         fail(
             "resolve-remotes: canonical repository must have exactly one local "
             f"fetch remote: {upstream_repo}"
         )
+    upstream_remote = upstream_candidates[0]["name"]
 
-    # --- Standard fork / direct selection (skipped on fork-only path) ------
-    if upstream_remote != "" or not allow_fork_only or len(upstream_candidates) > 0:
-        fork_candidates: list[tuple[str, str, str]] = []
-        for record in records:
-            push_repos = record["push_repos"]
-            if not push_repos or any(not repo for repo in push_repos):
-                continue
-            matching_forks = [
-                repo for repo in push_repos
-                if (
-                    metadata_by_key[repo.casefold()].get("isFork")
-                    and _same_repo(
-                        _repo_parent(metadata_by_key[repo.casefold()]),
-                        upstream_repo,
-                    )
-                )
-            ]
-            if not matching_forks:
-                continue
+    fork_candidates: list[tuple[str, str, str]] = []
+    for record in records:
+        push_repos = record["push_repos"]
+        if not push_repos or any(not repo for repo in push_repos):
+            continue
+        matching_forks = [
+            repo for repo in push_repos
             if (
-                len({repo.casefold() for repo in push_repos}) != 1
-                or len({repo.casefold() for repo in matching_forks}) != 1
-            ):
-                fail(
-                    "resolve-remotes: remote has multiple push destinations; "
-                    f"refusing to use '{record['name']}'"
+                metadata_by_key[repo.casefold()].get("isFork")
+                and _same_repo(
+                    _repo_parent(metadata_by_key[repo.casefold()]),
+                    upstream_repo,
                 )
-            fork_candidates.append(
-                (record["name"], record["push_urls"][0], matching_forks[0])
             )
-
-        unique_forks = list(dict.fromkeys(fork_candidates))
-        if len(unique_forks) > 1:
-            choices = ", ".join(repo for _, _, repo in unique_forks)
+        ]
+        if not matching_forks:
+            continue
+        if (
+            len({repo.casefold() for repo in push_repos}) != 1
+            or len({repo.casefold() for repo in matching_forks}) != 1
+        ):
             fail(
-                "resolve-remotes: multiple fork push destinations match the "
-                f"canonical repository ({choices}); choose one explicitly"
+                "resolve-remotes: remote has multiple push destinations; "
+                f"refusing to use '{record['name']}'"
             )
+        fork_candidates.append(
+            (record["name"], record["push_urls"][0], matching_forks[0])
+        )
 
-        if unique_forks:
-            push_remote, push_url, push_repo = unique_forks[0]
-        else:
-            upstream = upstream_candidates[0]
-            if (
-                not upstream["push_repos"]
-                or any(
-                    not repo or not _same_repo(repo, upstream_repo)
-                    for repo in upstream["push_repos"]
-                )
-            ):
-                fail(
-                    "resolve-remotes: canonical remote has multiple or unusable "
-                    "push URLs; "
-                    "configure a fork push destination or grant direct access"
-                )
-            push_remote = upstream_remote
-            push_url = upstream["push_urls"][0]
-            push_repo = upstream["push_repos"][0]
+    unique_forks = list(dict.fromkeys(fork_candidates))
+    if len(unique_forks) > 1:
+        choices = ", ".join(repo for _, _, repo in unique_forks)
+        fail(
+            "resolve-remotes: multiple fork push destinations match the "
+            f"canonical repository ({choices}); choose one explicitly"
+        )
+
+    if unique_forks:
+        push_remote, push_url, push_repo = unique_forks[0]
+    else:
+        upstream = upstream_candidates[0]
+        if (
+            not upstream["push_repos"]
+            or any(
+                not repo or not _same_repo(repo, upstream_repo)
+                for repo in upstream["push_repos"]
+            )
+        ):
+            fail(
+                "resolve-remotes: canonical remote has multiple or unusable "
+                "push URLs; "
+                "configure a fork push destination or grant direct access"
+            )
+        push_remote = upstream_remote
+        push_url = upstream["push_urls"][0]
+        push_repo = upstream["push_repos"][0]
 
     cross_repository = not _same_repo(push_repo, upstream_repo)
     output = {
@@ -886,13 +822,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--configured-remote",
         default="",
         help="Configured docs-repository remote URL, if available",
-    )
-    p_resolve.add_argument(
-        "--allow-fork-only",
-        action="store_true",
-        default=False,
-        help="Allow fork-only topology: derive upstream from fork metadata "
-             "without requiring a local fetch remote for the parent",
     )
 
     # -- push --
