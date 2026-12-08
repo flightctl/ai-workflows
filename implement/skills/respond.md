@@ -216,19 +216,44 @@ For comments requiring code changes:
 4. Run the affected tests to verify
 5. Run lint and format checks on the changed files (same approach as
    the lint-and-format step of `/code`). Fix any issues before committing.
-6. Commit using the project's commit format:
+6. Verify the current branch matches the planned branch name from
+   `02-plan.md` and the open PR's head ref. Commit and push:
 
-```bash
-git add {specific files}
-```
+   ```bash
+   git add {specific files}
+   git commit -m "{issue-key}: Address review feedback — {brief description}"
+   ```
 
-```bash
-git commit -m "{issue-key}: Address review feedback — {brief description}"
-```
+   Read `publish-metadata.json` for the PR number and origin
+   repository. Verify the open PR via
+   `gh api "repos/{upstream-repo}/pulls/{pr-number}"` — confirm
+   `.state` is `"open"`, `.head.ref` matches the planned branch,
+   `.head.repo.full_name` matches the saved origin, and `.base.ref`
+   matches the planned PR target. Stop on any mismatch.
 
-```bash
-git push
-```
+   Resolve the push endpoint: run
+   `git remote get-url --push --all -- "{push-remote}"` where
+   `{push-remote}` is the remote whose push URL targets the PR head
+   repository. Require exactly one credential-free URL identifying
+   the same repository as the PR head.
+
+   Verify the remote branch exists and the local candidate descends
+   from its current tip via
+   `git ls-remote --exit-code -- "{push-endpoint}" "refs/heads/{branch-name}"`.
+   The returned SHA must be an ancestor of the commit to push.
+
+   Push the exact committed SHA (not a mutable branch name):
+
+   ```bash
+   git push --no-follow-tags --recurse-submodules=no \
+     -- "{push-endpoint}" "{commit-sha}:refs/heads/{branch-name}"
+   ```
+
+   Normal fast-forward only — do not set upstream tracking. Verify
+   after push via `git ls-remote` that the remote ref equals the
+   pushed SHA. If push or verification fails, stop and report that
+   the fix remains local — do not post a reply claiming the change
+   is applied.
 
 #### Clarification-only replies
 

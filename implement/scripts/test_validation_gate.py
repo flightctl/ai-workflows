@@ -2223,7 +2223,8 @@ class TestResolveRemotesMechanisms(unittest.TestCase):
             "push_repos": push_repos,
         }
 
-    def _run_resolver(self, records, meta, configured_remote=""):
+    def _run_resolver(self, records, meta, configured_remote="",
+                      allow_fork_only=False):
         """Run resolve-remotes with patched records and metadata."""
         publish = self._publish_mod
         with mock.patch.object(publish, "_remote_records",
@@ -2232,7 +2233,9 @@ class TestResolveRemotesMechanisms(unittest.TestCase):
                                side_effect=lambda repo: meta[repo]):
             captured = StringIO()
             with mock.patch("sys.stdout", captured):
-                ns = argparse.Namespace(configured_remote=configured_remote)
+                ns = argparse.Namespace(
+                    configured_remote=configured_remote,
+                    allow_fork_only=allow_fork_only)
                 rc = publish.cmd_resolve_remotes(ns)
         return rc, captured.getvalue()
 
@@ -2312,10 +2315,251 @@ class TestResolveRemotesMechanisms(unittest.TestCase):
              mock.patch.object(publish, "_github_repo_metadata",
                                side_effect=lambda repo: meta[repo]):
             with self.assertRaises(SystemExit) as cm:
-                ns = argparse.Namespace(configured_remote="")
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=False)
                 publish.cmd_resolve_remotes(ns)
         self.assertNotEqual(cm.exception.code, 0,
                             "ambiguous topology must fail")
+
+    def test_fork_only_topology_without_flag_fails(self):
+        """Fork-only origin fails without --allow-fork-only."""
+        records = [self._make_record(
+            "origin", "contributor/project")]
+        meta = {
+            "contributor/project": self._make_metadata(
+                "contributor/project", is_fork=True,
+                parent="upstream/project"),
+        }
+        publish = self._publish_mod
+        with mock.patch.object(publish, "_remote_records",
+                               return_value=records), \
+             mock.patch.object(publish, "_github_repo_metadata",
+                               side_effect=lambda repo: meta[repo]):
+            with self.assertRaises(SystemExit) as cm:
+                ns = argparse.Namespace(configured_remote="",
+                                        allow_fork_only=False)
+                publish.cmd_resolve_remotes(ns)
+        self.assertNotEqual(cm.exception.code, 0,
+                            "fork-only without flag must fail")
+
+    def test_fork_only_topology_with_flag_succeeds(self):
+        """Fork-only origin resolves with --allow-fork-only."""
+        records = [self._make_record(
+            "origin", "contributor/project")]
+        meta = {
+            "contributor/project": self._make_metadata(
+                "contributor/project", is_fork=True,
+                parent="upstream/project"),
+        }
+        rc, output = self._run_resolver(
+            records, meta, allow_fork_only=True)
+        self.assertEqual(rc, 0)
+        result = json.loads(output)
+        self.assertEqual(result["upstream_repo"], "upstream/project")
+        self.assertEqual(result["push_repo"], "contributor/project")
+        self.assertEqual(result["push_remote"], "origin")
+        self.assertTrue(result["cross_repository"])
+        self.assertEqual(result["fork_owner"], "contributor")
+        # upstream_remote is empty — no local parent fetch remote
+        self.assertEqual(result["upstream_remote"], "")
+
+    def test_fork_only_preserves_strict_default(self):
+        """Direct clone still works without --allow-fork-only."""
+        records = [self._make_record("origin", "org/project")]
+        meta = {"org/project": self._make_metadata("org/project")}
+        rc, output = self._run_resolver(records, meta)
+        self.assertEqual(rc, 0)
+        result = json.loads(output)
+        self.assertEqual(result["upstream_repo"], "org/project")
+        self.assertFalse(result["cross_repository"])
+
+
+class TestRespondPushHandoff(unittest.TestCase):
+    """Test initial-publish to respond-fix push handoff.
+
+    Exercises: explicit SHA:ref initial publish sets no tracking;
+    bare push fails; explicit SHA:ref respond push succeeds and
+    updates only the target branch.
+    """
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.orig_dir = os.getcwd()
+        # Create bare remote
+        self.remote = os.path.join(self.d, "remote.git")
+        subprocess.run(["git", "init", "--bare", self.remote],
+                       check=True, capture_output=True)
+        # Create working repo
+        self.work = os.path.join(self.d, "work")
+        subprocess.run(["git", "init", self.work],
+                       check=True, capture_output=True)
+        os.chdir(self.work)
+        for key, val in [("user.email", "t@t"), ("user.name", "T"),
+                         ("push.default", "simple")]:
+            subprocess.run(["git", "config", key, val],
+                           check=True, capture_output=True)
+        with open("file.txt", "w") as f:
+            f.write("content\n")
+        subprocess.run(["git", "add", "file.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "init"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "checkout", "-b", "feature-branch"],
+                       check=True, capture_output=True)
+        with open("feat.txt", "w") as f:
+            f.write("feature\n")
+        subprocess.run(["git", "add", "feat.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "feature"],
+                       check=True, capture_output=True)
+        self.sha_initial = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True, text=True,
+            check=True).stdout.strip()
+        subprocess.run(["git", "remote", "add", "origin", self.remote],
+                       check=True, capture_output=True)
+
+    def tearDown(self):
+        os.chdir(self.orig_dir)
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_initial_publish_no_tracking(self):
+        """Explicit SHA:ref push does not set upstream tracking."""
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Verify no tracking
+        r = subprocess.run(
+            ["git", "config", "branch.feature-branch.remote"],
+            capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0,
+                            "explicit SHA:ref push must not set tracking")
+
+    def test_bare_push_fails_without_tracking(self):
+        """Bare git push fails when no tracking is configured."""
+        # Initial publish
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Make a fix commit
+        with open("feat.txt", "a") as f:
+            f.write("fix\n")
+        subprocess.run(["git", "add", "feat.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "fix review"],
+                       check=True, capture_output=True)
+        # Bare push should fail
+        r = subprocess.run(["git", "push"],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0,
+                            "bare push must fail without tracking")
+
+    def test_explicit_respond_push_succeeds(self):
+        """Explicit SHA:ref push (respond fix) succeeds and updates ref."""
+        # Initial publish
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Make a fix commit
+        with open("feat.txt", "a") as f:
+            f.write("fix\n")
+        subprocess.run(["git", "add", "feat.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "fix review"],
+                       check=True, capture_output=True)
+        sha_fix = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True, text=True,
+            check=True).stdout.strip()
+        # Explicit SHA:ref push (what fixed respond Step 5 does)
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{sha_fix}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Verify remote has the fix commit
+        r = subprocess.run(
+            ["git", "ls-remote", self.remote, "refs/heads/feature-branch"],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(r.stdout.split()[0], sha_fix,
+                         "respond push must update the remote branch")
+
+    def test_respond_push_does_not_set_tracking(self):
+        """Respond explicit push also does not set tracking."""
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        with open("feat.txt", "a") as f:
+            f.write("fix\n")
+        subprocess.run(["git", "add", "feat.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "fix"],
+                       check=True, capture_output=True)
+        sha_fix = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True, text=True,
+            check=True).stdout.strip()
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{sha_fix}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        r = subprocess.run(
+            ["git", "config", "branch.feature-branch.remote"],
+            capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0,
+                            "explicit push must not set tracking")
+
+    def test_other_branch_untouched(self):
+        """Respond push only updates the target branch, not others."""
+        # Push initial to feature-branch
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Also push to another-branch
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{self.sha_initial}:refs/heads/other-branch"],
+            check=True, capture_output=True)
+        # Make a fix commit
+        with open("feat.txt", "a") as f:
+            f.write("fix\n")
+        subprocess.run(["git", "add", "feat.txt"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "fix"],
+                       check=True, capture_output=True)
+        sha_fix = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True, text=True,
+            check=True).stdout.strip()
+        # Push fix only to feature-branch
+        subprocess.run(
+            ["git", "push", "--no-follow-tags", "--recurse-submodules=no",
+             "--", self.remote,
+             f"{sha_fix}:refs/heads/feature-branch"],
+            check=True, capture_output=True)
+        # Verify other-branch is unchanged
+        r_other = subprocess.run(
+            ["git", "ls-remote", self.remote, "refs/heads/other-branch"],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(r_other.stdout.split()[0], self.sha_initial,
+                         "other branch must remain at initial SHA")
+        # feature-branch is updated
+        r_feat = subprocess.run(
+            ["git", "ls-remote", self.remote, "refs/heads/feature-branch"],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(r_feat.stdout.split()[0], sha_fix)
 
 
 if __name__ == "__main__":

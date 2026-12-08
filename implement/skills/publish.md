@@ -184,14 +184,16 @@ detect destination drift.
 1. Resolve the publishing repository and push remote:
 
    ```bash
-   python3 "$PUBLISH_SCRIPT" resolve-remotes
+   python3 "$PUBLISH_SCRIPT" resolve-remotes --allow-fork-only
    ```
 
    Parse the JSON output. Record `{push-remote}`, `{push-repo}`,
    `{upstream-repo}`, `{fork-owner}`, and `{cross-repository}`.
-   Verify `{upstream-repo}` matches the expected base repository
-   from `01-context.md`. If the resolver fails or topology is
-   ambiguous, stop.
+   `{upstream-remote}` may be empty when only the contributor's fork
+   is configured locally — the upstream repository identity is still
+   verified from fork metadata. Verify `{upstream-repo}` matches
+   the expected base repository from `01-context.md`. If the
+   resolver fails or topology is ambiguous, stop.
 
 2. Resolve all effective push URLs for the selected remote:
 

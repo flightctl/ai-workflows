@@ -219,6 +219,7 @@ def _repo_parent(metadata: dict[str, Any]) -> str:
 
 def cmd_resolve_remotes(args: argparse.Namespace) -> int:
     """Resolve canonical and push remotes for a GitHub publish operation."""
+    allow_fork_only = getattr(args, "allow_fork_only", False)
     records = _remote_records()
     identities = {
         repo
@@ -265,34 +266,51 @@ def cmd_resolve_remotes(args: argparse.Namespace) -> int:
             for repo, data in metadata.items()
             if not data.get("isFork")
         )
-        fork_parents = [
+        fork_parents = sorted(set(
             _repo_parent(data)
             for data in metadata.values()
             if data.get("isFork") and _repo_parent(data)
-        ]
+        ))
         related_non_fork = [
             repo for repo in non_fork
             if any(_same_repo(repo, parent) for parent in fork_parents)
         ]
         if related_non_fork:
             non_fork = related_non_fork
-        if len(non_fork) != 1:
+        if len(non_fork) == 1:
+            upstream_repo = non_fork[0]
+        elif (
+            allow_fork_only
+            and len(non_fork) == 0
+            and len(fork_parents) == 1
+        ):
+            # Fork-only topology: derive upstream from the single
+            # consistent fork parent.
+            upstream_repo = fork_parents[0]
+        else:
             fail(
                 "resolve-remotes: cannot select a unique canonical repository; "
                 "provide --configured-remote"
             )
-        upstream_repo = non_fork[0]
 
     upstream_candidates = [
         record for record in records
         if _same_repo(record["fetch_repo"], upstream_repo)
     ]
-    if len(upstream_candidates) != 1:
+
+    if len(upstream_candidates) == 1:
+        upstream_remote = upstream_candidates[0]["name"]
+    elif allow_fork_only and len(upstream_candidates) == 0:
+        # Fork-only topology: upstream verified from fork metadata but
+        # no local fetch remote configured for it.  upstream_remote is
+        # absent; callers that need a local ref for the base branch
+        # must handle this explicitly.
+        upstream_remote = ""
+    else:
         fail(
             "resolve-remotes: canonical repository must have exactly one local "
             f"fetch remote: {upstream_repo}"
         )
-    upstream_remote = upstream_candidates[0]["name"]
 
     fork_candidates: list[tuple[str, str, str]] = []
     for record in records:
@@ -333,7 +351,7 @@ def cmd_resolve_remotes(args: argparse.Namespace) -> int:
 
     if unique_forks:
         push_remote, push_url, push_repo = unique_forks[0]
-    else:
+    elif upstream_remote:
         upstream = upstream_candidates[0]
         if (
             not upstream["push_repos"]
@@ -350,6 +368,36 @@ def cmd_resolve_remotes(args: argparse.Namespace) -> int:
         push_remote = upstream_remote
         push_url = upstream["push_urls"][0]
         push_repo = upstream["push_repos"][0]
+    elif allow_fork_only:
+        # Fork-only: the fork's fetch remote is the sole push destination.
+        # Find the record whose push URL is the fork itself.
+        fork_push_records = [
+            record for record in records
+            if any(
+                _same_repo(repo, fork_repo)
+                for repo in record["push_repos"]
+                for fork_repo in identities
+                if metadata_by_key.get(fork_repo.casefold(), {}).get("isFork")
+                and _same_repo(
+                    _repo_parent(metadata_by_key[fork_repo.casefold()]),
+                    upstream_repo,
+                )
+            )
+        ]
+        if len(fork_push_records) != 1:
+            fail(
+                "resolve-remotes: fork-only topology requires exactly one "
+                f"remote pushing to a fork of {upstream_repo}"
+            )
+        rec = fork_push_records[0]
+        push_remote = rec["name"]
+        push_url = rec["push_urls"][0]
+        push_repo = rec["push_repos"][0]
+    else:
+        fail(
+            "resolve-remotes: canonical remote has no push destination and "
+            "fork-only mode is not enabled"
+        )
 
     cross_repository = not _same_repo(push_repo, upstream_repo)
     output = {
@@ -822,6 +870,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--configured-remote",
         default="",
         help="Configured docs-repository remote URL, if available",
+    )
+    p_resolve.add_argument(
+        "--allow-fork-only",
+        action="store_true",
+        default=False,
+        help="Allow fork-only topology: derive upstream from fork metadata "
+             "without requiring a local fetch remote for the parent",
     )
 
     # -- push --
