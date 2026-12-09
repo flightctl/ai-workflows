@@ -326,14 +326,24 @@ Write the production code that makes the tests from 4b pass:
 
 #### 4d: Run Tests
 
-Look up the test commands from the **Pre-PR Checks** section of
-`01-context.md`. Each entry has a purpose label (e.g., "unit test",
-"integration test"). Match the label to the type of tests you wrote:
+**Select tests:** Use the task's added or modified tests and affected
+packages, the task plan, the **Pre-PR Checks** in `01-context.md`, and
+applicable project test instructions and declared targets. Match each
+command's purpose label (e.g., "unit test", "integration test") to the
+tests written for the task. Use this same selection rule on resume:
 
 1. Run the unit test command for the specific package first (fast feedback)
-2. If integration tests were written, run the integration test command
+2. If integration tests were written and the project already declares a
+   focused integration target covering the task's tests, run that target
+   for feedback. Consult existing project instructions or build targets if
+   needed; do not invent a target. Otherwise leave integration execution to
+   `/validate`.
 
-Run each test command as a separate invocation — do not chain commands.
+If the test scope or a command cannot be established, or it is unclear
+whether an applicable focused target exists, stop and report the uncertainty;
+do not treat it as an empty selection or silently omit a target. A known
+absence of an applicable target defers integration to `/validate` as above.
+Run each selected command as a separate invocation — do not chain commands.
 Fix any failures before proceeding.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
@@ -357,8 +367,8 @@ the lint for this commit and note the skip in the implementation report
 before committing. The full validation suite in `/validate` will catch
 any remaining issues once all tasks are complete and the code compiles.
 
-Do not run the full validation suite here — save expensive checks
-(full test suite, coverage analysis, integration tests) for `/validate`.
+Do not run the full validation suite here — save full test suites,
+coverage analysis, and full integration tests for `/validate`.
 
 #### 4f: Code Review
 
@@ -601,6 +611,26 @@ intact. Staging the changes does not satisfy this step.
 After committing, rebase onto the latest base branch to keep subsequent
 tasks building against head-of-line.
 
+Whenever this step calls for tests, re-run the tests selected by Step 4d
+on current HEAD. Integration tests deferred under Step 4d remain pending
+`/validate`; do not report them as passed.
+
+**Recover selection on resume.** Both the staged Step 4g and committed
+Step 4h resume paths skipped Step 4d. Before any base update, use the
+verified checkpoint `parent` and `tree` to inspect the task delta
+(`git diff {parent} {tree}`) and the relevant files in those snapshots.
+Apply the Step 4d selection rule to that delta, the task plan and validation
+profile, and applicable project guidance and target definitions from those
+snapshots. Do not use the aggregate base-sync diff as the task delta. If
+the original selection or whether a focused target applied cannot be
+established, including when guidance is missing or changed, stop, report
+the blocker, leave the task `Pending`, and keep the checkpoint. This also
+applies to older checkpoints. Recovering the selection does not execute
+tests or change the checkpoint: run all selected commands on current HEAD
+after sync as directed below. If a selected command cannot be run after
+sync, stop with the task `Pending` and the checkpoint intact; do not drop
+it or report it as passed.
+
 Check the **Repository Topology** section of `01-context.md`. Read
 `{owner}/{repo}` from the **Origin** field (this is the fork, not the
 upstream). If the repo is a fork, sync the fork with upstream first:
@@ -635,7 +665,7 @@ base is current from missing output.
 
 If the count is 0, skip the base update. For a task not resumed from a
 checkpoint, proceed directly to Step 4i. For a resumed task, re-run the
-task's tests on current HEAD before proceeding.
+selected tests on current HEAD before proceeding.
 
 If new commits exist, sync the branch with the base. Check whether a
 PR has already been created by looking for
@@ -655,9 +685,9 @@ comments and disrupts reviewers:
 git merge origin/{local-base}
 ```
 
-If the operation applies cleanly, re-run the task's tests to confirm
-the committed work still passes against the updated base. If tests
-fail, diagnose using the failure routing in Step 5.
+If the operation applies cleanly, re-run the selected tests on current
+HEAD to confirm the committed work still passes against the updated base.
+If tests fail, diagnose using the failure routing in Step 5.
 
 **If there are conflicts:**
 
@@ -667,10 +697,10 @@ fail, diagnose using the failure routing in Step 5.
 4. Proceed only after the user approves the resolution (or resolves it
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
-   resolution as appropriate, then re-run the task's tests
+   resolution as appropriate, then re-run the selected tests on current HEAD
 
 For any task resumed from a checkpoint, proceed to Step 4i only after the
-task's tests pass on current HEAD. If the tests fail or are interrupted,
+selected tests all pass on current HEAD. If the tests fail or are interrupted,
 leave the task `Pending` and keep the checkpoint. Use Step 5 to diagnose
 failures.
 

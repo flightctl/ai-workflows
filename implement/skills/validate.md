@@ -201,6 +201,22 @@ Typical checks (discovered, not hardcoded):
 - Unit tests
 - Integration tests
 
+For a check that may also satisfy a full Step 6 suite, retain explicit
+evidence in this invocation: the successful command and zero exit status,
+suite and test selection, working directory, environment and relevant
+inputs, and the full commit ID and clean worktree before and after the
+run (using Step 3's clean-worktree rules). Record enough evidence to
+verify these still match at Step 6 and that the candidate and relevant
+inputs did not change during or since the run, including relevant ignored
+files, submodule state, and external inputs when applicable. If any state
+or input cannot be established, the check still runs normally but its
+result cannot be reused. Keep this evidence in memory for this invocation;
+do not infer a full suite from a purpose label or a partial run.
+Changes to ignored workflow artifacts that are not inputs to the suite do
+not invalidate evidence. Compare secret environment values privately in
+memory; never record or log their values or secret-derived fingerprints.
+If a safe comparison cannot be established, do not reuse the result.
+
 **If a check fails:**
 
 1. Diagnose the failure — is it caused by the story's changes or pre-existing?
@@ -258,9 +274,28 @@ thin wrapper over an external system).
 
 Verify that the story's changes haven't broken existing functionality:
 
-1. Run the full unit test suite (not just affected packages)
-2. Run the full integration test suite (if applicable)
+1. Run the full unit test suite (not just affected packages), or reuse
+   eligible Step 4 evidence as described below
+2. Run the full integration test suite (if applicable), or reuse eligible
+   Step 4 evidence as described below
 3. Check for any test failures unrelated to the story
+
+For each suite independently, reuse only an explicit successful full-suite
+execution from Step 4 in this same `/validate` invocation. Verify the
+same clean commit and worktree, equivalent command and test selection,
+working directory, environment, and all relevant inputs. A failed,
+interrupted, skipped, partial, or uncertain run is not evidence. Any
+change to the candidate or relevant inputs since that run, or uncertainty
+about equivalence or intervening changes, invalidates reuse. If any
+condition is not met, run the full suite at this step. Preserve
+unit-before-integration order: reuse integration evidence only if that
+execution followed the full unit execution satisfying Step 6; otherwise run
+integration after the unit suite here. Never reuse a prior invocation's
+results. Record each reuse and its Step 4 command and result in the
+validation report, redacting secret values from commands and output. Do not
+include environment values or secret-derived fingerprints in the report.
+Post-fix checks retain their existing requirements: pre-fix evidence cannot
+satisfy validation of a changed candidate.
 
 If regressions are found:
 - Diagnose whether the story's changes caused them
