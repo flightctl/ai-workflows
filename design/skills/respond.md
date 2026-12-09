@@ -758,42 +758,16 @@ keep the pending record. Act on `status` exactly once:
   `publish` (`write` or `delete`) with the steps below, commit, run
   `publication ... committed`, then `publication ... push`.
 
-If the `publish` set contains any artifact paths (design, testplan,
-or companion):
-
-**Sync all validation artifacts to the docs repo.**
-
-Set `SKILL_DIR` to the canonical directory of this loaded skill file
-(resolved from the path provided by the phase dispatcher or file-read
-context, following symlinks). Each fresh shell must re-resolve this
-independently:
-
-```bash
-VALIDATION_INDEX_SCRIPT="$(realpath "${SKILL_DIR}/../scripts/validation_index.py")" || { echo "Cannot resolve ../scripts/validation_index.py" >&2; exit 1; }
-```
+**Write only the paths in the `publish` set to the docs repo.**
 
 Derive `{feature-dir}` from `design_file_path` in publish-metadata
 (e.g., `v2.1/feature-slug` from `v2.1/feature-slug/design.md`).
 
-Read and follow `../../_shared/recipes/sync-validation-artifacts.md`
-with `ISSUE_KEY={issue-key}`,
-`VALIDATION_INDEX_SCRIPT="$VALIDATION_INDEX_SCRIPT"`,
-`DOCS_REPO_PATH="{docs_repo_path}"`,
-`FEATURE_DIR="{feature-dir}"`,
-`DESIGN_FILE_PATH="{design_file_path}"`.
+For each entry in the `publish` set, write or remove exactly that
+path. The pending record maps local filenames to their published docs
+paths. Do not copy, stage, or remove files not in the `publish` set.
 
-Complete both PREFLIGHT and APPLY phases of the recipe. The recipe
-handles: build CURRENT set, snapshot PREVIOUS state, removal
-preflight (including empty-set retirement approval), validate
-current set, create directory, copy artifacts, update published
-index, remove retired artifacts, and update publish-metadata.
-Do not duplicate those steps inline. The recipe writes only
-the paths in the `publish` set from the pending record when one
-exists; it does not infer removal from a missing local file.
-
-**After the recipe's APPLY phase completes**, copy the design
-document and render provenance. The recipe's APPLY created the
-feature directory:
+If `publish` lists `{design_file_path}` as `write`:
 
 ```bash
 cp ".artifacts/design/{issue-key}/03-design.md" "{docs_repo_path}/{design_file_path}"
@@ -803,25 +777,27 @@ Read and follow `../../_shared/recipes/render-provenance-footer.md` with
 `WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
 `TARGET_FILE="{docs_repo_path}/{design_file_path}"`.
 
-Stage the design file independently of artifact existence:
-
 ```bash
 git -C "{docs_repo_path}" add "{design_file_path}"
 ```
 
-The testplan follows only the `publish` set from the pending record;
-the sync recipe above handles all validation artifact lifecycle per
-that set. If the published testplan state is `recovered` or `unavailable`
+For each validation artifact (testplan or companion) in the `publish`
+set, the pending record provides the local filename and the helper
+derives the published docs path (`{feature-dir}/{published_as}`)
+from the validated index. Copy and stage only those listed paths:
+
+The testplan follows only the `publish` set from the pending record.
+If the published testplan state is `recovered` or `unavailable`
 and `publish` does not list it, leave the published testplan
 untouched — no copy and no removal. Never infer a removal
 from a missing local file.
 
 **If `publish` lists `{published_testplan_path}` as `delete`** (an
-approved deletion, also on a resumed round), the recipe removes it
-from the docs repo via
+approved deletion, also on a resumed round), remove it from the docs
+repo via
 `git -C "{docs_repo_path}" rm "{published_testplan_path}"`.
 **If `publish` lists `{published_testplan_path}` as `write`**, copy
-the testplan to the docs repo via the sync recipe.
+the testplan to the docs repo and stage it.
 `publication ... clear` removes `testplan_file_path` only after it
 verified publication and the reply dispositions, on every success path.
 

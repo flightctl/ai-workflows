@@ -422,7 +422,7 @@ def publication_errors(text: str) -> list[str]:
         errors.append("PUBLISH_SCRIPT is used without being resolved")
     if '--push-url "{push_url}"' not in flat:
         errors.append("save does not pass the confirmed push URL")
-    dispatch = flat[flat.find("**Publication dispatch.**"):flat.find("**Sync all validation artifacts")]
+    dispatch = flat[flat.find("**Publication dispatch.**"):flat.find("**Write only the paths in the `publish` set")]
     if " prepare --docs-repo" not in dispatch or "Any nonzero exit" not in dispatch \
             or "status not listed here, stops" not in dispatch:
         errors.append("dispatch does not stop on every error or unknown status")
@@ -459,7 +459,7 @@ class StructuralFlowTests(unittest.TestCase):
 
     def test_respond_mutation_origin_fetch_and_no_dispatch(self):
         text = read(DESIGN_RESPOND)
-        dispatch = text[text.index("**Publication dispatch.**"):text.index("**Sync all validation artifacts")]
+        dispatch = text[text.index("**Publication dispatch.**"):text.index("**Write only the paths in the `publish` set")]
         old = ('```bash\ngit -C "{docs_repo_path}" fetch origin\n```\n\n'
                '```bash\ngit -C "{docs_repo_path}" pull --ff-only\n```\n\n')
         errors = publication_errors(text.replace(dispatch, old))

@@ -717,6 +717,16 @@ COMPANION_EDITED = """# HW Validation
 Expected: system stable under sustained load for 48 hours.
 """
 
+VALID_INDEX = {
+    "schema_version": "1.0",
+    "primary_testplan": "04-testplan.md",
+    "artifacts": [
+        {"local": "04-testplan.md", "published_as": "testplan.md", "type": "testplan"},
+        {"local": "04-hw-validation.md", "published_as": "hw-validation.md",
+         "type": "companion", "purpose": "HW", "audience": "QE"},
+    ],
+}
+
 
 class TestCompanionArtifact(Base):
     """Companion-only changes must flow through snapshot, commit, and publication."""
@@ -724,12 +734,7 @@ class TestCompanionArtifact(Base):
     def setUp(self):
         super().setUp()
         (self.art / "04-hw-validation.md").write_text(COMPANION)
-        index = {"version": 1, "artifacts": [
-            {"local": "04-testplan.md", "published_as": "testplan.md", "type": "testplan"},
-            {"local": "04-hw-validation.md", "published_as": "hw-validation.md",
-             "type": "companion", "purpose": "HW", "audience": "QE"},
-        ]}
-        (self.art / "validation-index.json").write_text(json.dumps(index))
+        (self.art / "validation-index.json").write_text(json.dumps(VALID_INDEX))
         meta = {
             "branch": "design/FEAT-123",
             "design_file_path": "v1/my-feature/design.md",
@@ -766,10 +771,21 @@ class TestCompanionArtifact(Base):
         subprocess.run(["git", "-C", str(self.docs_repo), "push", "-u", "origin",
                         "design/FEAT-123"], check=True, capture_output=True)
 
+    def test_invalid_index_rejected_at_snapshot(self):
+        """A present-but-invalid validation-index.json stops snapshot."""
+        bad_index = {"version": 1, "artifacts": [{"local": "04-testplan.md"}]}
+        (self.art / "validation-index.json").write_text(json.dumps(bad_index))
+        code, _, err = run("snapshot", "--artifact-dir", str(self.art),
+                           "--staging", str(self.root / "bad-staging"))
+        self.assertNotEqual(code, 0, "invalid index must stop snapshot")
+        self.assertIn("invalid", err.lower())
+
     def test_snapshot_includes_companion(self):
         result = self.snapshot()
         self.assertIn("04-hw-validation.md", result["files"],
                       "snapshot must include indexed companion artifact")
+        self.assertIn("04-testplan.md", result["files"],
+                      "snapshot must include indexed primary")
 
     def test_companion_only_commit_records_change(self):
         self._init_docs_repo()
@@ -788,11 +804,9 @@ class TestCompanionArtifact(Base):
         self.assertTrue(result["pending_publication"],
                         "published design with companion change must create pending publication")
         pending = json.loads((self.art / "respond-publish.json").read_text())
-        expected_pub = "v1/my-feature/hw-validation.md"
         pub_set = pending.get("files", {})
         self.assertIn("04-hw-validation.md", pub_set,
                       "pending files must include companion local name")
-        # Design and primary should NOT appear if unchanged
         self.assertNotIn("03-design.md", pub_set,
                          "unchanged design must not be in pending files")
         self.assertNotIn("04-testplan.md", pub_set,
@@ -829,6 +843,12 @@ class TestCompanionArtifact(Base):
         self.assertEqual(code, 0, f"publication committed failed: {err}")
         result = json.loads(out)
         self.assertEqual(result["state"], "committed")
+        # Verify actual git diff matches ONLY the companion path
+        diff_out = subprocess.run(
+            ["git", "-C", str(self.docs_repo), "diff", "--name-only", f"{sha}^", sha],
+            check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(diff_out, "v1/my-feature/hw-validation.md",
+                         "docs commit must touch only the companion published path")
 
     def test_publication_committed_rejects_extra_path(self):
         import subprocess
@@ -843,7 +863,6 @@ class TestCompanionArtifact(Base):
                            "--push-remote", "origin",
                            "--push-url", rh.redact_url(raw_url))
         self.assertEqual(code, 0, err)
-        # Create a commit with EXTRA paths (should be rejected)
         feature = self.docs_repo / "v1" / "my-feature"
         (feature / "hw-validation.md").write_text(COMPANION_EDITED)
         (feature / "design.md").write_text(DESIGN + "\nextra\n")
@@ -859,6 +878,35 @@ class TestCompanionArtifact(Base):
                            "--docs-repo", str(self.docs_repo),
                            "--sha", sha)
         self.assertNotEqual(code, 0, "extra-path commit must be rejected")
+
+    def test_publication_committed_rejects_wrong_content(self):
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging),
+                           "--comment-id", "42",
+                           "--docs-repo", str(self.docs_repo),
+                           "--push-remote", "origin",
+                           "--push-url", rh.redact_url(raw_url))
+        self.assertEqual(code, 0, err)
+        feature = self.docs_repo / "v1" / "my-feature"
+        (feature / "hw-validation.md").write_text("wrong content\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add",
+                        "v1/my-feature/hw-validation.md"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-123: bad content"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, _, _ = run("publication", "--artifact-dir", str(self.art),
+                         "committed",
+                         "--docs-repo", str(self.docs_repo),
+                         "--sha", sha)
+        self.assertNotEqual(code, 0, "wrong-content commit must be rejected")
 
     def test_legacy_no_index_still_works(self):
         """Without validation-index.json, behavior is unchanged."""

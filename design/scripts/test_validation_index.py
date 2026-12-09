@@ -3690,8 +3690,16 @@ class TestRemovalPreflightOrder(unittest.TestCase):
     def test_publish_preflight_order(self):
         self._assert_preflight_before_copy("design/skills/publish.md")
 
-    def test_respond_preflight_order(self):
-        self._assert_preflight_before_copy("design/skills/respond.md")
+    def test_respond_uses_pending_publish_set(self):
+        """respond.md uses bounded writes from the pending publish set,
+        not the full sync recipe.  Static instruction-order proof."""
+        text = (self._repo_root() / "design/skills/respond.md").read_text()
+        self.assertIn(
+            "paths in the `publish` set", text,
+            "respond.md must reference the pending publish set")
+        self.assertIn(
+            "publication --artifact-dir", text,
+            "respond.md must use the publication helper for verification")
 
     def test_revise_preflight_order(self):
         self._assert_preflight_before_copy("design/skills/revise.md")
@@ -3883,9 +3891,16 @@ class TestCandidatePreflightTrustedBase(unittest.TestCase):
         """publish.md candidate transform uses project root."""
         self._run_preflight("design/skills/publish.md")
 
-    def test_respond_candidate_preflight(self):
-        """respond.md candidate transform uses project root."""
-        self._run_preflight("design/skills/respond.md")
+    def test_respond_uses_bounded_pending_writes(self):
+        """respond.md uses bounded writes from the pending publish set
+        instead of the full sync recipe preflight.  Static proof."""
+        text = (self._repo_root() / "design/skills/respond.md").read_text()
+        self.assertIn(
+            "Write only the paths in the `publish` set", text,
+            "respond.md must describe bounded publication writes")
+        self.assertNotIn(
+            "Complete both PREFLIGHT and APPLY", text,
+            "respond.md must not invoke full PREFLIGHT/APPLY cycle")
 
     def test_revise_candidate_preflight(self):
         """revise.md candidate transform uses project root."""
@@ -4226,9 +4241,10 @@ class TestRecipeCallerIntegration(unittest.TestCase):
     # --- Static instruction-order tests ---
 
     def test_all_callers_recipe_before_design_copy(self):
-        """All 3 callers reference sync recipe BEFORE design cp command.
+        """publish and revise reference sync recipe BEFORE design cp command.
+        respond uses bounded writes from the pending publish set.
         Static instruction-order proof, not live agent execution."""
-        for caller in ("publish", "revise", "respond"):
+        for caller in ("publish", "revise"):
             text = self._read_caller(caller)
             recipe_pos = text.find("sync-validation-artifacts.md")
             copy_pos = text.find(
@@ -4239,6 +4255,10 @@ class TestRecipeCallerIntegration(unittest.TestCase):
                                f"{caller}: must have design copy command")
             self.assertLess(recipe_pos, copy_pos,
                             f"{caller}: recipe must precede design copy")
+        # respond uses bounded writes from the pending record
+        respond_text = self._read_caller("respond")
+        self.assertIn("paths in the `publish` set", respond_text,
+                      "respond: must reference pending publish set for bounded writes")
 
     def test_all_callers_design_copy_before_stage(self):
         """All 3 callers copy design and render provenance BEFORE staging.

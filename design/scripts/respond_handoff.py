@@ -148,19 +148,32 @@ def read_text(path: Path) -> str:
         raise HandoffError(f"cannot read {path}: {exc}") from exc
 
 
-def _indexed_companions(root: Path) -> list[str]:
-    """Return local filenames of companion artifacts from validation-index.json."""
+def _load_vi():
+    """Import the sibling validation_index module."""
+    vi_path = Path(__file__).resolve().parent / "validation_index.py"
+    if not vi_path.is_file():
+        raise HandoffError(f"validation_index.py not found at {vi_path}")
+    spec = importlib.util.spec_from_file_location("_vi", vi_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _resolve_indexed_artifacts(root: Path) -> list[dict] | None:
+    """Resolve validated indexed artifacts via the authoritative resolver.
+
+    Returns the artifact list from resolve_artifacts() on success, None
+    when no index exists (legacy/no-artifact layout), and raises
+    HandoffError on a present-but-invalid index.
+    """
     index_path = root / "validation-index.json"
-    if not index_path.is_file() or index_path.is_symlink():
-        return []
+    if not index_path.is_file():
+        return None
+    vi = _load_vi()
     try:
-        data = json.loads(index_path.read_text(encoding="utf-8"))
-        return [art["local"] for art in data.get("artifacts", [])
-                if art.get("type") == "companion" and art.get("local")
-                and (root / art["local"]).is_file()
-                and not (root / art["local"]).is_symlink()]
-    except (json.JSONDecodeError, OSError, KeyError):
-        return []
+        return vi.resolve_artifacts(root)
+    except vi.ValidationIndexError as exc:
+        raise HandoffError(f"validation-index.json is invalid: {exc}") from exc
 
 
 def bundle_files(root: Path) -> list[str]:
@@ -169,9 +182,12 @@ def bundle_files(root: Path) -> list[str]:
     for name in (DESIGN, TESTPLAN):
         if (root / name).is_file():
             found.append(name)
-    for name in _indexed_companions(root):
-        if name not in found:
-            found.append(name)
+    indexed = _resolve_indexed_artifacts(root)
+    if indexed is not None:
+        for art in indexed:
+            local = art.get("local", "")
+            if local and local not in found:
+                found.append(local)
     stories = root / STORIES
     if stories.is_dir():
         for path in sorted(stories.rglob("*.md")):
@@ -656,20 +672,16 @@ def _publish_target(artifact_dir: Path) -> dict | None:
               ("branch", "design_file_path", "testplan_file_path")}
     dfp = target.get("design_file_path") or ""
     feature_dir = str(Path(dfp).parent) if dfp else ""
-    index_path = artifact_dir / "validation-index.json"
-    if feature_dir and index_path.is_file() and not index_path.is_symlink():
-        try:
-            idx = json.loads(index_path.read_text(encoding="utf-8"))
-            companions = {}
-            for art in idx.get("artifacts", []):
-                local = art.get("local", "")
-                pub = art.get("published_as", "")
-                if local and pub and art.get("type") == "companion":
-                    companions[local] = f"{feature_dir}/{pub}"
-            if companions:
-                target["companions"] = companions
-        except (json.JSONDecodeError, OSError):
-            pass
+    indexed = _resolve_indexed_artifacts(artifact_dir)
+    if indexed is not None and feature_dir:
+        companions = {}
+        for art in indexed:
+            local = art.get("local", "")
+            pub = art.get("published_as", "")
+            if local and pub and art.get("type") == "companion":
+                companions[local] = f"{feature_dir}/{pub}"
+        if companions:
+            target["companions"] = companions
     return target
 
 

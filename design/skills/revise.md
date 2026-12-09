@@ -564,18 +564,18 @@ Read and follow `../../_shared/recipes/render-provenance-footer.md` with
 
 **If `04-testplan.md` does NOT exist but `publish-metadata.json`
 contains `testplan_file_path`** (testplan was removed during revision),
-the sync recipe handles removal only when the user requested the
-testplan deletion in this revision (or approved it in a consumed
-handoff). If the published testplan state (see `../coverage-impact-gate.md`)
-is `recovered` or `unavailable` and this revision applied no testplan
+the recipe handles removal only when the user requested the testplan
+deletion in this revision (or approved it in a consumed handoff). If
+the published testplan state (see `../coverage-impact-gate.md`) is
+`recovered` or `unavailable` and this revision applied no testplan
 change or deletion, leave the published testplan untouched; never infer
 removal from a missing local file. The recipe will
 remove it from the docs repo if it is still
 tracked: only after explicit user approval.
 
 **If `04-testplan.md` exists and `publish-metadata.json` contains
-`testplan_file_path`**, copy the testplan to the docs repo via
-the sync recipe.
+`testplan_file_path`**, copy the testplan to the docs repo via the
+sync recipe.
 
 Stage the design file independently of artifact existence:
 
