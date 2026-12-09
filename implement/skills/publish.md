@@ -75,12 +75,21 @@ Verify readiness:
      prerequisite has merged. An old PASS report cannot override an
      unresolved dependency.
 
-2. Run the validation freshness gate. This gate is fail-closed — all
-   conditions must pass:
+2. Run the validation freshness gate with identity verification.
+   This gate is fail-closed — all conditions must pass:
 
    ```bash
-   python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+   python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md --verify-identity
    ```
+
+   The `--verify-identity` flag verifies the report's
+   `## Validated Identity` section: the recorded Branch HEAD,
+   Context SHA-256, Plan SHA-256, and Testplan SHA-256 must match
+   the current candidate and input files (01-context.md, 02-plan.md,
+   testplan.md). A legacy report without identity binding requires
+   re-validation. Stale reports from before a re-ingest or gate
+   addition, and reports with a qualified or missing verdict, also
+   fail the gate.
 
    If exit code is 1, report the JSON failure reason. For a dirty
    worktree, report the paths and explain that uncommitted changes
@@ -93,6 +102,22 @@ Verify readiness:
    paths are workflow outputs under `.artifacts/`, the project's
    artifact exclusion is misconfigured — see `../guidelines.md` Safety
    for the required setup before retrying.
+
+   Additionally, check for unresolved gate applicability that may
+   have been introduced by a re-ingest after the validation report
+   was written. Check for
+   `.artifacts/implement/{issue-key}/gate-applicability.pending`. As
+   a fallback, read the Story Test Plan section of
+   `.artifacts/implement/{issue-key}/01-context.md` for
+   `Gate-Applicability: unresolved`. If either source indicates
+   unresolved applicability, stop — tell the user that gate
+   applicability must be resolved before publication. Recommend
+   re-running `/ingest` to clarify the unresolved gates, then
+   `/validate` to produce a fresh report. A cached `Overall: PASS`
+   from a prior validation does not authorize publication when
+   current gate applicability is unresolved, because the unresolved
+   gates may require evidence that the prior validation did not
+   assess.
 
 3. Verify the feature branch exists and has commits:
 
@@ -289,7 +314,7 @@ Stop on any mismatch, missing value, or read failure.
 Run the validation freshness gate:
 
 ```bash
-python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md --verify-identity
 ```
 
 Require exit 0 and `gate: "pass"`. The returned `head` and
@@ -315,12 +340,13 @@ git log --oneline {local-base}..{confirmed-sha}
 
 Confirm with the user before proceeding.
 
-### Step 4: Pre-Push Freshness Re-Check
+### Step 4: Pre-Push Checkpoint
 
-Immediately before pushing, re-run the validation freshness gate:
+Immediately before pushing, re-run the validation freshness gate
+with identity verification:
 
 ```bash
-python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md --verify-identity
 ```
 
 If exit code is 1 (gate failure), use the same failure-specific
@@ -330,10 +356,57 @@ artifact outputs → see `../guidelines.md` Safety; stale/missing/failed
 report → `/validate`. If exit code is 2 or other (script crash),
 report the raw stderr. Any non-zero exit blocks the push.
 
+The gate with `--verify-identity` enforces the unqualified
+`Overall: PASS` verdict and input-file identity binding.
+Re-read the current validation report: the gate requires
+`Overall: PASS` as the terminal result line.
+If the report now shows `Overall: FAIL`, `Overall: PENDING`, a
+qualified PASS, or a missing result verdict, the gate fails — a
+concurrent validation run may have replaced the report after
+Step 1. Do not rely on the Step 1 verdict alone. A re-ingest
+that changed inputs also causes the gate to fail via identity
+mismatch.
+
 On success, verify the returned `head` and `validated_commit` both
 equal `{confirmed-sha}` from Step 3b, and that `git rev-parse HEAD`
 and `git branch --show-current` still match the confirmed SHA and
 planned branch. If any value drifted, stop and restart confirmation.
+
+Additionally, repeat the applicable Step 1 checks on the current
+worktree:
+
+1. Re-check for `gate-applicability.pending` and the
+   `Gate-Applicability: unresolved` context fallback.
+   A cached `Overall: PASS` does not authorize publication when
+   current gate applicability is unresolved.
+2. Reassess referenced mandatory evidence from the current
+approved plan and validation inventory. For gates with an
+Evidence Reference in the plan, check that each mandatory
+reference still has a verified status using the original
+criteria and current candidate basis. For non-TC gates
+(no Evidence Reference in the plan), the plan's Qualification Gates
+table has no Evidence Reference column; instead match each
+mandatory non-TC gate by its source path and gate heading to
+the corresponding entry in the validation report's External
+Validation Evidence section and reassess that entry's
+evidence link using the original source criteria and current
+candidate basis. If any mandatory evidence has changed to
+failed, pending, not-started, unknown, or its candidate
+applicability cannot be established, or a mandatory non-TC
+gate has no matching External Validation Evidence entry or
+its evidence link is missing or unusable, stop — require the
+user to re-run `/validate` or restart the validation cycle.
+Do not rely on a cached `Overall: PASS` when the underlying
+evidence it assessed is no longer verified. Stable evidence
+(content unchanged, no external dependency) and entries where
+no external evidence is required remain valid without
+re-collection.
+
+If any check detects a change (new blocker, identity mismatch,
+dirty worktree, branch switch, non-PASS report verdict, or
+evidence status change), stop — do not rebind the old PASS to the
+changed state. Require the user to re-run `/ingest`, `/validate`,
+or restart `/publish` as appropriate.
 
 ### Step 5: Push Branch
 
@@ -418,7 +491,8 @@ python3 "{gate-script-path}" \
   --report .artifacts/implement/{issue-key}/05-validation-report.md \
   --expected-sha "{confirmed-sha}" \
   --remote "{push-endpoint}" \
-  --branch "{branch-name}"
+  --branch "{branch-name}" \
+  --verify-identity
 ```
 
 Require exit 0 and all of:

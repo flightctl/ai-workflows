@@ -6,14 +6,16 @@ commit that matches the current HEAD, and that the worktree is clean.
 Used by /publish to enforce the validation freshness contract.
 
 Usage:
-  validation_gate.py --report PATH
-  validation_gate.py --report PATH --expected-sha SHA --remote NAME --branch NAME
+  validation_gate.py --report PATH [--verify-identity]
+  validation_gate.py --report PATH --expected-sha SHA --remote NAME --branch NAME [--verify-identity]
 
 Arguments:
   --report PATH         Path to 05-validation-report.md
   --expected-sha SHA    Pushed commit SHA (enables pre-PR remote check)
   --remote NAME         Git remote for live branch verification
   --branch NAME         Branch name for live remote verification
+  --verify-identity     Verify report identity binding (SHA-256 of
+                        context, plan, testplan) against current inputs
 
 Exit codes:
   0  Gate passed — report is valid PASS for exact current HEAD, worktree clean
@@ -30,6 +32,7 @@ Output (stdout, exit 0 or 1 only):
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -88,6 +91,7 @@ def parse_report(report_path):
     info = {
         "exists": False,
         "result_value": None,
+        "result_last_line": None,
         "validated_commit": None,
         "result_count": 0,
         "commit_count": 0,
@@ -123,11 +127,33 @@ def parse_report(report_path):
     elif len(result_matches) > 1:
         _append_error(info, "multiple '## Result' sections found")
     else:
-        first_line = _first_nonempty_line(result_matches[0])
-        if first_line is None:
-            _append_error(info, "'## Result' section is empty")
+        body = result_matches[0]
+        # Record the actual last nonblank line of the Result body
+        # independently of the Overall: extraction.  The strict
+        # publication path uses this to verify the verdict is truly
+        # terminal — no trailing prose after the verdict.
+        _last = _last_nonempty_line(body)
+        if _last is not None:
+            info["result_last_line"] = _last
+        # Structured reports end with an explicit "Overall: PASS" or
+        # "Overall: FAIL" verdict line.  Use it when present; fall
+        # back to the first nonempty line for simple PASS/FAIL
+        # reports (the upstream baseline format).
+        overall, overall_count = _find_overall_verdict(body)
+        if overall_count > 1:
+            _append_error(
+                info,
+                f"{overall_count} 'Overall:' verdict lines in "
+                f"'## Result' (expected at most 1)",
+            )
+        elif overall is not None:
+            info["result_value"] = overall
         else:
-            info["result_value"] = first_line
+            first_line = _first_nonempty_line(body)
+            if first_line is None:
+                _append_error(info, "'## Result' section is empty")
+            else:
+                info["result_value"] = first_line
 
     # --- Validated Commit section ---
     commit_matches = re.findall(
@@ -174,6 +200,26 @@ def _append_error(info, msg):
         info["parse_error"] += f"; {msg}"
 
 
+def _find_overall_verdict(text):
+    """Return the terminal ``Overall: ...`` verdict from a Result section.
+
+    Structured validation reports contain summary lines followed by an
+    explicit verdict: ``Overall: PASS``, ``Overall: FAIL``, or a
+    qualified form.  Returns ``(verdict_line, count)`` where
+    *verdict_line* is the last ``Overall:`` line (the terminal verdict)
+    and *count* is how many ``Overall:`` lines were found.  Returns
+    ``(None, 0)`` when no such line exists (simple PASS/FAIL format).
+    """
+    verdicts = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Overall:"):
+            verdicts.append(stripped)
+    if not verdicts:
+        return None, 0
+    return verdicts[-1], len(verdicts)
+
+
 def _first_nonempty_line(text):
     """Return the first non-empty stripped line, or None."""
     for line in text.strip().splitlines():
@@ -181,6 +227,162 @@ def _first_nonempty_line(text):
         if stripped:
             return stripped
     return None
+
+
+def _last_nonempty_line(text):
+    """Return the last non-empty stripped line, or None."""
+    last = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            last = stripped
+    return last
+
+
+def parse_identity(report_path):
+    """Parse the ``## Validated Identity`` section from a report.
+
+    Returns a dict with keys ``branch_head``, ``context_sha256``,
+    ``plan_sha256``, ``testplan_sha256`` (each a string or ``None``),
+    plus ``section_found`` (bool) and ``parse_error`` (str or None).
+    """
+    result = {
+        "section_found": False,
+        "branch_head": None,
+        "context_sha256": None,
+        "plan_sha256": None,
+        "testplan_sha256": None,
+        "parse_error": None,
+    }
+
+    try:
+        with open(report_path, encoding="utf-8") as f:
+            content = f.read()
+    except (OSError, UnicodeDecodeError):
+        result["parse_error"] = "cannot read report for identity"
+        return result
+
+    sections = re.findall(
+        r'^## Validated Identity\s*\n(.*?)(?=\n## |\Z)',
+        content,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not sections:
+        return result  # section_found stays False
+    if len(sections) > 1:
+        result["parse_error"] = "multiple '## Validated Identity' sections"
+        return result
+
+    result["section_found"] = True
+    body = sections[0]
+    patterns = {
+        "branch_head": r'\*\*Branch HEAD:\*\*\s*(\S+)',
+        "context_sha256": r'\*\*Context SHA-256:\*\*\s*(\S+)',
+        "plan_sha256": r'\*\*Plan SHA-256:\*\*\s*(\S+)',
+        "testplan_sha256": r'\*\*Testplan SHA-256:\*\*\s*(\S+)',
+    }
+    for key, pattern in patterns.items():
+        m = re.search(pattern, body)
+        result[key] = m.group(1) if m else None
+
+    return result
+
+
+def _sha256_file(path):
+    """Return lowercase hex SHA-256 of *path*, or None on error."""
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def verify_identity(report_path, identity):
+    """Compare identity binding against current inputs.
+
+    *identity* is the dict returned by :func:`parse_identity`.
+    Derives the artifact directory from *report_path* (parent dir).
+
+    Returns ``(checks, failure_reason)`` where *failure_reason* is
+    ``None`` on success.
+    """
+    checks = []
+    artifact_dir = os.path.dirname(os.path.abspath(report_path))
+
+    file_map = [
+        ("context_sha256", "01-context.md"),
+        ("plan_sha256", "02-plan.md"),
+        ("testplan_sha256", "testplan.md"),
+    ]
+
+    for key, filename in file_map:
+        recorded = identity.get(key)
+        filepath = os.path.join(artifact_dir, filename)
+
+        if recorded is None:
+            checks.append({"name": f"identity_{key}", "pass": False,
+                           "detail": f"report missing {key} field"})
+            return checks, (f"identity binding incomplete: "
+                            f"missing {key} — run /validate")
+
+        if recorded == "absent":
+            # Genuinely absent optional input — verify the file truly
+            # does not exist.  Use lstat so only FileNotFoundError
+            # counts as absent; other failures (permission, I/O) are
+            # not evidence of absence.
+            try:
+                os.lstat(filepath)
+            except FileNotFoundError:
+                checks.append({"name": f"identity_{key}", "pass": True,
+                               "detail": f"{filename} still absent"})
+                continue
+            except OSError as exc:
+                checks.append({"name": f"identity_{key}", "pass": False,
+                               "detail": f"cannot stat {filename}: {exc}"})
+                return checks, (f"cannot verify absence of {filename}: "
+                                f"{exc} — run /validate")
+            # lstat succeeded — something exists at the path
+            checks.append({"name": f"identity_{key}", "pass": False,
+                           "detail": (f"{filename} exists but was "
+                                      f"absent at validation")})
+            return checks, (f"identity mismatch: {filename} now exists "
+                            f"but was absent at validation — "
+                            f"run /validate")
+        else:
+            try:
+                os.lstat(filepath)
+            except FileNotFoundError:
+                checks.append({"name": f"identity_{key}", "pass": False,
+                               "detail": (f"{filename} not found but was "
+                                          f"present at validation")})
+                return checks, (f"identity mismatch: {filename} missing "
+                                f"but was present at validation — "
+                                f"run /validate")
+            except OSError as exc:
+                checks.append({"name": f"identity_{key}", "pass": False,
+                               "detail": f"cannot stat {filename}: {exc}"})
+                return checks, (f"cannot verify identity: {filename} "
+                                f"stat error — run /validate")
+            current = _sha256_file(filepath)
+            if current is None:
+                checks.append({"name": f"identity_{key}", "pass": False,
+                               "detail": f"cannot read {filename}"})
+                return checks, (f"cannot verify identity: {filename} "
+                                f"read error — run /validate")
+            if current != recorded:
+                checks.append({"name": f"identity_{key}", "pass": False,
+                               "detail": (f"{filename} changed: "
+                                          f"recorded={recorded[:16]}… "
+                                          f"current={current[:16]}…")})
+                return checks, (f"identity mismatch: {filename} changed "
+                                f"since validation — run /validate")
+            checks.append({"name": f"identity_{key}", "pass": True,
+                           "detail": "ok"})
+
+    return checks, None
 
 
 def check_worktree_clean():
@@ -268,8 +470,14 @@ def _parse_ls_remote_exact(out_bytes, expected_ref):
     return sha, None
 
 
-def run_gate(report_path):
-    """Run the full validation gate. Returns a result dict."""
+def run_gate(report_path, check_identity=False):
+    """Run the full validation gate. Returns a result dict.
+
+    When *check_identity* is True the ``## Validated Identity`` section
+    is parsed and each recorded SHA-256 is compared against the
+    current input files (derived from the report's directory).  Legacy
+    reports without the section fail when identity is required.
+    """
     checks = []
     head = get_head_sha()
 
@@ -304,7 +512,22 @@ def run_gate(report_path):
     checks.append({"name": "report_format", "pass": True, "detail": "ok"})
 
     result_text = report["result_value"] or ""
-    is_pass = bool(re.match(r'^PASS(?:\s|$|[^A-Za-z0-9])', result_text))
+    result_last = report.get("result_last_line") or ""
+    # Structured reports: require the unqualified terminal verdict
+    # "Overall: PASS" — no trailing text.  Simple reports (no
+    # "Overall:" prefix): accept "PASS" at a word boundary.
+    # In strict publication mode (check_identity), require Overall:
+    # as the terminal nonblank line — no simple-report fallback.
+    # Both the extracted verdict and the actual last nonblank line
+    # of ## Result must be exactly "Overall: PASS".
+    if check_identity and not result_text.startswith("Overall:"):
+        is_pass = False
+    elif result_text.startswith("Overall:"):
+        is_pass = result_text == "Overall: PASS"
+    else:
+        is_pass = bool(re.match(r'^PASS(?:\s|$)', result_text))
+    if is_pass and check_identity and result_last != "Overall: PASS":
+        is_pass = False
     checks.append({"name": "result_pass", "pass": is_pass,
                     "detail": f"result: {result_text[:80]}"
                               if result_text else "empty"})
@@ -346,11 +569,63 @@ def run_gate(report_path):
                 "head": head, "validated_commit": validated,
                 "checks": checks}
 
+    # --- Identity binding (opt-in) ---
+    if check_identity:
+        identity = parse_identity(report_path)
+        if identity["parse_error"]:
+            checks.append({"name": "identity_parse", "pass": False,
+                            "detail": identity["parse_error"]})
+            return {"gate": "fail",
+                    "reason": f"identity binding error: "
+                              f"{identity['parse_error']} — run /validate",
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+        if not identity["section_found"]:
+            checks.append({"name": "identity_parse", "pass": False,
+                            "detail": "no '## Validated Identity' section"})
+            return {"gate": "fail",
+                    "reason": "report missing identity binding — "
+                              "run /validate to produce a current report",
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+        checks.append({"name": "identity_parse", "pass": True,
+                        "detail": "ok"})
+        # Branch HEAD from identity must match current HEAD and the
+        # validated commit (already verified equal above).
+        id_head = identity.get("branch_head")
+        if not id_head:
+            checks.append({"name": "identity_branch_head", "pass": False,
+                            "detail": "report missing Branch HEAD field"})
+            return {"gate": "fail",
+                    "reason": "identity binding incomplete: "
+                              "missing Branch HEAD — run /validate",
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+        if id_head != head:
+            checks.append({"name": "identity_branch_head", "pass": False,
+                            "detail": f"identity HEAD={id_head}, "
+                                      f"current={head}"})
+            return {"gate": "fail",
+                    "reason": f"identity Branch HEAD ({id_head[:12]}) "
+                              f"does not match current HEAD ({head[:12]}) "
+                              f"— run /validate",
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+        checks.append({"name": "identity_branch_head", "pass": True,
+                        "detail": "ok"})
+        id_checks, id_reason = verify_identity(report_path, identity)
+        checks.extend(id_checks)
+        if id_reason:
+            return {"gate": "fail", "reason": id_reason,
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+
     return {"gate": "pass", "head": head,
             "validated_commit": validated, "checks": checks}
 
 
-def run_pre_pr_gate(report_path, expected_sha, remote, branch):
+def run_pre_pr_gate(report_path, expected_sha, remote, branch,
+                    check_identity=False):
     """Pre-PR publication gate: validates report + HEAD + remote consistency.
 
     Checks that:
@@ -364,7 +639,7 @@ def run_pre_pr_gate(report_path, expected_sha, remote, branch):
 
     Returns a result dict with gate="pass"|"fail".
     """
-    base_result = run_gate(report_path)
+    base_result = run_gate(report_path, check_identity=check_identity)
     if base_result["gate"] != "pass":
         return base_result
 
@@ -446,6 +721,9 @@ def main():
                         help="Git remote for live branch check")
     parser.add_argument("--branch",
                         help="Branch name for live remote check")
+    parser.add_argument("--verify-identity", action="store_true",
+                        help="Verify report identity binding "
+                             "against current input files")
     args = parser.parse_args()
 
     pre_pr = args.expected_sha is not None
@@ -459,9 +737,11 @@ def main():
     try:
         if pre_pr:
             result = run_pre_pr_gate(
-                args.report, args.expected_sha, args.remote, args.branch)
+                args.report, args.expected_sha, args.remote, args.branch,
+                check_identity=args.verify_identity)
         else:
-            result = run_gate(args.report)
+            result = run_gate(args.report,
+                              check_identity=args.verify_identity)
         print(json.dumps(result, indent=2))
         sys.exit(0 if result["gate"] == "pass" else 1)
     except Exception as exc:

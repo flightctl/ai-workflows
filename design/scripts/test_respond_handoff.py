@@ -704,5 +704,773 @@ class TestCommitBoundary(Base):
         self.assertFalse((self.art / "respond-publish.json").exists())   # unpublished design
 
 
+COMPANION = """# HW Validation
+
+#### TC-NFR3-01: Stress test
+
+Expected: system stable under load.
+"""
+COMPANION_EDITED = """# HW Validation
+
+#### TC-NFR3-01: Updated stress test
+
+Expected: system stable under sustained load for 48 hours.
+"""
+
+VALID_INDEX = {
+    "schema_version": "1.0",
+    "primary_testplan": "04-testplan.md",
+    "artifacts": [
+        {"local": "04-testplan.md", "published_as": "testplan.md", "type": "testplan"},
+        {"local": "04-hw-validation.md", "published_as": "hw-validation.md",
+         "type": "companion", "purpose": "HW", "audience": "QE"},
+    ],
+}
+
+
+class TestCompanionArtifact(Base):
+    """Companion-only changes must flow through snapshot, commit, and publication."""
+
+    def setUp(self):
+        super().setUp()
+        (self.art / "04-hw-validation.md").write_text(COMPANION)
+        (self.art / "validation-index.json").write_text(json.dumps(VALID_INDEX))
+        meta = {
+            "branch": "design/FEAT-123",
+            "design_file_path": "v1/my-feature/design.md",
+            "testplan_file_path": "v1/my-feature/testplan.md",
+        }
+        (self.art / "publish-metadata.json").write_text(json.dumps(meta))
+
+    def _init_docs_repo(self):
+        """Create a local bare+work git repo pair with published content."""
+        import subprocess
+        self.bare_repo = self.root / "docs-bare"
+        self.docs_repo = self.root / "docs-work"
+        subprocess.run(["git", "init", "--bare", str(self.bare_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(self.bare_repo), str(self.docs_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.email", "test@test.local"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.name", "Test"], check=True, capture_output=True)
+        feature = self.docs_repo / "v1" / "my-feature"
+        feature.mkdir(parents=True)
+        (feature / "design.md").write_text(DESIGN)
+        (feature / "testplan.md").write_text(TESTPLAN)
+        (feature / "hw-validation.md").write_text(COMPANION)
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m", "init"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "checkout", "-b",
+                        "design/FEAT-123"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push", "-u", "origin",
+                        "design/FEAT-123"], check=True, capture_output=True)
+
+    def test_invalid_index_rejected_at_snapshot(self):
+        """A present-but-invalid validation-index.json stops snapshot."""
+        bad_index = {"version": 1, "artifacts": [{"local": "04-testplan.md"}]}
+        (self.art / "validation-index.json").write_text(json.dumps(bad_index))
+        code, _, err = run("snapshot", "--artifact-dir", str(self.art),
+                           "--staging", str(self.root / "bad-staging"))
+        self.assertNotEqual(code, 0, "invalid index must stop snapshot")
+        self.assertIn("invalid", err.lower())
+
+    def test_snapshot_includes_companion(self):
+        result = self.snapshot()
+        self.assertIn("04-hw-validation.md", result["files"],
+                      "snapshot must include indexed companion artifact")
+        self.assertIn("04-testplan.md", result["files"],
+                      "snapshot must include indexed primary")
+
+    def test_companion_only_commit_records_change(self):
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "42",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", rh.redact_url(str(self.bare_repo)))
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        result = json.loads(out)
+        self.assertIn("04-hw-validation.md", result["written"],
+                      "companion-only change must appear in written list")
+        self.assertTrue(result["pending_publication"],
+                        "published design with companion change must create pending publication")
+        pending = json.loads((self.art / "respond-publish.json").read_text())
+        pub_set = pending.get("files", {})
+        self.assertIn("04-hw-validation.md", pub_set,
+                      "pending files must include companion local name")
+        self.assertNotIn("03-design.md", pub_set,
+                         "unchanged design must not be in pending files")
+        self.assertNotIn("04-testplan.md", pub_set,
+                         "unchanged primary must not be in pending files")
+
+    def test_companion_only_publication_committed_accepts_correct_commit(self):
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "42",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", rh.redact_url(raw_url))
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        # Create a docs commit with ONLY the companion change
+        feature = self.docs_repo / "v1" / "my-feature"
+        (feature / "hw-validation.md").write_text(COMPANION_EDITED)
+        subprocess.run(["git", "-C", str(self.docs_repo), "add",
+                        "v1/my-feature/hw-validation.md"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-123: companion update"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "committed",
+                             "--docs-repo", str(self.docs_repo),
+                             "--sha", sha)
+        self.assertEqual(code, 0, f"publication committed failed: {err}")
+        result = json.loads(out)
+        self.assertEqual(result["state"], "committed")
+        # Verify actual git diff matches ONLY the companion path
+        diff_out = subprocess.run(
+            ["git", "-C", str(self.docs_repo), "diff", "--name-only", f"{sha}^", sha],
+            check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(diff_out, "v1/my-feature/hw-validation.md",
+                         "docs commit must touch only the companion published path")
+
+    def test_publication_committed_rejects_extra_path(self):
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging),
+                           "--comment-id", "42",
+                           "--docs-repo", str(self.docs_repo),
+                           "--push-remote", "origin",
+                           "--push-url", rh.redact_url(raw_url))
+        self.assertEqual(code, 0, err)
+        feature = self.docs_repo / "v1" / "my-feature"
+        (feature / "hw-validation.md").write_text(COMPANION_EDITED)
+        (feature / "design.md").write_text(DESIGN + "\nextra\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-123: too many paths"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, _, err = run("publication", "--artifact-dir", str(self.art),
+                           "committed",
+                           "--docs-repo", str(self.docs_repo),
+                           "--sha", sha)
+        self.assertNotEqual(code, 0, "extra-path commit must be rejected")
+
+    def test_publication_committed_rejects_wrong_content(self):
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging),
+                           "--comment-id", "42",
+                           "--docs-repo", str(self.docs_repo),
+                           "--push-remote", "origin",
+                           "--push-url", rh.redact_url(raw_url))
+        self.assertEqual(code, 0, err)
+        feature = self.docs_repo / "v1" / "my-feature"
+        (feature / "hw-validation.md").write_text("wrong content\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add",
+                        "v1/my-feature/hw-validation.md"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-123: bad content"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, _, _ = run("publication", "--artifact-dir", str(self.art),
+                         "committed",
+                         "--docs-repo", str(self.docs_repo),
+                         "--sha", sha)
+        self.assertNotEqual(code, 0, "wrong-content commit must be rejected")
+
+    def test_legacy_no_index_still_works(self):
+        """Without validation-index.json, behavior is unchanged."""
+        (self.art / "validation-index.json").unlink()
+        result = self.snapshot()
+        self.assertNotIn("04-hw-validation.md", result["files"])
+        self.assertIn("04-testplan.md", result["files"])
+        self.assertIsNone(result.get("index_digest"),
+                          "legacy layout must have no index_digest")
+
+    def test_companion_only_commit_records_index_digest(self):
+        """The pending publication must include the index digest."""
+        self._init_docs_repo()
+        result = self.snapshot()
+        self.assertIsNotNone(result.get("index_digest"),
+                             "indexed layout must have an index_digest")
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "42",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", rh.redact_url(str(self.bare_repo)))
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        pending = json.loads((self.art / "respond-publish.json").read_text())
+        self.assertIsNotNone(pending.get("index_digest"),
+                             "pending publication must include index_digest")
+        self.assertEqual(pending["index_digest"], result["index_digest"],
+                         "pending index_digest must match the snapshot")
+
+
+# Custom primary name + companion: used for end-to-end production path tests
+CUSTOM_PRIMARY_CONTENT = """# Security Tests
+
+#### TC-FR1-01: Auth check
+
+Expected: 401 on bad creds.
+"""
+CUSTOM_PRIMARY_EDITED = """# Security Tests
+
+#### TC-FR1-01: Auth check
+
+Expected: 401 on bad credentials with detailed error message.
+"""
+
+CUSTOM_INDEX = {
+    "schema_version": "1.0",
+    "primary_testplan": "04-security-tests.md",
+    "artifacts": [
+        {"local": "04-security-tests.md", "published_as": "security-tests.md",
+         "type": "testplan"},
+        {"local": "04-hw-validation.md", "published_as": "hw-validation.md",
+         "type": "companion", "purpose": "HW", "audience": "QE"},
+    ],
+}
+
+
+class TestProductionPublicationPath(Base):
+    """End-to-end publication test using the same runtime path the guide invokes.
+
+    Uses a custom primary name (04-security-tests.md) plus a companion
+    (04-hw-validation.md) to verify that staged validation operates on
+    the actual verified inventory, not the hardcoded 04-testplan.md.
+    """
+
+    def setUp(self):
+        super().setUp()
+        # Remove the default testplan and set up custom primary
+        (self.art / "04-testplan.md").unlink()
+        (self.art / "04-security-tests.md").write_text(CUSTOM_PRIMARY_CONTENT)
+        (self.art / "04-hw-validation.md").write_text(COMPANION)
+        (self.art / "validation-index.json").write_text(json.dumps(CUSTOM_INDEX))
+        self.meta = {
+            "branch": "design/FEAT-456",
+            "design_file_path": "v2/my-feature/design.md",
+            "testplan_file_path": "v2/my-feature/security-tests.md",
+        }
+        (self.art / "publish-metadata.json").write_text(json.dumps(self.meta))
+
+    def _init_docs_repo(self):
+        """Create a docs repo with published content including published index."""
+        import subprocess
+        self.bare_repo = self.root / "docs-bare"
+        self.docs_repo = self.root / "docs-work"
+        subprocess.run(["git", "init", "--bare", str(self.bare_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(self.bare_repo), str(self.docs_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.email", "test@test.local"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.name", "Test"], check=True, capture_output=True)
+        feature = self.docs_repo / "v2" / "my-feature"
+        feature.mkdir(parents=True)
+        (feature / "design.md").write_text(DESIGN)
+        (feature / "security-tests.md").write_text(CUSTOM_PRIMARY_CONTENT)
+        (feature / "hw-validation.md").write_text(COMPANION)
+        # Generate published index with the existing transform
+        vi = rh._load_vi()
+        published_index = vi.transform_for_publish(CUSTOM_INDEX)
+        (feature / "validation-index.json").write_text(
+            json.dumps(published_index, indent=2) + "\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m", "init"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "checkout", "-b",
+                        "design/FEAT-456"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push", "-u", "origin",
+                        "design/FEAT-456"], check=True, capture_output=True)
+
+    def test_full_production_path_companion_only(self):
+        """Full production path: snapshot -> commit -> prepare -> copy/stage
+        -> docs commit -> publication committed verifier.
+
+        Companion-only edit with unchanged index, design, and custom primary.
+        Uses prepare's publish set to determine what to copy, NOT a
+        hand-written expected commit.
+        """
+        import subprocess, shutil
+        self._init_docs_repo()
+
+        # 1. Snapshot with index digest tracking
+        snap = self.snapshot()
+        self.assertIn("04-security-tests.md", snap["files"],
+                      "snapshot must include custom primary")
+        self.assertIn("04-hw-validation.md", snap["files"],
+                      "snapshot must include companion")
+        self.assertIsNotNone(snap.get("index_digest"),
+                             "snapshot must record index digest")
+
+        # 2. Edit only the companion in staging candidate
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+
+        # 3. Commit boundary
+        raw_url = str(self.bare_repo)
+        push_url = rh.redact_url(raw_url)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "99",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", push_url)
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        result = json.loads(out)
+        self.assertIn("04-hw-validation.md", result["written"],
+                      "companion must be in written list")
+        self.assertNotIn("04-security-tests.md", result["written"],
+                         "unchanged custom primary must not be written")
+        self.assertNotIn("03-design.md", result["written"],
+                         "unchanged design must not be written")
+        self.assertTrue(result["pending_publication"])
+        # Verify pending publication has index_digest
+        pending = json.loads((self.art / "respond-publish.json").read_text())
+        self.assertEqual(pending["index_digest"], snap["index_digest"])
+
+        # 4. Publication prepare (the production pre-write gate)
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "prepare", "--docs-repo", str(self.docs_repo))
+        self.assertEqual(code, 0, f"prepare failed: {err}")
+        status = json.loads(out)
+        self.assertEqual(status["status"], "pending-publish",
+                         "prepare must return pending-publish for a valid state")
+
+        # 5. Use the publish set to do the actual file copies
+        #    (reproducing the guide's copy/stage sequence, not a hand-written commit)
+        publish_set = status["publish"]
+        companion_pub_path = "v2/my-feature/hw-validation.md"
+        self.assertIn(companion_pub_path, publish_set,
+                      "publish set must include companion's published path")
+        self.assertEqual(publish_set[companion_pub_path], "write")
+        # Design and custom primary must NOT be in the publish set
+        self.assertNotIn("v2/my-feature/design.md", publish_set)
+        self.assertNotIn("v2/my-feature/security-tests.md", publish_set)
+
+        # Copy exactly the files in the publish set
+        for docs_path, action in publish_set.items():
+            if action == "write":
+                # Map published path back to local file via pending target
+                paths_map = rh._published_paths(pending["target"])
+                local_map = {v: k for k, v in paths_map.items()}
+                local_name = local_map.get(docs_path)
+                self.assertIsNotNone(local_name,
+                                     f"publish path {docs_path} must map back to a local file")
+                src = self.art / local_name
+                dst = self.docs_repo / docs_path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(src), str(dst))
+                subprocess.run(["git", "-C", str(self.docs_repo), "add", docs_path],
+                               check=True, capture_output=True)
+
+        # 6. Create docs commit
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-456: address review feedback"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+
+        # 7. Verify with publication committed
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "committed", "--docs-repo", str(self.docs_repo),
+                             "--sha", sha)
+        self.assertEqual(code, 0, f"publication committed failed: {err}")
+        result = json.loads(out)
+        self.assertEqual(result["state"], "committed")
+
+        # 8. Assert exact staged/committed paths — ONLY the companion changed
+        diff_out = subprocess.run(
+            ["git", "-C", str(self.docs_repo), "diff", "--name-only", f"{sha}^", sha],
+            check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(diff_out, companion_pub_path,
+                         "docs commit must touch only the companion published path")
+
+        # 9. Assert unchanged files at docs repo
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/design.md").read_text(), DESIGN,
+            "design must be unchanged")
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/security-tests.md").read_text(),
+            CUSTOM_PRIMARY_CONTENT,
+            "custom primary testplan must be unchanged")
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/hw-validation.md").read_text(),
+            COMPANION_EDITED,
+            "companion must have the edited content")
+        # Published index must be unchanged
+        pub_index = json.loads(
+            (self.docs_repo / "v2/my-feature/validation-index.json").read_text())
+        self.assertEqual(pub_index["primary_testplan"], "security-tests.md",
+                         "published index primary must be unchanged")
+
+        # 10. Local validation-index.json must be unchanged
+        local_index = json.loads(
+            (self.art / "validation-index.json").read_text())
+        self.assertEqual(local_index, CUSTOM_INDEX,
+                         "local validation-index.json must be unchanged")
+
+    def test_full_production_path_primary_only(self):
+        """Full production path: custom primary edit with unchanged companion.
+
+        This is the regression that the diagnostic exposed: before the fix,
+        _published_paths keyed the primary by TESTPLAN ("04-testplan.md")
+        instead of the actual indexed primary ("04-security-tests.md"),
+        causing prepare to return local-only with an empty publish set.
+        """
+        import subprocess, shutil
+        self._init_docs_repo()
+
+        # 1. Snapshot
+        snap = self.snapshot()
+        self.assertIn("04-security-tests.md", snap["files"])
+        self.assertIn("04-hw-validation.md", snap["files"])
+
+        # 2. Edit ONLY the custom primary in staging candidate
+        self.cand("04-security-tests.md").write_text(CUSTOM_PRIMARY_EDITED)
+
+        # 3. Commit boundary
+        raw_url = str(self.bare_repo)
+        push_url = rh.redact_url(raw_url)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "88",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", push_url)
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        result = json.loads(out)
+        self.assertIn("04-security-tests.md", result["written"],
+                      "custom primary must be in written list")
+        self.assertNotIn("04-hw-validation.md", result["written"],
+                         "unchanged companion must not be written")
+        self.assertTrue(result["pending_publication"])
+        # Verify pending has custom primary in files, not 04-testplan.md
+        pending = json.loads((self.art / "respond-publish.json").read_text())
+        self.assertIn("04-security-tests.md", pending["files"],
+                      "pending files must include the custom primary")
+        self.assertNotIn("04-testplan.md", pending["files"],
+                         "pending files must not have hardcoded testplan name")
+        # Verify target carries primary_local
+        self.assertEqual(pending["target"].get("primary_local"),
+                         "04-security-tests.md",
+                         "target must carry primary_local for custom-named primary")
+
+        # 4. Publication prepare (the production pre-write gate)
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "prepare", "--docs-repo", str(self.docs_repo))
+        self.assertEqual(code, 0, f"prepare failed: {err}")
+        status = json.loads(out)
+        self.assertEqual(status["status"], "pending-publish",
+                         "prepare must return pending-publish (not local-only)")
+
+        # 5. Use the publish set for scoped docs write
+        publish_set = status["publish"]
+        primary_pub_path = "v2/my-feature/security-tests.md"
+        self.assertIn(primary_pub_path, publish_set,
+                      "publish set must include custom primary's published path")
+        self.assertEqual(publish_set[primary_pub_path], "write")
+        # Companion and design must NOT be in the publish set
+        self.assertNotIn("v2/my-feature/design.md", publish_set)
+        self.assertNotIn("v2/my-feature/hw-validation.md", publish_set)
+
+        # Copy exactly the files in the publish set
+        for docs_path, action in publish_set.items():
+            if action == "write":
+                paths_map = rh._published_paths(pending["target"])
+                local_map = {v: k for k, v in paths_map.items()}
+                local_name = local_map.get(docs_path)
+                self.assertIsNotNone(local_name,
+                                     f"publish path {docs_path} must map to a local file")
+                src = self.art / local_name
+                dst = self.docs_repo / docs_path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(src), str(dst))
+                subprocess.run(["git", "-C", str(self.docs_repo), "add", docs_path],
+                               check=True, capture_output=True)
+
+        # 6. Create docs commit
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-456: update custom primary"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+
+        # 7. Verify with publication committed
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "committed", "--docs-repo", str(self.docs_repo),
+                             "--sha", sha)
+        self.assertEqual(code, 0, f"publication committed failed: {err}")
+        self.assertEqual(json.loads(out)["state"], "committed")
+
+        # 8. Assert exact staged/committed paths — ONLY the primary changed
+        diff_out = subprocess.run(
+            ["git", "-C", str(self.docs_repo), "diff", "--name-only", f"{sha}^", sha],
+            check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(diff_out, primary_pub_path,
+                         "docs commit must touch only the custom primary published path")
+
+        # 9. Assert unchanged files at docs repo
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/design.md").read_text(), DESIGN,
+            "design must be unchanged")
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/security-tests.md").read_text(),
+            CUSTOM_PRIMARY_EDITED,
+            "custom primary must have the edited content")
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/hw-validation.md").read_text(),
+            COMPANION,
+            "companion must be unchanged")
+        # Published index and local index must be unchanged
+        pub_index = json.loads(
+            (self.docs_repo / "v2/my-feature/validation-index.json").read_text())
+        self.assertEqual(pub_index["primary_testplan"], "security-tests.md")
+        self.assertEqual(
+            json.loads((self.art / "validation-index.json").read_text()),
+            CUSTOM_INDEX)
+
+
+class TestIndexPreflight(Base):
+    """Negative cases: invalid index, mapping drift, non-file index.
+
+    These test the pre-write gate at the real handler level, asserting
+    that no docs, index, or approval state is mutated on preflight refusal.
+    """
+
+    def setUp(self):
+        super().setUp()
+        (self.art / "04-testplan.md").unlink()
+        (self.art / "04-security-tests.md").write_text(CUSTOM_PRIMARY_CONTENT)
+        (self.art / "04-hw-validation.md").write_text(COMPANION)
+        (self.art / "validation-index.json").write_text(json.dumps(CUSTOM_INDEX))
+        self.meta = {
+            "branch": "design/FEAT-456",
+            "design_file_path": "v2/my-feature/design.md",
+            "testplan_file_path": "v2/my-feature/security-tests.md",
+        }
+        (self.art / "publish-metadata.json").write_text(json.dumps(self.meta))
+
+    def test_directory_index_not_treated_as_legacy(self):
+        """validation-index.json that is a directory must fail, not fall
+        through to legacy behavior.  Static: no docs-repo needed."""
+        (self.art / "validation-index.json").unlink()
+        (self.art / "validation-index.json").mkdir()
+        code, _, err = run("snapshot", "--artifact-dir", str(self.art),
+                           "--staging", str(self.root / "bad-staging"))
+        self.assertNotEqual(code, 0, "directory index must stop snapshot")
+        self.assertIn("not a regular file", err)
+        self.assertFalse((self.root / "bad-staging").exists()
+                         and any((self.root / "bad-staging").iterdir()),
+                         "no staging output on failure")
+
+    def test_dangling_symlink_index_not_treated_as_legacy(self):
+        """validation-index.json that is a dangling symlink must fail.
+        Static: no docs-repo needed."""
+        (self.art / "validation-index.json").unlink()
+        (self.art / "validation-index.json").symlink_to("/nonexistent")
+        code, _, err = run("snapshot", "--artifact-dir", str(self.art),
+                           "--staging", str(self.root / "bad-staging"))
+        self.assertNotEqual(code, 0, "symlink index must stop snapshot")
+        self.assertIn("symlink", err)
+
+    def test_index_drift_blocks_commit(self):
+        """Index changed between snapshot and commit must block.
+        Static: no docs-repo needed for the drift detection itself."""
+        import copy
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        # Mutate the index after snapshot (deep copy to avoid polluting CUSTOM_INDEX)
+        mutated = copy.deepcopy(CUSTOM_INDEX)
+        mutated["primary_testplan"] = "04-hw-validation.md"
+        mutated["artifacts"] = list(reversed(mutated["artifacts"]))
+        mutated["artifacts"][0]["type"] = "testplan"
+        mutated["artifacts"][1]["type"] = "companion"
+        mutated["artifacts"][1]["purpose"] = "HW"
+        mutated["artifacts"][1]["audience"] = "QE"
+        (self.art / "validation-index.json").write_text(json.dumps(mutated))
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging))
+        self.assertEqual(code, rh.EXIT_STALE,
+                         "index drift must block commit with EXIT_STALE")
+        self.assertIn("validation-index.json changed", err)
+        # Canonical files must be unchanged
+        self.assertEqual(
+            (self.art / "04-hw-validation.md").read_text(), COMPANION,
+            "no canonical file mutation on blocked commit")
+        self.assertFalse((self.art / "respond-publish.json").exists(),
+                         "no pending publication on blocked commit")
+
+    def test_index_drift_blocks_publication_prepare(self):
+        """Index changed between commit and publication must block prepare."""
+        import copy
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        push_url = rh.redact_url(raw_url)
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging),
+                           "--comment-id", "42",
+                           "--docs-repo", str(self.docs_repo),
+                           "--push-remote", "origin",
+                           "--push-url", push_url)
+        self.assertEqual(code, 0, err)
+        # Mutate the local index after commit (keep it valid but different)
+        drifted = copy.deepcopy(CUSTOM_INDEX)
+        drifted["artifacts"][1]["purpose"] = "Changed"
+        (self.art / "validation-index.json").write_text(json.dumps(drifted))
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "prepare", "--docs-repo", str(self.docs_repo))
+        self.assertNotEqual(code, 0, "index drift must block prepare")
+        status = json.loads(out)
+        self.assertIn("validation-index.json changed", str(status.get("blocked")))
+        self.assertEqual(status["status"], "blocked")
+        # Pending publication record must be preserved (not cleared)
+        self.assertTrue((self.art / "respond-publish.json").exists())
+
+    def _init_docs_repo(self):
+        """Create a docs repo with published content including published index."""
+        import subprocess
+        self.bare_repo = self.root / "docs-bare"
+        self.docs_repo = self.root / "docs-work"
+        subprocess.run(["git", "init", "--bare", str(self.bare_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(self.bare_repo), str(self.docs_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.email", "test@test.local"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.name", "Test"], check=True, capture_output=True)
+        feature = self.docs_repo / "v2" / "my-feature"
+        feature.mkdir(parents=True)
+        (feature / "design.md").write_text(DESIGN)
+        (feature / "security-tests.md").write_text(CUSTOM_PRIMARY_CONTENT)
+        (feature / "hw-validation.md").write_text(COMPANION)
+        vi = rh._load_vi()
+        published_index = vi.transform_for_publish(CUSTOM_INDEX)
+        (feature / "validation-index.json").write_text(
+            json.dumps(published_index, indent=2) + "\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m", "init"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "checkout", "-b",
+                        "design/FEAT-456"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push", "-u", "origin",
+                        "design/FEAT-456"], check=True, capture_output=True)
+
+    def test_published_mapping_mismatch_blocks_prepare(self):
+        """When the published index at the docs root has a different artifact
+        set than the pending target, prepare must block."""
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        push_url = rh.redact_url(raw_url)
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging),
+                           "--comment-id", "42",
+                           "--docs-repo", str(self.docs_repo),
+                           "--push-remote", "origin",
+                           "--push-url", push_url)
+        self.assertEqual(code, 0, err)
+        # Mutate the published index at the docs repo (add an extra artifact)
+        feature = self.docs_repo / "v2" / "my-feature"
+        (feature / "extra-tests.md").write_text("# Extra\n")
+        pub_index = json.loads((feature / "validation-index.json").read_text())
+        pub_index["artifacts"].append(
+            {"file": "extra-tests.md", "type": "companion",
+             "purpose": "Extra", "audience": "Dev"})
+        (feature / "validation-index.json").write_text(
+            json.dumps(pub_index, indent=2) + "\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "add extra artifact"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push"],
+                       check=True, capture_output=True)
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "prepare", "--docs-repo", str(self.docs_repo))
+        self.assertNotEqual(code, 0, "mapping mismatch must block prepare")
+        status = json.loads(out)
+        self.assertEqual(status["status"], "blocked")
+        # At least one blocked reason must mention the mapping
+        self.assertTrue(
+            any("artifact set" in b or "content changed" in b
+                for b in status.get("blocked", [])),
+            f"blocked reasons must mention artifact set: {status['blocked']}")
+
+    def test_legacy_snapshot_has_no_index_digest(self):
+        """Legacy layout: index_digest is None; no drift check can fire.
+        Static: distinguishes unrun indexed runtime from legacy path."""
+        (self.art / "validation-index.json").unlink()
+        (self.art / "04-security-tests.md").unlink()
+        (self.art / "04-hw-validation.md").unlink()
+        (self.art / "04-testplan.md").write_text(TESTPLAN)
+        (self.art / "publish-metadata.json").unlink()
+        result = self.snapshot()
+        self.assertIsNone(result.get("index_digest"),
+                          "legacy layout must not have index_digest")
+        self.assertIn("04-testplan.md", result["files"])
+        # Commit with no index must succeed without drift check
+        self.cand("03-design.md").write_text(
+            self.cand("03-design.md").read_text().replace("30 seconds", "10 seconds"))
+        code, out, _ = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["written"], ["03-design.md"])
+
+    def test_custom_primary_does_not_track_hardcoded_testplan(self):
+        """When an index defines a custom primary, snapshot tracks the actual
+        primary name and does not add the hardcoded 04-testplan.md.  Static."""
+        result = self.snapshot()
+        self.assertIn("04-security-tests.md", result["files"],
+                      "snapshot must include the custom primary")
+        # Hardcoded 04-testplan.md must NOT be in the files record at all
+        self.assertNotIn("04-testplan.md", result["files"],
+                         "04-testplan.md must not appear when a custom primary is defined")
+
+
 if __name__ == "__main__":
     unittest.main()
