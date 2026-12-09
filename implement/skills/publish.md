@@ -75,43 +75,33 @@ Verify readiness:
      prerequisite has merged. An old PASS report cannot override an
      unresolved dependency.
 
-2. Run the validation freshness gate. This gate is fail-closed — all
-   conditions must pass:
+2. Run the validation freshness gate with identity verification.
+   This gate is fail-closed — all conditions must pass:
 
    ```bash
-   python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+   python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md --verify-identity
    ```
+
+   The `--verify-identity` flag verifies the report's
+   `## Validated Identity` section: the recorded Branch HEAD,
+   Context SHA-256, Plan SHA-256, and Testplan SHA-256 must match
+   the current candidate and input files (01-context.md, 02-plan.md,
+   testplan.md). A legacy report without identity binding requires
+   re-validation. Stale reports from before a re-ingest or gate
+   addition, and reports with a qualified or missing verdict, also
+   fail the gate.
 
    If exit code is 1, report the JSON failure reason. For a dirty
    worktree, report the paths and explain that uncommitted changes
    must be resolved outside `/publish` — via `/code`,
    `/implement:review` for feedback, or user-approved `/revise` — then
    `/validate` must pass on the clean state before retrying `/publish`.
-   For stale/missing/failed reports, recommend `/validate`. A legacy
-   report without a `## Validated Commit` section also fails the
-   gate. If exit code is 2 or other (script crash), report the raw
-   stderr. Do not auto-launch `/validate`, auto-stage, commit, or
-   stash. If dirty paths are workflow outputs under `.artifacts/`,
-   the project's artifact exclusion is misconfigured — see
-   `../guidelines.md` Safety for the required setup before retrying.
-
-   After the gate passes, verify the validation report's identity
-   binding in the `## Validated Identity` section: the report must
-   record the candidate Branch HEAD, context SHA-256, plan SHA-256,
-   and testplan SHA-256 that were validated. Compare each against:
-   - Current branch HEAD (`git rev-parse HEAD`)
-   - Current context SHA-256 (`sha256sum
-     .artifacts/implement/{issue-key}/01-context.md`, or "absent")
-   - Current plan SHA-256 (`sha256sum
-     .artifacts/implement/{issue-key}/02-plan.md`, or "absent")
-   - Current testplan SHA-256 (`sha256sum
-     .artifacts/implement/{issue-key}/testplan.md`, or "absent")
-
-   If any identity field does not match the current inputs (stale
-   report from before a re-ingest, branch change, AC change, or
-   gate addition), tell the user that `/validate` should be re-run.
-   Legacy reports without identity binding also require
-   re-validation.
+   For stale/missing/failed reports, recommend `/validate`. If exit
+   code is 2 or other (script crash), report the raw stderr. Do not
+   auto-launch `/validate`, auto-stage, commit, or stash. If dirty
+   paths are workflow outputs under `.artifacts/`, the project's
+   artifact exclusion is misconfigured — see `../guidelines.md` Safety
+   for the required setup before retrying.
 
    Additionally, check for unresolved gate applicability that may
    have been introduced by a re-ingest after the validation report
@@ -324,7 +314,7 @@ Stop on any mismatch, missing value, or read failure.
 Run the validation freshness gate:
 
 ```bash
-python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md --verify-identity
 ```
 
 Require exit 0 and `gate: "pass"`. The returned `head` and
@@ -353,10 +343,10 @@ Confirm with the user before proceeding.
 ### Step 4: Pre-Push Checkpoint
 
 Immediately before pushing, re-run the validation freshness gate
-to re-verify identity and freshness:
+with identity verification:
 
 ```bash
-python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md
+python3 "{gate-script-path}" --report .artifacts/implement/{issue-key}/05-validation-report.md --verify-identity
 ```
 
 If exit code is 1 (gate failure), use the same failure-specific
@@ -365,6 +355,16 @@ guidance as Step 1 item 2: dirty worktree → resolve via `/code`,
 artifact outputs → see `../guidelines.md` Safety; stale/missing/failed
 report → `/validate`. If exit code is 2 or other (script crash),
 report the raw stderr. Any non-zero exit blocks the push.
+
+The gate with `--verify-identity` enforces the unqualified
+`Overall: PASS` verdict and input-file identity binding — it will
+Re-read the current validation report's `## Result` section and
+require an unqualified `Overall: PASS`. If the report now shows
+`Overall: FAIL`, `Overall: PENDING`, a qualified PASS, or a
+missing result verdict, the gate fails — a concurrent validation
+run may have replaced the report after Step 1. Do not rely on the
+Step 1 verdict alone. A re-ingest that changed inputs also causes
+the gate to fail via identity mismatch.
 
 On success, verify the returned `head` and `validated_commit` both
 equal `{confirmed-sha}` from Step 3b, and that `git rev-parse HEAD`
@@ -378,16 +378,7 @@ worktree:
    `Gate-Applicability: unresolved` context fallback.
    A cached `Overall: PASS` does not authorize publication when
    current gate applicability is unresolved.
-2. Re-verify the validation report's identity binding: current
-   branch HEAD, context SHA-256, plan SHA-256, and testplan
-   SHA-256 must still match the `## Validated Identity` section.
-3. Re-read the current validation report's `## Result` section and
-   require an unqualified `Overall: PASS`. If the report now shows
-   `Overall: FAIL`, `Overall: PENDING`, a qualified PASS, or a
-   missing result verdict, stop — a concurrent validation run may
-   have replaced the report after Step 1. Do not rely on the
-   Step 1 verdict alone.
-4. Reassess referenced mandatory evidence from the current
+2. Reassess referenced mandatory evidence from the current
 approved plan and validation inventory. For gates with an
 Evidence Reference in the plan, check that each mandatory
 reference still has a verified status using the original
@@ -499,7 +490,8 @@ python3 "{gate-script-path}" \
   --report .artifacts/implement/{issue-key}/05-validation-report.md \
   --expected-sha "{confirmed-sha}" \
   --remote "{push-endpoint}" \
-  --branch "{branch-name}"
+  --branch "{branch-name}" \
+  --verify-identity
 ```
 
 Require exit 0 and all of:
