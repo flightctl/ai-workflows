@@ -6402,11 +6402,15 @@ class TestPublisherMandatoryEvidenceReassessment(unittest.TestCase):
         return content[start:end]
 
     def _evidence_block(self, workflow_path):
-        """Extract evidence reassessment block (item 6) from Step 4."""
+        """Extract evidence reassessment block from Step 4."""
         step4 = self._step4_section(workflow_path)
+        # implement uses item 4 (after gate integration renumbered
+        # the list); e2e uses item 6 (original numbering).
         start = step4.find("6. Reassess")
+        if start < 0:
+            start = step4.find("4. Reassess")
         self.assertGreater(start, 0,
-                           f"{workflow_path}: Step 4 must have item 6")
+                           f"{workflow_path}: Step 4 must have evidence reassessment item")
         end = step4.find("\nIf any check", start)
         if end < 0:
             end = start + 2000

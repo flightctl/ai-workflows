@@ -426,6 +426,238 @@ class TestParseLsRemote(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# TestStructuredReport — current validate.md template format
+# ---------------------------------------------------------------------------
+
+class TestStructuredReport(unittest.TestCase):
+    """Gate must accept the structured report format from current validate.md.
+
+    The template produces a ## Result with summary lines followed by an
+    explicit Overall: PASS/FAIL verdict, then a ## Validated Commit."""
+
+    def _parse(self, content):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md",
+                                         delete=False) as f:
+            f.write(textwrap.dedent(content))
+            f.flush()
+            info = validation_gate.parse_report(f.name)
+        os.unlink(f.name)
+        return info
+
+    def test_structured_overall_pass(self):
+        """Structured report with Overall: PASS is accepted."""
+        info = self._parse("""\
+            ## Result
+
+            Automated test coverage: PASS — all TCs have passing tests.
+
+            External validation: COMPLETE — all entries verified.
+
+            Overall: PASS
+
+            ## Validated Commit
+
+            abcdef1234567890abcdef1234567890abcdef12
+        """)
+        self.assertIsNone(info["parse_error"])
+        self.assertEqual(info["result_value"], "Overall: PASS")
+        self.assertEqual(info["validated_commit"],
+                         "abcdef1234567890abcdef1234567890abcdef12")
+
+    def test_structured_overall_fail(self):
+        """Structured report with Overall: FAIL is recognized as failure."""
+        info = self._parse("""\
+            ## Result
+
+            Automated test coverage: FAIL — lint errors.
+
+            Overall: FAIL
+
+            ## Validated Commit
+
+            abcdef1234567890abcdef1234567890abcdef12
+        """)
+        self.assertEqual(info["result_value"], "Overall: FAIL")
+
+    def test_qualified_pass_rejected(self):
+        """PASS (automated) is not full readiness."""
+        info = self._parse("""\
+            ## Result
+
+            Overall: PASS (automated) — awaiting external validation
+
+            ## Validated Commit
+
+            abcdef1234567890abcdef1234567890abcdef12
+        """)
+        self.assertEqual(info["result_value"],
+                         "Overall: PASS (automated) — awaiting external validation")
+
+    def test_plain_pass_still_accepted(self):
+        """Simple PASS report (upstream baseline format) still works."""
+        info = self._parse("""\
+            ## Result
+
+            PASS — all checks pass.
+
+            ## Validated Commit
+
+            abcdef1234567890abcdef1234567890abcdef12
+        """)
+        self.assertTrue(info["result_value"].startswith("PASS"))
+
+    def test_structured_pass_through_gate(self):
+        """Full gate accepts structured Overall: PASS with matching HEAD."""
+        td = tempfile.mkdtemp()
+        try:
+            # Create a git repo for the gate to check HEAD
+            subprocess.run(["git", "init", td], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.email",
+                          "t@t.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.name",
+                          "T"], check=True, capture_output=True)
+            # Create a file and commit
+            with open(os.path.join(td, "f.txt"), "w") as fh:
+                fh.write("x")
+            subprocess.run(["git", "-C", td, "add", "."], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "init"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            # Write structured report — place under .artifacts/ to keep
+            # the worktree clean (gate checks for untracked files).
+            art = os.path.join(td, ".artifacts")
+            os.makedirs(art)
+            # Ensure .artifacts is gitignored so the report is clean
+            with open(os.path.join(td, ".gitignore"), "w") as fh:
+                fh.write(".artifacts/\n")
+            subprocess.run(["git", "-C", td, "add", ".gitignore"],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "ignore"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            report = os.path.join(art, "report.md")
+            with open(report, "w") as fh:
+                fh.write(
+                    "## Result\n\n"
+                    "Automated test coverage: PASS\n\n"
+                    "External validation: COMPLETE\n\n"
+                    "Overall: PASS\n\n"
+                    "## Validated Commit\n\n"
+                    f"{head}\n"
+                )
+            # Run gate from the repo directory
+            result = subprocess.run(
+                [sys.executable, validation_gate.SCRIPT_DIR + "/validation_gate.py",
+                 "--report", report],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(result.returncode, 0,
+                            f"gate must pass: {result.stdout}")
+            data = json.loads(result.stdout)
+            self.assertEqual(data["gate"], "pass")
+        finally:
+            import shutil
+            shutil.rmtree(td)
+
+    def test_qualified_pass_fails_gate(self):
+        """Gate rejects qualified PASS (automated) as not full readiness."""
+        td = tempfile.mkdtemp()
+        try:
+            subprocess.run(["git", "init", td], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.email",
+                          "t@t.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.name",
+                          "T"], check=True, capture_output=True)
+            with open(os.path.join(td, "f.txt"), "w") as fh:
+                fh.write("x")
+            subprocess.run(["git", "-C", td, "add", "."], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "init"],
+                          check=True, capture_output=True)
+            art = os.path.join(td, ".artifacts")
+            os.makedirs(art)
+            with open(os.path.join(td, ".gitignore"), "w") as fh:
+                fh.write(".artifacts/\n")
+            subprocess.run(["git", "-C", td, "add", ".gitignore"],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "ignore"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            report = os.path.join(art, "report.md")
+            with open(report, "w") as fh:
+                fh.write(
+                    "## Result\n\n"
+                    "Overall: PASS (automated) — awaiting external validation\n\n"
+                    "## Validated Commit\n\n"
+                    f"{head}\n"
+                )
+            result = subprocess.run(
+                [sys.executable, validation_gate.SCRIPT_DIR + "/validation_gate.py",
+                 "--report", report],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(result.returncode, 1,
+                            "qualified PASS must fail gate")
+            data = json.loads(result.stdout)
+            self.assertEqual(data["gate"], "fail")
+        finally:
+            import shutil
+            shutil.rmtree(td)
+
+    def test_changed_story_input_stale_head(self):
+        """Stable HEAD with changed story input: gate still passes on HEAD
+        match (identity binding is a separate step in publish instructions,
+        not enforced by the script)."""
+        td = tempfile.mkdtemp()
+        try:
+            subprocess.run(["git", "init", td], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.email",
+                          "t@t.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.name",
+                          "T"], check=True, capture_output=True)
+            with open(os.path.join(td, "story.md"), "w") as fh:
+                fh.write("original")
+            with open(os.path.join(td, ".gitignore"), "w") as fh:
+                fh.write(".artifacts/\n")
+            subprocess.run(["git", "-C", td, "add", "."], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "init"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            art = os.path.join(td, ".artifacts")
+            os.makedirs(art)
+            report = os.path.join(art, "report.md")
+            with open(report, "w") as fh:
+                fh.write(
+                    "## Result\n\nOverall: PASS\n\n"
+                    "## Validated Commit\n\n"
+                    f"{head}\n"
+                )
+            # Story input changed (e.g. Jira update) but HEAD is same
+            # Gate passes because HEAD matches; identity binding (context
+            # SHA-256 comparison) is checked by publish.md instructions
+            result = subprocess.run(
+                [sys.executable, validation_gate.SCRIPT_DIR + "/validation_gate.py",
+                 "--report", report],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)["gate"], "pass")
+        finally:
+            import shutil
+            shutil.rmtree(td)
+
+
+# ---------------------------------------------------------------------------
 # TestRunGate
 # ---------------------------------------------------------------------------
 

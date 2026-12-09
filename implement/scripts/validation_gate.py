@@ -123,11 +123,20 @@ def parse_report(report_path):
     elif len(result_matches) > 1:
         _append_error(info, "multiple '## Result' sections found")
     else:
-        first_line = _first_nonempty_line(result_matches[0])
-        if first_line is None:
-            _append_error(info, "'## Result' section is empty")
+        body = result_matches[0]
+        # Structured reports end with an explicit "Overall: PASS" or
+        # "Overall: FAIL" verdict line.  Use it when present; fall
+        # back to the first nonempty line for simple PASS/FAIL
+        # reports (the upstream baseline format).
+        overall = _find_overall_verdict(body)
+        if overall is not None:
+            info["result_value"] = overall
         else:
-            info["result_value"] = first_line
+            first_line = _first_nonempty_line(body)
+            if first_line is None:
+                _append_error(info, "'## Result' section is empty")
+            else:
+                info["result_value"] = first_line
 
     # --- Validated Commit section ---
     commit_matches = re.findall(
@@ -172,6 +181,21 @@ def _append_error(info, msg):
         info["parse_error"] = msg
     else:
         info["parse_error"] += f"; {msg}"
+
+
+def _find_overall_verdict(text):
+    """Return the ``Overall: ...`` verdict line from a Result section.
+
+    Structured validation reports contain summary lines followed by an
+    explicit verdict: ``Overall: PASS``, ``Overall: FAIL``, or a
+    qualified form.  Returns the first ``Overall:`` line (stripped),
+    or None when no such line exists (simple PASS/FAIL format).
+    """
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Overall:"):
+            return stripped
+    return None
 
 
 def _first_nonempty_line(text):
@@ -304,7 +328,15 @@ def run_gate(report_path):
     checks.append({"name": "report_format", "pass": True, "detail": "ok"})
 
     result_text = report["result_value"] or ""
-    is_pass = bool(re.match(r'^PASS(?:\s|$|[^A-Za-z0-9])', result_text))
+    # Accept both plain "PASS ..." and structured "Overall: PASS".
+    # Reject qualified forms like "PASS (automated) — awaiting ...".
+    verdict = result_text
+    if verdict.startswith("Overall:"):
+        verdict = verdict[len("Overall:"):].strip()
+    is_pass = bool(re.match(r'^PASS(?:\s|$)', verdict))
+    # Reject qualified PASS that is not full readiness
+    if is_pass and re.search(r'\(automated\)', verdict):
+        is_pass = False
     checks.append({"name": "result_pass", "pass": is_pass,
                     "detail": f"result: {result_text[:80]}"
                               if result_text else "empty"})

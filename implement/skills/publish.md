@@ -88,16 +88,30 @@ Verify readiness:
    `/implement:review` for feedback, or user-approved `/revise` — then
    `/validate` must pass on the clean state before retrying `/publish`.
    For stale/missing/failed reports, recommend `/validate`. A legacy
-   report without a `## Validated Commit` section or with a plain
-   `PASS` (no `Overall:` prefix) also fail the gate — the report
-   must record the validated Branch HEAD, context SHA-256, plan
-   SHA-256, and testplan SHA-256 identity for freshness verification.
-   If exit code is 2 or other
-   (script crash), report the raw stderr. Do not auto-launch
-   `/validate`, auto-stage, commit, or stash. If dirty paths are
-   workflow outputs under `.artifacts/`, the project's artifact
-   exclusion is misconfigured — see `../guidelines.md` Safety for
-   the required setup before retrying.
+   report without a `## Validated Commit` section also fails the
+   gate. If exit code is 2 or other (script crash), report the raw
+   stderr. Do not auto-launch `/validate`, auto-stage, commit, or
+   stash. If dirty paths are workflow outputs under `.artifacts/`,
+   the project's artifact exclusion is misconfigured — see
+   `../guidelines.md` Safety for the required setup before retrying.
+
+   After the gate passes, verify the validation report's identity
+   binding in the `## Validated Identity` section: the report must
+   record the candidate Branch HEAD, context SHA-256, plan SHA-256,
+   and testplan SHA-256 that were validated. Compare each against:
+   - Current branch HEAD (`git rev-parse HEAD`)
+   - Current context SHA-256 (`sha256sum
+     .artifacts/implement/{issue-key}/01-context.md`, or "absent")
+   - Current plan SHA-256 (`sha256sum
+     .artifacts/implement/{issue-key}/02-plan.md`, or "absent")
+   - Current testplan SHA-256 (`sha256sum
+     .artifacts/implement/{issue-key}/testplan.md`, or "absent")
+
+   If any identity field does not match the current inputs (stale
+   report from before a re-ingest, branch change, AC change, or
+   gate addition), tell the user that `/validate` should be re-run.
+   Legacy reports without identity binding also require
+   re-validation.
 
    Additionally, check for unresolved gate applicability that may
    have been introduced by a re-ingest after the validation report
@@ -364,13 +378,16 @@ worktree:
    `Gate-Applicability: unresolved` context fallback.
    A cached `Overall: PASS` does not authorize publication when
    current gate applicability is unresolved.
-5. Re-read the current validation report's `## Result` section and
+2. Re-verify the validation report's identity binding: current
+   branch HEAD, context SHA-256, plan SHA-256, and testplan
+   SHA-256 must still match the `## Validated Identity` section.
+3. Re-read the current validation report's `## Result` section and
    require an unqualified `Overall: PASS`. If the report now shows
    `Overall: FAIL`, `Overall: PENDING`, a qualified PASS, or a
    missing result verdict, stop — a concurrent validation run may
    have replaced the report after Step 1. Do not rely on the
    Step 1 verdict alone.
-6. Reassess referenced mandatory evidence from the current
+4. Reassess referenced mandatory evidence from the current
 approved plan and validation inventory. For gates with an
 Evidence Reference in the plan, check that each mandatory
 reference still has a verified status using the original
