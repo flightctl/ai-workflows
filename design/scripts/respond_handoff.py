@@ -148,11 +148,29 @@ def read_text(path: Path) -> str:
         raise HandoffError(f"cannot read {path}: {exc}") from exc
 
 
+def _indexed_companions(root: Path) -> list[str]:
+    """Return local filenames of companion artifacts from validation-index.json."""
+    index_path = root / "validation-index.json"
+    if not index_path.is_file() or index_path.is_symlink():
+        return []
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+        return [art["local"] for art in data.get("artifacts", [])
+                if art.get("type") == "companion" and art.get("local")
+                and (root / art["local"]).is_file()
+                and not (root / art["local"]).is_symlink()]
+    except (json.JSONDecodeError, OSError, KeyError):
+        return []
+
+
 def bundle_files(root: Path) -> list[str]:
     """Return bundle-relative paths of design bundle files under ROOT."""
     found: list[str] = []
     for name in (DESIGN, TESTPLAN):
         if (root / name).is_file():
+            found.append(name)
+    for name in _indexed_companions(root):
+        if name not in found:
             found.append(name)
     stories = root / STORIES
     if stories.is_dir():
@@ -634,8 +652,25 @@ def _publish_target(artifact_dir: Path) -> dict | None:
     if not meta.is_file():
         return None
     data = json.loads(read_text(meta))
-    return {key: data.get(key) for key in
-            ("branch", "design_file_path", "testplan_file_path")}
+    target = {key: data.get(key) for key in
+              ("branch", "design_file_path", "testplan_file_path")}
+    dfp = target.get("design_file_path") or ""
+    feature_dir = str(Path(dfp).parent) if dfp else ""
+    index_path = artifact_dir / "validation-index.json"
+    if feature_dir and index_path.is_file() and not index_path.is_symlink():
+        try:
+            idx = json.loads(index_path.read_text(encoding="utf-8"))
+            companions = {}
+            for art in idx.get("artifacts", []):
+                local = art.get("local", "")
+                pub = art.get("published_as", "")
+                if local and pub and art.get("type") == "companion":
+                    companions[local] = f"{feature_dir}/{pub}"
+            if companions:
+                target["companions"] = companions
+        except (json.JSONDecodeError, OSError):
+            pass
+    return target
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -700,9 +735,12 @@ def _destination_tip(repo: Path, raw_url: str, branch: str) -> str | None:
 
 
 def _published_paths(target: dict) -> dict:
-    return {rel: path for rel, path in (
+    paths = {rel: path for rel, path in (
         (DESIGN, target.get("design_file_path")),
         (TESTPLAN, target.get("testplan_file_path"))) if path}
+    for local, published in (target.get("companions") or {}).items():
+        paths[local] = published
+    return paths
 
 
 def _tree_hash(repo: Path, rev: str, path: str) -> str | None:

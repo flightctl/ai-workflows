@@ -758,7 +758,8 @@ keep the pending record. Act on `status` exactly once:
   `publish` (`write` or `delete`) with the steps below, commit, run
   `publication ... committed`, then `publication ... push`.
 
-If `publish` lists `{design_file_path}`:
+If the `publish` set contains any artifact paths (design, testplan,
+or companion):
 
 **Sync all validation artifacts to the docs repo.**
 

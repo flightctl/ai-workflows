@@ -704,5 +704,169 @@ class TestCommitBoundary(Base):
         self.assertFalse((self.art / "respond-publish.json").exists())   # unpublished design
 
 
+COMPANION = """# HW Validation
+
+#### TC-NFR3-01: Stress test
+
+Expected: system stable under load.
+"""
+COMPANION_EDITED = """# HW Validation
+
+#### TC-NFR3-01: Updated stress test
+
+Expected: system stable under sustained load for 48 hours.
+"""
+
+
+class TestCompanionArtifact(Base):
+    """Companion-only changes must flow through snapshot, commit, and publication."""
+
+    def setUp(self):
+        super().setUp()
+        (self.art / "04-hw-validation.md").write_text(COMPANION)
+        index = {"version": 1, "artifacts": [
+            {"local": "04-testplan.md", "published_as": "testplan.md", "type": "testplan"},
+            {"local": "04-hw-validation.md", "published_as": "hw-validation.md",
+             "type": "companion", "purpose": "HW", "audience": "QE"},
+        ]}
+        (self.art / "validation-index.json").write_text(json.dumps(index))
+        meta = {
+            "branch": "design/FEAT-123",
+            "design_file_path": "v1/my-feature/design.md",
+            "testplan_file_path": "v1/my-feature/testplan.md",
+        }
+        (self.art / "publish-metadata.json").write_text(json.dumps(meta))
+
+    def _init_docs_repo(self):
+        """Create a local bare+work git repo pair with published content."""
+        import subprocess
+        self.bare_repo = self.root / "docs-bare"
+        self.docs_repo = self.root / "docs-work"
+        subprocess.run(["git", "init", "--bare", str(self.bare_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(self.bare_repo), str(self.docs_repo)],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.email", "test@test.local"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "config",
+                        "user.name", "Test"], check=True, capture_output=True)
+        feature = self.docs_repo / "v1" / "my-feature"
+        feature.mkdir(parents=True)
+        (feature / "design.md").write_text(DESIGN)
+        (feature / "testplan.md").write_text(TESTPLAN)
+        (feature / "hw-validation.md").write_text(COMPANION)
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m", "init"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "checkout", "-b",
+                        "design/FEAT-123"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "push", "-u", "origin",
+                        "design/FEAT-123"], check=True, capture_output=True)
+
+    def test_snapshot_includes_companion(self):
+        result = self.snapshot()
+        self.assertIn("04-hw-validation.md", result["files"],
+                      "snapshot must include indexed companion artifact")
+
+    def test_companion_only_commit_records_change(self):
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "42",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", rh.redact_url(str(self.bare_repo)))
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        result = json.loads(out)
+        self.assertIn("04-hw-validation.md", result["written"],
+                      "companion-only change must appear in written list")
+        self.assertTrue(result["pending_publication"],
+                        "published design with companion change must create pending publication")
+        pending = json.loads((self.art / "respond-publish.json").read_text())
+        expected_pub = "v1/my-feature/hw-validation.md"
+        pub_set = pending.get("files", {})
+        self.assertIn("04-hw-validation.md", pub_set,
+                      "pending files must include companion local name")
+        # Design and primary should NOT appear if unchanged
+        self.assertNotIn("03-design.md", pub_set,
+                         "unchanged design must not be in pending files")
+        self.assertNotIn("04-testplan.md", pub_set,
+                         "unchanged primary must not be in pending files")
+
+    def test_companion_only_publication_committed_accepts_correct_commit(self):
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "42",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", rh.redact_url(raw_url))
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        # Create a docs commit with ONLY the companion change
+        feature = self.docs_repo / "v1" / "my-feature"
+        (feature / "hw-validation.md").write_text(COMPANION_EDITED)
+        subprocess.run(["git", "-C", str(self.docs_repo), "add",
+                        "v1/my-feature/hw-validation.md"],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-123: companion update"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "committed",
+                             "--docs-repo", str(self.docs_repo),
+                             "--sha", sha)
+        self.assertEqual(code, 0, f"publication committed failed: {err}")
+        result = json.loads(out)
+        self.assertEqual(result["state"], "committed")
+
+    def test_publication_committed_rejects_extra_path(self):
+        import subprocess
+        self._init_docs_repo()
+        self.snapshot()
+        self.cand("04-hw-validation.md").write_text(COMPANION_EDITED)
+        raw_url = str(self.bare_repo)
+        code, _, err = run("commit", "--artifact-dir", str(self.art),
+                           "--staging", str(self.staging),
+                           "--comment-id", "42",
+                           "--docs-repo", str(self.docs_repo),
+                           "--push-remote", "origin",
+                           "--push-url", rh.redact_url(raw_url))
+        self.assertEqual(code, 0, err)
+        # Create a commit with EXTRA paths (should be rejected)
+        feature = self.docs_repo / "v1" / "my-feature"
+        (feature / "hw-validation.md").write_text(COMPANION_EDITED)
+        (feature / "design.md").write_text(DESIGN + "\nextra\n")
+        subprocess.run(["git", "-C", str(self.docs_repo), "add", "."],
+                       check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-123: too many paths"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, _, err = run("publication", "--artifact-dir", str(self.art),
+                           "committed",
+                           "--docs-repo", str(self.docs_repo),
+                           "--sha", sha)
+        self.assertNotEqual(code, 0, "extra-path commit must be rejected")
+
+    def test_legacy_no_index_still_works(self):
+        """Without validation-index.json, behavior is unchanged."""
+        (self.art / "validation-index.json").unlink()
+        result = self.snapshot()
+        self.assertNotIn("04-hw-validation.md", result["files"])
+        self.assertIn("04-testplan.md", result["files"])
+
+
 if __name__ == "__main__":
     unittest.main()
