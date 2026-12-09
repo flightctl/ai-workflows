@@ -1146,6 +1146,126 @@ class TestProductionPublicationPath(Base):
         self.assertEqual(local_index, CUSTOM_INDEX,
                          "local validation-index.json must be unchanged")
 
+    def test_full_production_path_primary_only(self):
+        """Full production path: custom primary edit with unchanged companion.
+
+        This is the regression that the diagnostic exposed: before the fix,
+        _published_paths keyed the primary by TESTPLAN ("04-testplan.md")
+        instead of the actual indexed primary ("04-security-tests.md"),
+        causing prepare to return local-only with an empty publish set.
+        """
+        import subprocess, shutil
+        self._init_docs_repo()
+
+        # 1. Snapshot
+        snap = self.snapshot()
+        self.assertIn("04-security-tests.md", snap["files"])
+        self.assertIn("04-hw-validation.md", snap["files"])
+
+        # 2. Edit ONLY the custom primary in staging candidate
+        self.cand("04-security-tests.md").write_text(CUSTOM_PRIMARY_EDITED)
+
+        # 3. Commit boundary
+        raw_url = str(self.bare_repo)
+        push_url = rh.redact_url(raw_url)
+        code, out, err = run("commit", "--artifact-dir", str(self.art),
+                             "--staging", str(self.staging),
+                             "--comment-id", "88",
+                             "--docs-repo", str(self.docs_repo),
+                             "--push-remote", "origin",
+                             "--push-url", push_url)
+        self.assertEqual(code, 0, f"commit failed: {err}")
+        result = json.loads(out)
+        self.assertIn("04-security-tests.md", result["written"],
+                      "custom primary must be in written list")
+        self.assertNotIn("04-hw-validation.md", result["written"],
+                         "unchanged companion must not be written")
+        self.assertTrue(result["pending_publication"])
+        # Verify pending has custom primary in files, not 04-testplan.md
+        pending = json.loads((self.art / "respond-publish.json").read_text())
+        self.assertIn("04-security-tests.md", pending["files"],
+                      "pending files must include the custom primary")
+        self.assertNotIn("04-testplan.md", pending["files"],
+                         "pending files must not have hardcoded testplan name")
+        # Verify target carries primary_local
+        self.assertEqual(pending["target"].get("primary_local"),
+                         "04-security-tests.md",
+                         "target must carry primary_local for custom-named primary")
+
+        # 4. Publication prepare (the production pre-write gate)
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "prepare", "--docs-repo", str(self.docs_repo))
+        self.assertEqual(code, 0, f"prepare failed: {err}")
+        status = json.loads(out)
+        self.assertEqual(status["status"], "pending-publish",
+                         "prepare must return pending-publish (not local-only)")
+
+        # 5. Use the publish set for scoped docs write
+        publish_set = status["publish"]
+        primary_pub_path = "v2/my-feature/security-tests.md"
+        self.assertIn(primary_pub_path, publish_set,
+                      "publish set must include custom primary's published path")
+        self.assertEqual(publish_set[primary_pub_path], "write")
+        # Companion and design must NOT be in the publish set
+        self.assertNotIn("v2/my-feature/design.md", publish_set)
+        self.assertNotIn("v2/my-feature/hw-validation.md", publish_set)
+
+        # Copy exactly the files in the publish set
+        for docs_path, action in publish_set.items():
+            if action == "write":
+                paths_map = rh._published_paths(pending["target"])
+                local_map = {v: k for k, v in paths_map.items()}
+                local_name = local_map.get(docs_path)
+                self.assertIsNotNone(local_name,
+                                     f"publish path {docs_path} must map to a local file")
+                src = self.art / local_name
+                dst = self.docs_repo / docs_path
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(src), str(dst))
+                subprocess.run(["git", "-C", str(self.docs_repo), "add", docs_path],
+                               check=True, capture_output=True)
+
+        # 6. Create docs commit
+        subprocess.run(["git", "-C", str(self.docs_repo), "commit", "-m",
+                        "Design FEAT-456: update custom primary"],
+                       check=True, capture_output=True)
+        sha = subprocess.run(["git", "-C", str(self.docs_repo), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+
+        # 7. Verify with publication committed
+        code, out, err = run("publication", "--artifact-dir", str(self.art),
+                             "committed", "--docs-repo", str(self.docs_repo),
+                             "--sha", sha)
+        self.assertEqual(code, 0, f"publication committed failed: {err}")
+        self.assertEqual(json.loads(out)["state"], "committed")
+
+        # 8. Assert exact staged/committed paths — ONLY the primary changed
+        diff_out = subprocess.run(
+            ["git", "-C", str(self.docs_repo), "diff", "--name-only", f"{sha}^", sha],
+            check=True, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(diff_out, primary_pub_path,
+                         "docs commit must touch only the custom primary published path")
+
+        # 9. Assert unchanged files at docs repo
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/design.md").read_text(), DESIGN,
+            "design must be unchanged")
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/security-tests.md").read_text(),
+            CUSTOM_PRIMARY_EDITED,
+            "custom primary must have the edited content")
+        self.assertEqual(
+            (self.docs_repo / "v2/my-feature/hw-validation.md").read_text(),
+            COMPANION,
+            "companion must be unchanged")
+        # Published index and local index must be unchanged
+        pub_index = json.loads(
+            (self.docs_repo / "v2/my-feature/validation-index.json").read_text())
+        self.assertEqual(pub_index["primary_testplan"], "security-tests.md")
+        self.assertEqual(
+            json.loads((self.art / "validation-index.json").read_text()),
+            CUSTOM_INDEX)
+
 
 class TestIndexPreflight(Base):
     """Negative cases: invalid index, mapping drift, non-file index.

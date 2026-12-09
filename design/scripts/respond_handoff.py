@@ -352,12 +352,15 @@ def load_handoff(artifact_dir: Path) -> dict:
 def published_stale(data: dict, published: str | None) -> list[str]:
     """Stale entries for edits rendered on a recovered published testplan."""
     recovered = data.get("recovered") or {}
-    if not isinstance(recovered, dict) or TESTPLAN not in recovered:
+    if not isinstance(recovered, dict) or not recovered:
         return []
-    if not published or not Path(published).is_file():
-        return [f"{TESTPLAN} (published copy not supplied)"]
-    if sha256_text(read_text(Path(published))) != recovered[TESTPLAN]:
-        return [f"{TESTPLAN} (published copy changed)"]
+    # The recovered key is the actual primary testplan name (may differ
+    # from the TESTPLAN constant when a validation index is present).
+    for rel, digest in recovered.items():
+        if not published or not Path(published).is_file():
+            return [f"{rel} (published copy not supplied)"]
+        if sha256_text(read_text(Path(published))) != digest:
+            return [f"{rel} (published copy changed)"]
     return []
 
 
@@ -722,7 +725,9 @@ def _publish_target(artifact_dir: Path) -> dict | None:
         for art in indexed:
             local = art.get("local", "")
             pub = art.get("published_as", "")
-            if local and pub and art.get("type") == "companion":
+            if art.get("type") == "testplan" and local and local != TESTPLAN:
+                target["primary_local"] = local
+            elif local and pub and art.get("type") == "companion":
                 companions[local] = f"{feature_dir}/{pub}"
         if companions:
             target["companions"] = companions
@@ -791,9 +796,10 @@ def _destination_tip(repo: Path, raw_url: str, branch: str) -> str | None:
 
 
 def _published_paths(target: dict) -> dict:
+    primary_key = target.get("primary_local", TESTPLAN)
     paths = {rel: path for rel, path in (
         (DESIGN, target.get("design_file_path")),
-        (TESTPLAN, target.get("testplan_file_path"))) if path}
+        (primary_key, target.get("testplan_file_path"))) if path}
     for local, published in (target.get("companions") or {}).items():
         paths[local] = published
     return paths
@@ -875,10 +881,11 @@ def cmd_commit(args: argparse.Namespace) -> dict:
         if not remote_base:
             raise HandoffError(f"branch {target['branch']} not found at the push "
                                f"destination {push_url}", EXIT_STALE)
-        if (TESTPLAN in recovered and target.get("testplan_file_path")
-                and (TESTPLAN in writes or TESTPLAN in removals)):
+        primary_key = target.get("primary_local", TESTPLAN)
+        if (primary_key in recovered and target.get("testplan_file_path")
+                and (primary_key in writes or primary_key in removals)):
             shown = _git(repo, "show", f"{remote_base}:{target['testplan_file_path']}")
-            if shown.returncode != 0 or sha256_text(shown.stdout) != recovered[TESTPLAN]:
+            if shown.returncode != 0 or sha256_text(shown.stdout) != recovered[primary_key]:
                 raise HandoffError(
                     "the published testplan changed since it was recovered; the "
                     "staged bundle is kept — recover it again and re-confirm",
@@ -985,7 +992,8 @@ def _publication_status(artifact_dir: Path, docs_repo: str | None,
               "blocked": []}
     blocked = result["blocked"]
     current = _publish_target(artifact_dir) or {}
-    if (pending.get("files", {}).get(TESTPLAN, "") is None
+    primary_key = target.get("primary_local", TESTPLAN)
+    if (pending.get("files", {}).get(primary_key, "") is None
             and current.get("testplan_file_path") is None):
         current = {**current, "testplan_file_path": target.get("testplan_file_path")}
     if current != target:
@@ -1220,8 +1228,10 @@ def cmd_publication(args: argparse.Namespace) -> dict:
                            + ", ".join(open_ids))
     pending = _load_pending(artifact_dir)
     metadata_cleaned = False
-    deleted_path = (pending.get("target") or {}).get("testplan_file_path")
-    if pending.get("files", {}).get(TESTPLAN, "") is None and deleted_path:
+    p_target = pending.get("target") or {}
+    deleted_path = p_target.get("testplan_file_path")
+    p_primary = p_target.get("primary_local", TESTPLAN)
+    if pending.get("files", {}).get(p_primary, "") is None and deleted_path:
         # The approved, verified testplan deletion is final: drop only the
         # recorded testplan path from the publish metadata (idempotent).
         meta_path = artifact_dir / "publish-metadata.json"
