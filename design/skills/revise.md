@@ -562,55 +562,20 @@ Read and follow `../../_shared/recipes/render-provenance-footer.md` with
 `WORKFLOW=design`, `ISSUE_KEY={issue-key}`,
 `TARGET_FILE="{docs_repo_path}/{design_file_path}"`.
 
-**Testplan docs-repo sync:**
-
-**Skip all testplan sync steps below if any of these are true:**
-- `04-testplan.md` does not exist and `publish-metadata.json` does not
-  contain a `testplan_file_path` field (no testplan anywhere)
-- `04-testplan.md` exists but `publish-metadata.json` does NOT contain
-  `testplan_file_path` (testplan was created after initial publish) —
-  note to the user: "Testplan exists locally but was not included in
-  the original publish. Re-run `/publish` to include it in the docs
-  repo."
-
 **If `04-testplan.md` does NOT exist but `publish-metadata.json`
 contains `testplan_file_path`** (testplan was removed during revision),
-remove the published testplan only when the user requested the testplan
-deletion in this revision (or approved it in a consumed handoff). If
-the published testplan state (see `../coverage-impact-gate.md`) is
-`recovered` or `unavailable` and this revision applied no testplan
-change or deletion, leave the published testplan untouched — no copy
-and no `git rm` — and continue. If the local file is missing for any other
-reason, stop and ask the user; never infer removal from a missing local
-file. With that approval,
-remove it from the docs repo if it is still tracked:
-
-Check whether the file is tracked:
-
-```bash
-git -C "{docs_repo_path}" ls-files --error-unmatch "{testplan_file_path}"
-```
-
-- If exit 0 (file is tracked), remove it:
-
-```bash
-git -C "{docs_repo_path}" rm "{testplan_file_path}"
-```
-
-- If exit 1 with "did not match any file(s) known to git" (file is not
-  tracked — already deleted by another process), skip the `git rm`.
-- If any other non-zero exit (unexpected git error), stop and report
-  the error to the user. Do not proceed with metadata cleanup until the
-  error is resolved.
-
-In either case, remove `testplan_file_path` from `publish-metadata.json`.
+the sync recipe handles removal only when the user requested the
+testplan deletion in this revision (or approved it in a consumed
+handoff). If the published testplan state (see `../coverage-impact-gate.md`)
+is `recovered` or `unavailable` and this revision applied no testplan
+change or deletion, leave the published testplan untouched; never infer
+removal from a missing local file. The recipe will
+remove it from the docs repo if it is still
+tracked: only after explicit user approval.
 
 **If `04-testplan.md` exists and `publish-metadata.json` contains
-`testplan_file_path`**, copy the testplan to the docs repo:
-
-```bash
-cp ".artifacts/design/{issue-key}/04-testplan.md" "{docs_repo_path}/{testplan_file_path}"
-```
+`testplan_file_path`**, copy the testplan to the docs repo via
+the sync recipe.
 
 Stage the design file independently of artifact existence:
 

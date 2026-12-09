@@ -768,7 +768,6 @@ context, following symlinks). Each fresh shell must re-resolve this
 independently:
 
 ```bash
-# SKILL_DIR: set by the agent to this skill file's canonical directory
 VALIDATION_INDEX_SCRIPT="$(realpath "${SKILL_DIR}/../scripts/validation_index.py")" || { echo "Cannot resolve ../scripts/validation_index.py" >&2; exit 1; }
 ```
 
@@ -787,7 +786,9 @@ handles: build CURRENT set, snapshot PREVIOUS state, removal
 preflight (including empty-set retirement approval), validate
 current set, create directory, copy artifacts, update published
 index, remove retired artifacts, and update publish-metadata.
-Do not duplicate those steps inline.
+Do not duplicate those steps inline. The recipe writes only
+the paths in the `publish` set from the pending record when one
+exists; it does not infer removal from a missing local file.
 
 **After the recipe's APPLY phase completes**, copy the design
 document and render provenance. The recipe's APPLY created the
@@ -807,57 +808,21 @@ Stage the design file independently of artifact existence:
 git -C "{docs_repo_path}" add "{design_file_path}"
 ```
 
-**Skip testplan docs-repo sync if any of these are true:**
-- `04-testplan.md` does not exist AND `publish-metadata.json` does not
-  contain a `testplan_file_path` field (no testplan anywhere)
-- `publish-metadata.json` does not contain a `testplan_file_path` field
-  (testplan was never published — changes are applied locally only; re-run
-  `/publish` to include the testplan in the docs repo)
-
-The testplan follows only the `publish` set, whose paths come from the
-pending record — not from the current `publish-metadata.json`. Below,
-`{published_testplan_path}` is the testplan path listed there. If the
-published testplan state (see `../coverage-impact-gate.md`) is
-`recovered` or `unavailable` and `publish` does not list it, leave the
-published testplan untouched — no copy and no `git rm`. Never infer a
-removal from a missing local file.
+The testplan follows only the `publish` set from the pending record;
+the sync recipe above handles all validation artifact lifecycle per
+that set. If the published testplan state is `recovered` or `unavailable`
+and `publish` does not list it, leave the published testplan
+untouched — no copy and no removal. Never infer a removal
+from a missing local file.
 
 **If `publish` lists `{published_testplan_path}` as `delete`** (an
-approved deletion, also on a resumed round), remove it from the docs
-repo if it is still tracked:
-
-```bash
-git -C "{docs_repo_path}" ls-files --error-unmatch "{published_testplan_path}"
-```
-
-- If exit 0 (file is tracked), remove it:
-
-```bash
-git -C "{docs_repo_path}" rm "{published_testplan_path}"
-```
-
-- If exit 1 with "did not match any file(s) known to git" (file is not
-  tracked — already deleted by another process), skip the `git rm`.
-- If any other non-zero exit (unexpected git error), stop and report
-  the error to the user, keeping the pending record.
-
-Do not edit `publish-metadata.json` here. For a record that approved
-the testplan deletion, `publication ... clear` removes
-`testplan_file_path` only after it verified publication and the reply
-dispositions, on every success path.
-
-**If `publish` lists `{published_testplan_path}` as `write`**, copy the
-testplan to the docs repo:
-
-```bash
-cp ".artifacts/design/{issue-key}/04-testplan.md" "{docs_repo_path}/{published_testplan_path}"
-```
-
-```bash
-git -C "{docs_repo_path}" add "{published_testplan_path}"
-```
-
-Commit and push:
+approved deletion, also on a resumed round), the recipe removes it
+from the docs repo via
+`git -C "{docs_repo_path}" rm "{published_testplan_path}"`.
+**If `publish` lists `{published_testplan_path}` as `write`**, copy
+the testplan to the docs repo via the sync recipe.
+`publication ... clear` removes `testplan_file_path` only after it
+verified publication and the reply dispositions, on every success path.
 
 ```bash
 git -C "{docs_repo_path}" commit -m "Design {issue-key}: address review feedback"
