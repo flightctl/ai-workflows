@@ -1077,6 +1077,127 @@ class TestStructuredReport(unittest.TestCase):
         finally:
             shutil.rmtree(td)
 
+    def test_strict_trailing_paragraph_after_verdict_rejected(self):
+        """Overall: PASS followed by prose inside ## Result must fail
+        in strict mode.  Positive control: same report without the
+        trailing paragraph passes both ordinary and pre-PR gates."""
+        td = tempfile.mkdtemp()
+        try:
+            subprocess.run(["git", "init", td], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.email",
+                          "t@t.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.name",
+                          "T"], check=True, capture_output=True)
+            with open(os.path.join(td, "f.txt"), "w") as fh:
+                fh.write("x\n")
+            with open(os.path.join(td, ".gitignore"), "w") as fh:
+                fh.write(".artifacts/\n")
+            subprocess.run(["git", "-C", td, "add", "."], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "init"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            art = os.path.join(td, ".artifacts", "implement", "TEST-001")
+            os.makedirs(art, exist_ok=True)
+            ctx = os.path.join(art, "01-context.md")
+            plan = os.path.join(art, "02-plan.md")
+            with open(ctx, "w") as fh:
+                fh.write("# Context\n")
+            with open(plan, "w") as fh:
+                fh.write("# Plan\n")
+            import hashlib
+            ctx_sha = hashlib.sha256(open(ctx, "rb").read()).hexdigest()
+            plan_sha = hashlib.sha256(open(plan, "rb").read()).hexdigest()
+
+            def _identity_header():
+                return (
+                    "## Validated Identity\n\n"
+                    f"- **Branch HEAD:** {head}\n"
+                    f"- **Context SHA-256:** {ctx_sha}\n"
+                    f"- **Plan SHA-256:** {plan_sha}\n"
+                    "- **Testplan SHA-256:** absent\n\n"
+                )
+
+            report = os.path.join(art, "05-validation-report.md")
+
+            # --- Positive control: terminal Overall: PASS ---
+            with open(report, "w") as fh:
+                fh.write(
+                    _identity_header()
+                    + "## Result\n\n"
+                      "Automated test coverage: PASS\n\n"
+                      "Overall: PASS\n\n"
+                      "## Validated Commit\n\n"
+                    + f"{head}\n"
+                )
+            r_pos = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r_pos.returncode, 0,
+                            f"positive control must pass: {r_pos.stdout}")
+
+            # Pre-PR positive control via disposable bare remote
+            bare = tempfile.mkdtemp()
+            subprocess.run(["git", "clone", "--bare", td, bare],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "remote", "add",
+                           "test-remote", bare],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "checkout", "-b", "feat"],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "push", "test-remote",
+                           "feat"], check=True, capture_output=True)
+            r_pos_pr = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--expected-sha", head,
+                 "--remote", "test-remote", "--branch", "feat",
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r_pos_pr.returncode, 0,
+                            f"pre-PR positive control must pass: "
+                            f"{r_pos_pr.stdout}")
+
+            # --- Negative: trailing paragraph after Overall: PASS ---
+            with open(report, "w") as fh:
+                fh.write(
+                    _identity_header()
+                    + "## Result\n\n"
+                      "Automated test coverage: PASS\n\n"
+                      "Overall: PASS\n\n"
+                      "All acceptance criteria verified.\n\n"
+                      "## Validated Commit\n\n"
+                    + f"{head}\n"
+                )
+            r_neg = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r_neg.returncode, 1,
+                            "trailing paragraph must fail strict gate")
+            data_neg = json.loads(r_neg.stdout)
+            self.assertEqual(data_neg["gate"], "fail")
+            self.assertIn("not PASS", data_neg["reason"])
+
+            # Pre-PR also rejects
+            r_neg_pr = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--expected-sha", head,
+                 "--remote", "test-remote", "--branch", "feat",
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r_neg_pr.returncode, 1,
+                            "pre-PR must also reject trailing paragraph")
+            data_neg_pr = json.loads(r_neg_pr.stdout)
+            self.assertEqual(data_neg_pr["gate"], "fail")
+
+            subprocess.run(["rm", "-rf", bare], check=False)
+        finally:
+            shutil.rmtree(td)
+
 
 # ---------------------------------------------------------------------------
 # TestRunGate

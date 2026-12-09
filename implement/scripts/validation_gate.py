@@ -91,6 +91,7 @@ def parse_report(report_path):
     info = {
         "exists": False,
         "result_value": None,
+        "result_last_line": None,
         "validated_commit": None,
         "result_count": 0,
         "commit_count": 0,
@@ -127,6 +128,13 @@ def parse_report(report_path):
         _append_error(info, "multiple '## Result' sections found")
     else:
         body = result_matches[0]
+        # Record the actual last nonblank line of the Result body
+        # independently of the Overall: extraction.  The strict
+        # publication path uses this to verify the verdict is truly
+        # terminal — no trailing prose after the verdict.
+        _last = _last_nonempty_line(body)
+        if _last is not None:
+            info["result_last_line"] = _last
         # Structured reports end with an explicit "Overall: PASS" or
         # "Overall: FAIL" verdict line.  Use it when present; fall
         # back to the first nonempty line for simple PASS/FAIL
@@ -219,6 +227,16 @@ def _first_nonempty_line(text):
         if stripped:
             return stripped
     return None
+
+
+def _last_nonempty_line(text):
+    """Return the last non-empty stripped line, or None."""
+    last = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            last = stripped
+    return last
 
 
 def parse_identity(report_path):
@@ -494,17 +512,22 @@ def run_gate(report_path, check_identity=False):
     checks.append({"name": "report_format", "pass": True, "detail": "ok"})
 
     result_text = report["result_value"] or ""
+    result_last = report.get("result_last_line") or ""
     # Structured reports: require the unqualified terminal verdict
     # "Overall: PASS" — no trailing text.  Simple reports (no
     # "Overall:" prefix): accept "PASS" at a word boundary.
     # In strict publication mode (check_identity), require Overall:
     # as the terminal nonblank line — no simple-report fallback.
+    # Both the extracted verdict and the actual last nonblank line
+    # of ## Result must be exactly "Overall: PASS".
     if check_identity and not result_text.startswith("Overall:"):
         is_pass = False
     elif result_text.startswith("Overall:"):
         is_pass = result_text == "Overall: PASS"
     else:
         is_pass = bool(re.match(r'^PASS(?:\s|$)', result_text))
+    if is_pass and check_identity and result_last != "Overall: PASS":
+        is_pass = False
     checks.append({"name": "result_pass", "pass": is_pass,
                     "detail": f"result: {result_text[:80]}"
                               if result_text else "empty"})
