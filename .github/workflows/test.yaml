@@ -14,6 +14,16 @@ permissions:
   contents: read
 
 jobs:
+  rebase-stack-tests:
+    name: Rebase Stack Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash rebase-stack/scripts/test_preflight.sh
+      - run: bash rebase-stack/scripts/test_push_guard.sh
+
   installer-tests:
     name: Installer Tests
     runs-on: ubuntu-24.04
@@ -47,6 +57,15 @@ jobs:
           persist-credentials: false
       - run: bash .github/scripts/test-aiw-update.sh
 
+  editorial-scan-tests:
+    name: Editorial Scan Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s _shared/tests/editorial_scan -p 'test_*.py' -v
+
   unit-tests:
     name: Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
@@ -66,5 +85,7 @@ jobs:
       - run: python3 -m unittest discover -s sizing/scripts -p 'test_*.py' -v
       - run: python3 -m unittest discover -s triage/scripts -p 'test_*.py' -v
       - run: python3 -m unittest discover -s skills/report-bug/scripts -p 'test_*.py' -v
+      - run: python3 -m unittest discover -s skills/docs-handoff/scripts -p 'test_*.py' -v
       - run: python3 -m unittest discover -s design/scripts -p 'test_*.py' -v
       - run: python3 -m unittest discover -s cve-fix/scripts -p 'test_*.py' -v
+      - run: python3 -m unittest discover -s implement/scripts -p 'test_*.py' -v

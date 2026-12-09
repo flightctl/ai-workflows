@@ -38,7 +38,19 @@ Read these files:
 
 If the plan doesn't exist, tell the user that `/plan` should be run first.
 
-### Step 2: Determine Starting Point
+### Step 2: Refresh Dependency Status
+
+Read and follow `../../_shared/recipes/refresh-dependencies.md` with:
+
+| Parameter | Value |
+|-----------|-------|
+| CONTEXT_FILE | `.artifacts/implement/{issue-key}/01-context.md` |
+
+After the refresh, note which dependencies have Merged = **Unknown** or
+Merged = **No**. These are used for task-level prerequisite checks in
+Step 4.
+
+### Step 3: Determine Starting Point
 
 Check the plan for task completion status:
 - Tasks with **Status:** `Done` are complete — skip them
@@ -51,6 +63,70 @@ name and Local Base. Then check the current branch:
 ```bash
 git branch --show-current
 ```
+
+**Recover an interrupted task before changing branches or syncing.** If
+`.artifacts/implement/{issue-key}/.task-checkpoint` does not exist, follow
+normal branch setup below. Otherwise, read the checkpoint as data and
+verify all of the following before deleting it or resuming work:
+
+- The recorded task number and title identify exactly one task in
+  `02-plan.md`. The recorded parent and tree are full Git object IDs
+  resolving to a commit and a tree, respectively.
+- The recorded branch matches both the plan and the current branch.
+  Detached HEAD is not a match.
+- `git status` succeeds and shows no in-progress merge, rebase,
+  cherry-pick, revert, or unresolved conflicts.
+
+On a failed check, unreadable or malformed record, or ambiguous match,
+stop and report the blocker; preserve the checkpoint and user changes.
+If the matching task is `Done`, verify the checkpoint's `sync_commit`
+field before removing it: the field must be present exactly once (not
+duplicated or ambiguous) and non-empty. Verify it is exactly one full
+canonical commit object ID for the current repository by running
+`git rev-parse --verify --end-of-options "${sync_commit}^{commit}"`;
+the command must succeed and return the exact stored value — if the
+output differs, the stored value is an abbreviated ID, a ref name, a
+tag, or a non-commit object, and must be rejected. Then run
+`git merge-base --is-ancestor {sync_commit} HEAD` to confirm the task
+commit is still reachable from the current branch. If the ancestry
+check succeeds (exit 0), remove the checkpoint and continue with
+normal branch setup. If the ancestry check reports non-ancestor
+(exit 1), preserve the checkpoint and stop for user confirmation —
+the task commit is no longer on the branch. If either command errors
+or the `sync_commit` field is missing, ambiguous, empty, or not a
+valid full commit ID, preserve the checkpoint and stop for user
+confirmation; do not treat a check error as proof of absence or
+presence. Ancestry verification confirms reachability at this point;
+it is not proof against later reverts. Older `Pending` checkpoints
+without a `sync_commit` field retain their existing recovery path;
+this ancestry check applies only to the `Done` cleanup route.
+Otherwise, it must be the first `Pending` task; stop
+and keep the record if it is not. Honor both Step 4 pre-task gates before
+resuming: a pending scope decision still routes to `/revise`, and an
+unmet prerequisite still requires the confirmation specified in Step 4.
+
+Run `git status --porcelain=v1 --untracked-files=normal` and stop if it
+fails. Ignore `.artifacts/` paths for this status check, as in Step 3 of
+`validate.md`. Use the checkpoint to distinguish two cases:
+
+- **HEAD is still the recorded parent:** Verify that the index tree from
+  `git write-tree` matches the recorded tree, that the reviewed task delta
+  is still staged, and that there are no unstaged or untracked changes
+  outside `.artifacts/`. If so, skip the remaining branch setup below
+  and Steps 4a–4f; resume at Step 4g using the existing checkpoint. Do
+  not rerun earlier task steps or rewrite the checkpoint.
+- **HEAD has changed:** Verify that the implementation worktree is clean
+  and HEAD is a single-parent commit with the recorded parent and tree.
+  Inspect only the commit headers from `git cat-file -p HEAD` to count
+  parents; verify the object IDs using `git rev-parse HEAD^ HEAD^{tree}`.
+  If verified, record the full HEAD SHA and skip the remaining branch
+  setup below and Steps 4a–4g; resume directly at Step 4h without asking
+  for commit approval again or creating another commit.
+
+If either case cannot be verified, stop and ask the user to confirm how
+to proceed. Do not search for a similar commit, overwrite the checkpoint,
+or redo the task. This includes history changed by a later sync or amend
+when the exact parent/tree proof is no longer present.
 
 If the user is already on a feature branch (not `main`, `master`, or the
 plan's Local Base branch), ask whether to use the current branch or create the
@@ -133,7 +209,7 @@ git merge origin/{local-base}
 ```
 
 If conflicts occur during either operation, follow the same conflict
-handling as Step 3h (stop, show conflicts, offer to resolve, proceed
+handling as Step 4h (stop, show conflicts, offer to resolve, proceed
 only with user approval).
 
 Verify the starting point:
@@ -142,11 +218,26 @@ Verify the starting point:
 git log --oneline -5
 ```
 
-### Step 3: Execute Tasks
+### Step 4: Execute Tasks
 
-Before starting any task, check `02-plan.md` for a `## Pending Scope
-Decision` section or an unmerged prerequisite dependency blocking the
-current task. If found, stop and recommend `/revise`.
+Before starting any task:
+
+1. Check `02-plan.md` for a `## Pending Scope Decision` section. If
+   found, stop and recommend `/revise`.
+
+2. **Prerequisite dependency gate.** For each dependency in the
+   `01-context.md` Dependencies table with Merged = **Unknown** or
+   Merged = **No**, check whether the current task references that
+   dependency's issue key (in the task's description, Files, What, Why,
+   or commit-message fields).
+
+   - **Match found (prerequisite):** pause and ask the user whether to
+     proceed. The dependency's code may not be on the target branch yet,
+     so the task may be working against APIs or types that are
+     unavailable.
+   - **No match (advisory):** warn once at the start of `/code` that
+     advisory dependencies are unresolved, then continue. Do not repeat
+     the warning for each task.
 
 For each task in the plan, follow this cycle. **The ordering is
 intentional and must be followed: tests before implementation.** Write
@@ -158,14 +249,14 @@ tests rather than the behavioral contract. If a task's Files section
 lists both test files and implementation files, always create or modify
 the test files before the implementation files.
 
-#### 3a: Read Affected Files
+#### 4a: Read Affected Files
 
 Before making any changes, read:
 - Every file listed in the task's "Files" section
 - Existing test files in the same package (to match patterns)
 - Any interfaces or types referenced by the task
 
-#### 3b: Write Tests FIRST
+#### 4b: Write Tests FIRST
 
 Write tests that define the behavioral contracts for this task:
 
@@ -183,9 +274,9 @@ Write tests that define the behavioral contracts for this task:
 6. **Name tests after the contract they validate,** not after bugs
    discovered during development.
 
-#### 3c: Write Implementation (after tests exist)
+#### 4c: Write Implementation (after tests exist)
 
-Write the production code that makes the tests from 3b pass:
+Write the production code that makes the tests from 4b pass:
 
 1. Follow existing code patterns in the package
 2. Match naming conventions, error handling style, and documentation patterns
@@ -233,7 +324,7 @@ Write the production code that makes the tests from 3b pass:
    function signature, narrates the development history, or couples
    documentation to the current call graph is a defect, not documentation.
 
-#### 3d: Run Tests
+#### 4d: Run Tests
 
 Look up the test commands from the **Pre-PR Checks** section of
 `01-context.md`. Each entry has a purpose label (e.g., "unit test",
@@ -247,7 +338,7 @@ Fix any failures before proceeding.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
-#### 3e: Lint and Format
+#### 4e: Lint and Format
 
 Before committing, run the fast quality checks on the files changed by
 this task. Look up the lint and format commands from the **Pre-PR Checks**
@@ -269,37 +360,78 @@ any remaining issues once all tasks are complete and the code compiles.
 Do not run the full validation suite here — save expensive checks
 (full test suite, coverage analysis, integration tests) for `/validate`.
 
-#### 3f: Code Review
+#### 4f: Code Review
 
-Stage the task's changes first — the review and commit steps both
-operate on the staged diff:
+Stage the task's changes first:
 
 ```bash
 git add {specific files}
 ```
 
-Run the self-review gate on the staged changes.
+**Pin the snapshot before review.** Before running any review gate,
+capture the exact state to be certified:
+
+```bash
+git rev-parse HEAD          # reviewed_parent
+git write-tree              # reviewed_tree
+git branch --show-current   # must match plan branch
+```
+
+Stop on any capture or command error; report and preserve staged work.
+Verify the branch matches the plan and the task matches the current
+task number. The review below uses the frozen diff
+`git diff {reviewed_parent} {reviewed_tree}` so its acceptance
+certifies this immutable pair, independent of subsequent live staging.
+
+Run the self-review gate on the pinned snapshot.
 
 Read and follow `../../_shared/recipes/self-review-gate.md` with these
 parameters:
 
 | Parameter | Value |
 |-----------|-------|
-| DIFF_COMMAND | `git diff --cached` |
+| DIFF_COMMAND | `git diff {reviewed_parent} {reviewed_tree}` |
 | MAX_ROUNDS | `1` |
 | CONTEXT_FILES | `.artifacts/implement/{issue-key}/01-context.md`, `.artifacts/implement/{issue-key}/02-plan.md` (if they exist) |
 | SUPPLEMENTARY_CRITERIA | None |
 
+For this gate and every re-review in Step 4f, a review tool is suitable
+only if it can review the pinned snapshot. A tool that only examines
+live files or the live index cannot clear this gate; use the recipe's
+subagent or inline review for the pinned diff instead. For file context,
+read the versions in `reviewed_tree` (or `reviewed_parent` for a
+deleted file), not the live worktree. Run any additional
+repository-required checks as well. On a failed diff or file read, stop
+and report the blocker.
+
 If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user before committing.
 
-If the gate made code fixes, re-stage the affected files, then re-run
-the task-scoped tests (Step 3c) and fast quality checks (Step 3d) to
-verify the fixes. Only proceed to commit once checks pass. Note any
-dismissed findings in the implementation report (Discoveries section)
-so there is a paper trail. If a self-review fix touches files or
-interfaces outside the baseline, run the scope baseline comparison
-below before applying the expanded fix.
+If the gate made code fixes, its internal re-review of the original
+frozen diff cannot certify the new state. Regardless of the gate's
+re-review result when fixes were made: re-run the task-scoped tests
+(Step 4d) and fast quality checks (Step 4e) to verify the fixes; if
+any check modified files (e.g. a formatter), re-run the task-scoped
+tests to confirm the final state passes. Once the required checks pass
+and all mutating operations finish, stage only the intended final task
+edits — including any formatter
+changes to those files — and verify the staged bytes are the tested
+version (no worktree-vs-index delta for those files). Capture a new
+pair:
+
+```bash
+git write-tree              # new reviewed_tree (HEAD unchanged)
+```
+
+Update `reviewed_tree` to the new value and re-run the self-review gate
+with `DIFF_COMMAND` = `git diff {reviewed_parent} {reviewed_tree}`.
+This final pass must accept the entire new frozen snapshot with no
+fixes (no-drift requirement). If the final pass reports FLAG or makes
+further edits, stop and report the blocker; do not loop beyond the
+existing fix bound. Note any dismissed findings in the implementation
+report (Discoveries section) so there is a paper trail. If a
+self-review fix touches files or interfaces outside the baseline, run
+the scope baseline comparison below before applying the expanded fix.
 
 **Scope baseline comparison:**
 
@@ -331,16 +463,24 @@ does, verify each mapped TC ID before proceeding to commit:
    Steps, and Expected Results sections). If any of these sections is
    missing, stop and report the testplan as malformed — do not attempt
    to reconcile against an incomplete test case.
-2. Verify that a test exists (written in Step 3b or a prior task)
+2. Verify that a test exists (written in Step 4b or a prior task)
    whose assertions validate the Expected Results described in the
    test case. The match is behavioral, not textual — the test must
    exercise the described scenario and assert the described outcomes.
    The test may use project-specific assertion mechanisms (e.g.,
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 3b), run
-   it (Step 3d), run the fast quality checks (Step 3e), stage the new
-   files (`git add`), re-run the review gate, then re-check.
+   sufficient assertion depth, write the missing test (Step 4b), run
+   it (Step 4d), run the fast quality checks (Step 4e); if any check
+   modified files, re-run Step 4d (same sequencing as the gate-fix
+   path above). Once the required checks pass and all mutating
+   operations finish, stage only the intended final task edits — new
+   tests and any formatter changes to
+   already-staged task files — and verify the staged bytes match the
+   tested version (same worktree-vs-index check as the gate-fix
+   path). Repeat the pinned snapshot review above for the entire new
+   staged diff, including the same handling if review makes fixes,
+   and re-check the mapped TC IDs.
 
 This is a hard gate — the task cannot proceed to commit until every
 mapped TC ID has coverage. A TC ID may be treated as N/A only if the
@@ -356,9 +496,79 @@ mappings but `testplan.md` is missing, unreadable, or malformed (no
 parseable TC IDs), stop and report the inconsistency — the plan
 references a testplan that the code phase cannot use.
 
-#### 3g: Commit
+**Post-review drift check.** After all review gates in this step pass,
+verify that the pinned pair has not drifted: `git rev-parse HEAD` must
+equal `reviewed_parent`, `git write-tree` must equal `reviewed_tree`,
+and `git branch --show-current` must equal the captured active branch.
+On mismatch or command error, stop, report, and preserve staged work;
+require re-review of the new state. The
+`reviewed_parent`, `reviewed_tree`, and verified branch are passed to
+Step 4g as the accepted proof for this task.
 
-The changes are already staged from Step 3f. Create the commit:
+#### 4g: Commit
+
+Determine which path applies before referencing review state:
+
+**Fresh task (no checkpoint from Step 3).**
+
+The `reviewed_parent`, `reviewed_tree`, and verified branch from
+Step 4f are the accepted proof for this task. If approval is required,
+request it and wait before proceeding. If approval is denied or remains
+pending, stop and leave the task `Pending`.
+
+After approval, verify the state has not changed: run
+`git rev-parse HEAD` and `git write-tree` and confirm they equal
+`reviewed_parent` and `reviewed_tree` respectively; confirm the current
+branch matches the plan. If any value differs, the staged content is
+not the content that was reviewed: stop, leave the task `Pending`,
+preserve the user's working-tree changes, and require the new staged
+diff to go through Step 4f review (and renewed approval when required)
+before retrying. Do not silently re-stage, unstage, substitute a
+different snapshot, or create a checkpoint for the unreviewed state.
+
+Atomically write a checkpoint to
+`.artifacts/implement/{issue-key}/.task-checkpoint` with these fields,
+using the `reviewed_parent` and `reviewed_tree` values from Step 4f
+(never fresh reads from the live index):
+
+```text
+task: {task-number}: {task-title}
+branch: {branch-name}
+parent: {reviewed_parent}
+tree: {reviewed_tree}
+```
+
+Re-read the checkpoint and verify the fields match the accepted Step 4f
+values. Stop on any failed check or write; do not replace an existing
+checkpoint.
+
+**Staged resume (checkpoint exists from Step 3).**
+
+Step 3 already verified the checkpoint and skipped Steps 4a–4f; the
+checkpoint is the only proof for this task. If approval is required,
+request it and wait. After approval, repeat the Step 3 staged-state
+checks including branch verification: `git rev-parse HEAD` must equal
+the checkpoint `parent`, `git write-tree` must equal the checkpoint
+`tree`, and the current branch must match the checkpoint `branch`. On
+mismatch, leave the task `Pending`, preserve the checkpoint and user
+changes, and require the new staged diff to go through Step 4f review
+and renewed approval; do not auto-stage, replace the checkpoint, or
+restart without asking. If the existing checkpoint differs from the
+expected state, stop and ask the user before any restart.
+
+**Both paths — final pre-commit check.**
+
+Immediately before attempting the commit, verify that
+`git rev-parse HEAD` equals the checkpoint `parent`, `git write-tree`
+equals the checkpoint `tree`, and the current branch matches the
+checkpoint `branch`. This check applies on every attempt, including
+each retry. On mismatch, leave the task `Pending`, preserve the
+checkpoint and user changes, and require the new staged diff to go
+through Step 4f review and renewed approval before retrying. No commit
+on errors or mismatch; no auto-restaging or replacing an existing
+checkpoint; no lost user changes. A changed snapshot requires
+deliberate re-review and fresh approval where needed. Then create the
+commit:
 
 ```bash
 git commit -m "{issue-key}: {task description}"
@@ -374,10 +584,19 @@ message must:
 - Be independently meaningful (someone reading `git log` should understand
   what this commit does)
 
-If the commit fails (e.g., rejected by pre-commit hooks), diagnose and
-fix the issue before proceeding to the sync step.
+If the commit command fails, diagnose the error and keep the task
+`Pending`. Retry only after re-verifying the unchanged checkpoint and
+the final pre-commit check, and honor the approval requirement before
+each attempt. If a hook or fix changes the index or branch state, stop
+and report the mismatch for user review; do not overwrite the
+checkpoint or retry with unreviewed changes.
 
-#### 3h: Sync with Base
+Before proceeding to Step 4h, verify that the new HEAD satisfies the
+single-parent and tree checks from Step 3 and record its full SHA. If
+verification fails, stop with the task `Pending` and the checkpoint
+intact. Staging the changes does not satisfy this step.
+
+#### 4h: Sync with Base
 
 After committing, rebase onto the latest base branch to keep subsequent
 tasks building against head-of-line.
@@ -411,8 +630,12 @@ Check whether new commits exist on the base branch:
 git rev-list --count HEAD..origin/{local-base}
 ```
 
-If the count is 0, no new upstream commits exist — skip the rebase and
-test re-run, and proceed directly to Step 3i.
+If the count command fails, report the error and stop. Do not infer the
+base is current from missing output.
+
+If the count is 0, skip the base update. For a task not resumed from a
+checkpoint, proceed directly to Step 4i. For a resumed task, re-run the
+task's tests on current HEAD before proceeding.
 
 If new commits exist, sync the branch with the base. Check whether a
 PR has already been created by looking for
@@ -434,7 +657,7 @@ git merge origin/{local-base}
 
 If the operation applies cleanly, re-run the task's tests to confirm
 the committed work still passes against the updated base. If tests
-fail, diagnose using the failure routing in Step 4.
+fail, diagnose using the failure routing in Step 5.
 
 **If there are conflicts:**
 
@@ -446,17 +669,43 @@ fail, diagnose using the failure routing in Step 4.
 5. After resolution, run `git rebase --continue` or commit the merge
    resolution as appropriate, then re-run the task's tests
 
-#### 3i: Update Plan
+For any task resumed from a checkpoint, proceed to Step 4i only after the
+task's tests pass on current HEAD. If the tests fail or are interrupted,
+leave the task `Pending` and keep the checkpoint. Use Step 5 to diagnose
+failures.
+
+#### 4i: Update Plan
+
+**Record post-sync commit.** Before changing the task status, verify
+that the original task, branch, parent and tree fields still match the
+checkpoint verified for this task. Capture the full current post-sync
+commit ID on the verified branch after Step 4h completes, using
+`git rev-parse --verify HEAD^{commit}`. If the matching checkpoint has
+no `sync_commit`, add it by atomically replacing the record without
+changing the original proof fields. If it already has exactly one valid
+`sync_commit` equal to that HEAD, reuse it unchanged: a previous run
+may have stopped before writing `Done`. On duplicate, invalid, or
+different values, stop and preserve the record rather than overwriting
+it. Re-read the record and confirm all original fields, exactly one
+matching `sync_commit`, and unchanged HEAD and branch before marking
+the task `Done`. On any failed check or write, report and keep the task
+`Pending` and checkpoint intact.
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
+
+Re-read `02-plan.md` and verify the matching task is now `Done`. Keep
+the checkpoint on any failure. Only after confirming the write, remove
+the checkpoint for that task; if interrupted before removal, Step 3
+verifies the `sync_commit` ancestry before retiring a `Done`
+checkpoint.
 
 Update the status immediately after each task, not in bulk at the end.
 This is the checkpoint that allows the session to resume correctly if
 interrupted — if status updates are batched and the session breaks
 before the batch, re-invocation will redo completed work.
 
-### Step 4: Diagnostic Failure Routing
+### Step 5: Diagnostic Failure Routing
 
 When tests fail, diagnose **where** the problem is before fixing:
 
@@ -468,7 +717,7 @@ When tests fail, diagnose **where** the problem is before fixing:
 | **Existing code has a bug** | Pre-existing issue revealed by new tests | Note in implementation report — do not fix unless it blocks the story |
 | **Environment issue** | Test infrastructure unavailable, missing dependency | Report to user — this is not a code problem |
 
-### Step 5: Deviation Rules
+### Step 6: Deviation Rules
 
 During implementation, you may encounter unexpected situations:
 
@@ -480,9 +729,9 @@ During implementation, you may encounter unexpected situations:
 | Story guidance contradicts current codebase state | **Stop and ask the user** | Required |
 | Implementation is significantly simpler than planned | Note in report, continue | Auto |
 | Implementation is significantly more complex than planned | **Stop and ask the user** — the story may need re-scoping | Required |
-| Material scope expansion (baseline comparison) | **Record and pause** per Step 3f scope baseline comparison. Do not bypass via commit, validate, or publish. | Required |
+| Material scope expansion (baseline comparison) | **Record and pause** per Step 4f scope baseline comparison. Do not bypass via commit, validate, or publish. | Required |
 
-### Step 6: Write Reports
+### Step 7: Write Reports
 
 After all tasks are complete (or if interrupted), write:
 

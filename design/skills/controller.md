@@ -62,6 +62,7 @@ the source repo (this directory should be gitignored in the source repo):
 | PR description | `08-pr-description.md` | `/publish` |
 | Publish metadata | `publish-metadata.json` | `/publish` |
 | Review responses | `09-review-responses.md` | `/respond` |
+| Respond handoff | `respond-handoff.json` | `/respond` (deferred bundle; consumed and removed by `/revise`) |
 | Jira sync manifest | `sync-manifest.json` | `/sync` |
 
 ### Docs repo configuration
@@ -121,7 +122,7 @@ Research is in brackets because it is conditional — not every design needs it.
 - `/decompose` completed → recommend `/revise` for user review of the decomposition
 - `/revise` completed (user satisfied) → recommend `/publish`, or another `/revise` round
 - `/publish` completed → recommend `/respond` when review comments arrive
-- `/respond` completed → recommend another `/respond` round, or `/sync` if approved
+- `/respond` completed → recommend another `/respond` round, or `/sync` if approved. If `respond-handoff.json` is pending, recommend `/revise` first and do not recommend `/decompose`, `/publish`, or `/sync` until the handoff is consumed, superseded, or abandoned
 - `/sync` completed → workflow is done
 
 **When to recommend `/research`:**
@@ -153,7 +154,9 @@ Other options:
 subagent review with up to 2 fix-and-re-review rounds. Running it right
 after `/draft` pays that cost once as a design-validation step — but if the
 design changes substantially during `/revise` or `/respond`, the controller
-recommends re-running `/decompose` from scratch, paying that cost again.
+recommends re-running `/decompose`, which rebuilds the plan against
+preserved existing identities rather than discarding artifacts, paying
+that cost again.
 Whether this is worth it depends on how much churn the design is likely to
 see, which varies per feature.
 

@@ -7,6 +7,7 @@ This file provides guidance to AI coding assistants when working with this repos
 This repository contains reusable AI coding workflows and focused skills that can be installed globally or per-project in any environment (Cursor, Claude Code, Gemini, Codex). Each package is a self-contained directory with structured markdown files that AI agents can read and execute.
 
 **Current simple skills:**
+- **docs-handoff** — Post-delivery documentation handoff for a single [DOCS] Jira issue with evidence gathering and enrichment
 - **gh-stack** — Manages stacked PRs with gh-stack (creation, viewing, editing, push, submit, sync, rebase, merge, checkout)
 - **report-bug** — Configurable, evidence-based Jira Bug reporting with explicit confirmation
 
@@ -18,7 +19,7 @@ This repository contains reusable AI coding workflows and focused skills that ca
 - **design** — Design-and-decompose workflow (ingest, research, draft, decompose, revise, publish, respond, sync)
 - **docs-writer** — Documentation creation workflow (gather, plan, draft, validate, apply, mr)
 - **e2e** — Story-to-tests workflow for [QE] stories (ingest, plan, revise, code, validate, publish, respond)
-- **implement** — Story-to-code workflow (ingest, plan, revise, code, validate, publish, respond)
+- **implement** — Story-to-code workflow (ingest, plan, revise, code, review, validate, publish, respond)
 - **ui-implement** — Story-to-code workflow for UI/front-end [UI] stories (ingest, plan, revise, code, validate, publish, respond)
 - **kcs** — KCS Solution article workflow (gather, draft, validate, handoff)
 - **prd** — Requirements-to-PRD workflow (ingest, clarify, draft, revise, publish, respond)
@@ -95,10 +96,13 @@ _shared/
     capture-provenance-event.md   # Append session-local provenance on doc-mutating phases
     e2e-coverage-policy.md        # E2E test coverage policy discovery and resolution (used by ui-implement)
     phase-override-resolution.md  # Project-level phase override lookup and activation
+    editorial-consistency-scan.md # Approval-driven editorial resolution for PRD/design docs (used by prd, design)
     record-manual-edit.md         # Tier 3 manual-edit attribution (wraps capture recipe)
     render-provenance-footer.md   # Render durable footer into docs-repo markdown before commit
     self-review-gate.md           # Pre-PR self-review quality gate (used by bugfix, implement, e2e, cve-fix)
     validation-gate.md            # Pre-commit build/test/lint discovery gate (used by bugfix)
+  tests/
+    editorial_scan/               # Editorial scan tests, replay harness, and test-only fixtures
 ```
 
 Recipes are self-contained, parameterized procedures that packages reference via relative path (e.g., `../../_shared/recipes/self-review-gate.md` from a workflow phase). Workflows and simple skills may also reference shared files from guidelines, phases, references, templates, prompts, scripts, and other behavioral files — all such references count as consumers for the shared-file cascade (see Package Versioning). The **prd** and **design** workflows use the provenance recipes on `/draft`, `/revise`, `/respond` (capture) and `/publish` plus docs-sync paths (render). The **ux-design** workflow uses them on `/handoff`, `/revise`, `/respond` (capture) and `/publish` plus `/respond` (render). See `_shared/provenance-schema.md` for the published footer format.
@@ -221,6 +225,22 @@ Bump each discovered consuming package's `SKILL.md` version (PATCH increment).
 Include the version bump in the same commit as the behavioral change.
 Do not make a separate commit for the version bump.
 
+### AI attribution
+
+Every commit containing AI-generated or AI-assisted changes must include an
+attribution trailer, e.g.:
+
+```text
+Assisted-by: Codex
+```
+
+Any other AI tool may be named in the trailer.
+
+Acceptable trailer keys are `Assisted-by`, `Generated-by`, and `Made-with`.
+Use the name of the tool that assisted the change. Do not use
+`Co-Authored-By` for AI tools. Add the trailer to every relevant commit, not
+only to the pull-request description.
+
 ## Installation
 
 Install with `./install.sh <target>` (targets: `cursor`, `claude`, `gemini`,
@@ -248,6 +268,7 @@ ai-workflows/
 │   └── recipes/
 │       ├── capture-provenance-event.md
 │       ├── e2e-coverage-policy.md   # E2E test coverage policy discovery/resolution
+│       ├── editorial-consistency-scan.md  # Approval-driven editorial resolution
 │       ├── phase-override-resolution.md  # Project-level phase override lookup
 │       ├── record-manual-edit.md
 │       ├── render-provenance-footer.md
@@ -272,6 +293,10 @@ ai-workflows/
 ├── triage/
 ├── ui-design/
 ├── skills/                    # Focused skills (auto-discovered via SKILL.md)
+│   ├── docs-handoff/
+│   │   ├── SKILL.md
+│   │   ├── references/
+│   │   └── scripts/
 │   ├── gh-stack/
 │   │   ├── SKILL.md
 │   │   └── references/
@@ -295,5 +320,5 @@ ai-workflows/
 When a workflow or simple skill invokes commands that could affect shared systems:
 - **Git operations**: Always verify with `git status` before destructive operations
 - **PR/MR creation**: Confirm branch and base before pushing
-- **Jira writes**: cve-fix `/close`, design `/sync`, ui-design `/sync`, sizing `/apply`, and `report-bug` may write to Jira; all require explicit approval. `report-bug` may create only the fully previewed issue and approved follow-up links/attachments
+- **Jira writes**: cve-fix `/close`, design `/sync`, ui-design `/sync`, sizing `/apply`, `report-bug`, and `docs-handoff` may write to Jira; all require explicit approval. `report-bug` may create only the fully previewed issue and approved follow-up links/attachments. `docs-handoff` may add only approved PR Remote Links and eligible metadata to the target DOCS issue
 - **Documentation changes**: Run Vale validation before applying changes to repository files
