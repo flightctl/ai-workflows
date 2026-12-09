@@ -5763,7 +5763,12 @@ class TestPublisherCachedPassBypassGuard(unittest.TestCase):
                 content = (self._repo_root() / path).read_text(
                     encoding="utf-8")
                 confirm_pos = content.find("Confirm with the user")
+                # Match either the shared-script push or the
+                # direct git push (implement uses the latter after
+                # the validation_gate.py integration).
                 push_pos = content.find("push --remote origin")
+                if push_pos < 0:
+                    push_pos = content.find("git push --no-follow-tags")
                 self.assertGreater(confirm_pos, 0)
                 self.assertGreater(push_pos, confirm_pos)
                 between = content[confirm_pos:push_pos]
