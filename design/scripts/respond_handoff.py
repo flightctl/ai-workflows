@@ -165,8 +165,17 @@ def _resolve_indexed_artifacts(root: Path) -> list[dict] | None:
     Returns the artifact list from resolve_artifacts() on success, None
     when no index exists (legacy/no-artifact layout), and raises
     HandoffError on a present-but-invalid index.
+
+    Fail closed: a path that exists but is not a regular file (directory,
+    dangling symlink, device node) is a present-but-invalid index, not a
+    missing one — it must not fall through to legacy behavior.
     """
     index_path = root / "validation-index.json"
+    if index_path.is_symlink():
+        raise HandoffError("validation-index.json is a symlink (not allowed)")
+    if index_path.exists() and not index_path.is_file():
+        raise HandoffError(
+            "validation-index.json exists but is not a regular file")
     if not index_path.is_file():
         return None
     vi = _load_vi()
@@ -174,6 +183,29 @@ def _resolve_indexed_artifacts(root: Path) -> list[dict] | None:
         return vi.resolve_artifacts(root)
     except vi.ValidationIndexError as exc:
         raise HandoffError(f"validation-index.json is invalid: {exc}") from exc
+
+
+def _index_digest(root: Path) -> str | None:
+    """SHA-256 of the raw validation-index.json at *root*, or None."""
+    index_path = root / "validation-index.json"
+    if not index_path.is_file():
+        return None
+    return sha256_text(read_text(index_path))
+
+
+def _primary_testplan_name(root: Path) -> str:
+    """Return the actual primary testplan filename for *root*.
+
+    When a valid validation-index.json exists, its ``primary_testplan``
+    field names the primary.  Otherwise (legacy or no-artifact), the
+    default ``04-testplan.md`` is used.
+    """
+    indexed = _resolve_indexed_artifacts(root)
+    if indexed is not None:
+        for art in indexed:
+            if art.get("type") == "testplan":
+                return art.get("local", TESTPLAN)
+    return TESTPLAN
 
 
 def bundle_files(root: Path) -> list[str]:
@@ -350,20 +382,21 @@ def cmd_snapshot(args: argparse.Namespace) -> dict:
     files = bundle_files(artifact_dir)
     contents = {rel: read_text(artifact_dir / rel) for rel in files}
     record = {rel: sha256_text(text) for rel, text in contents.items()}
-    for rel in (TESTPLAN,):
+    primary = _primary_testplan_name(artifact_dir)
+    for rel in (primary,):
         record.setdefault(rel, None)  # absent at snapshot, not removed
     unavailable, recovered = [], {}
-    if record[TESTPLAN] is None and published_testplan(artifact_dir):
+    if record[primary] is None and published_testplan(artifact_dir):
         if args.recovered_testplan:
             text = read_text(Path(args.recovered_testplan))
             if not text.strip():
                 raise HandoffError("--recovered-testplan is empty; a recovery "
                                    "counts only after a successful read of the "
                                    "current published testplan")
-            contents[TESTPLAN] = text
-            recovered[TESTPLAN] = sha256_text(text)
+            contents[primary] = text
+            recovered[primary] = sha256_text(text)
         else:
-            unavailable.append(TESTPLAN)
+            unavailable.append(primary)
     elif args.recovered_testplan:
         raise HandoffError("--recovered-testplan applies only to a published "
                            "testplan that is missing locally")
@@ -374,12 +407,15 @@ def cmd_snapshot(args: argparse.Namespace) -> dict:
             target.write_text(text, encoding="utf-8")
         base = staging / "baseline" / rel
         base.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+    idx_digest = _index_digest(artifact_dir)
     manifest = {"schema": SCHEMA, "files": record,
-                "unavailable": unavailable, "recovered": recovered}
+                "unavailable": unavailable, "recovered": recovered,
+                "index_digest": idx_digest}
     atomic_write(staging / "baseline.json",
                  json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return {"staging": str(staging), "files": record,
-            "unavailable": unavailable, "recovered": recovered}
+            "unavailable": unavailable, "recovered": recovered,
+            "index_digest": idx_digest}
 
 
 def published_testplan(artifact_dir: Path) -> bool:
@@ -410,6 +446,14 @@ def _load_staging(artifact_dir: Path, staging: Path) -> dict:
         raise HandoffError(
             "canonical files changed after the snapshot (a write happened "
             "before the commit boundary): " + ", ".join(stale), EXIT_STALE)
+    # Index drift: the validation-index.json must not change between
+    # snapshot and commit.  A changed digest means the artifact mapping
+    # is no longer the one the snapshot recorded.
+    recorded_idx = manifest.get("index_digest")
+    current_idx = _index_digest(artifact_dir)
+    if recorded_idx != current_idx:
+        raise HandoffError(
+            "validation-index.json changed after the snapshot", EXIT_STALE)
     return manifest
 
 
@@ -845,6 +889,7 @@ def cmd_commit(args: argparse.Namespace) -> dict:
                    "comment_ids": [str(c) for c in (args.comment_id or [])],
                    "replied": [],
                    "supersedes_handoff": args.supersedes_handoff,
+                   "index_digest": _index_digest(artifact_dir),
                    "files": {**{rel: sha256_text(_strip_footer(text))
                                 for rel, text in writes.items()},
                              **{rel: None for rel in removals}},
@@ -880,6 +925,49 @@ def _save_pending(artifact_dir: Path, pending: dict) -> None:
                  json.dumps(pending, indent=2, sort_keys=True) + "\n")
 
 
+def _verify_published_mapping(artifact_dir: Path, repo: Path,
+                              target: dict, pending: dict) -> list[str]:
+    """Pre-write gate: verify published mapping at the trusted docs root.
+
+    When the pending publication has an ``index_digest`` (indexed
+    artifacts), use the existing ``resolve_published_artifacts``
+    resolver to confirm that the published artifact set at the docs
+    root matches the pending target's companion/testplan paths.
+
+    For legacy or non-indexed publications this is a no-op (returns []).
+    """
+    if not pending.get("index_digest"):
+        return []                                 # legacy or no index
+    dfp = target.get("design_file_path") or ""
+    if not dfp:
+        return []
+    feature_path = str(Path(dfp).parent)
+    docs_feature = repo / feature_path
+    if not docs_feature.is_dir():
+        return []        # first publish: no existing published artifacts
+    try:
+        vi = _load_vi()
+        published_arts = vi.resolve_published_artifacts(
+            docs_feature, docs_root=repo)
+    except Exception as exc:                      # noqa: BLE001
+        return [f"published mapping verification failed: {exc}"]
+    # Build expected published filenames from the pending target
+    expected_pub = set()
+    tp_path = target.get("testplan_file_path")
+    if tp_path:
+        expected_pub.add(Path(tp_path).name)
+    for _local, pub_path in (target.get("companions") or {}).items():
+        expected_pub.add(Path(pub_path).name)
+    # Build actual published filenames from the resolver
+    actual_pub = {a.get("file") for a in published_arts}
+    if actual_pub != expected_pub:
+        return [
+            "published validation artifact set does not match the pending "
+            f"target (expected {sorted(expected_pub)}, "
+            f"found {sorted(actual_pub)})"]
+    return []
+
+
 def _publication_status(artifact_dir: Path, docs_repo: str | None,
                         fetch: bool = False) -> dict:
     pending = _load_pending(artifact_dir)
@@ -906,6 +994,12 @@ def _publication_status(artifact_dir: Path, docs_repo: str | None,
         if content_hash(artifact_dir / rel) != digest:
             blocked.append(f"local {rel} does not match the saved content"
                            + (" (partial save)" if pending.get("state") == "saving" else ""))
+    # Index drift: the validation-index.json mapping must not change
+    # between the commit save and the publication action.
+    recorded_idx = pending.get("index_digest")
+    current_idx = _index_digest(artifact_dir)
+    if recorded_idx != current_idx:
+        blocked.append("validation-index.json changed since the save")
     if not expected:
         result["status"] = "blocked" if blocked else "local-only"
         return result
@@ -978,6 +1072,16 @@ def _publication_status(artifact_dir: Path, docs_repo: str | None,
         result["status"] = "blocked"
         return result
     if head == remote_tip:
+        # Checkout is current — verify published mapping before allowing
+        # writes.  This is the pre-write gate: use the existing resolver
+        # to confirm the published artifact set at the trusted docs root
+        # matches the pending target's expectation.
+        mapping_problems = _verify_published_mapping(
+            artifact_dir, repo, target, pending)
+        if mapping_problems:
+            blocked.extend(mapping_problems)
+            result["status"] = "blocked"
+            return result
         result["status"] = "pending-publish"
     elif head and is_ancestor(head, remote_tip):
         result.update(status="pending-publish", behind=True)
