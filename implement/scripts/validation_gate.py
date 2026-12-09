@@ -311,25 +311,43 @@ def verify_identity(report_path, identity):
                             f"missing {key} — run /validate")
 
         if recorded == "absent":
-            # Genuinely absent optional input — verify file really
-            # does not exist.
-            if os.path.isfile(filepath):
+            # Genuinely absent optional input — verify the file truly
+            # does not exist.  Use lstat so only FileNotFoundError
+            # counts as absent; other failures (permission, I/O) are
+            # not evidence of absence.
+            try:
+                os.lstat(filepath)
+            except FileNotFoundError:
+                checks.append({"name": f"identity_{key}", "pass": True,
+                               "detail": f"{filename} still absent"})
+                continue
+            except OSError as exc:
                 checks.append({"name": f"identity_{key}", "pass": False,
-                               "detail": (f"{filename} exists but was "
-                                          f"absent at validation")})
-                return checks, (f"identity mismatch: {filename} now exists "
-                                f"but was absent at validation — "
-                                f"run /validate")
-            checks.append({"name": f"identity_{key}", "pass": True,
-                           "detail": f"{filename} still absent"})
+                               "detail": f"cannot stat {filename}: {exc}"})
+                return checks, (f"cannot verify absence of {filename}: "
+                                f"{exc} — run /validate")
+            # lstat succeeded — something exists at the path
+            checks.append({"name": f"identity_{key}", "pass": False,
+                           "detail": (f"{filename} exists but was "
+                                      f"absent at validation")})
+            return checks, (f"identity mismatch: {filename} now exists "
+                            f"but was absent at validation — "
+                            f"run /validate")
         else:
-            if not os.path.isfile(filepath):
+            try:
+                os.lstat(filepath)
+            except FileNotFoundError:
                 checks.append({"name": f"identity_{key}", "pass": False,
                                "detail": (f"{filename} not found but was "
                                           f"present at validation")})
                 return checks, (f"identity mismatch: {filename} missing "
                                 f"but was present at validation — "
                                 f"run /validate")
+            except OSError as exc:
+                checks.append({"name": f"identity_{key}", "pass": False,
+                               "detail": f"cannot stat {filename}: {exc}"})
+                return checks, (f"cannot verify identity: {filename} "
+                                f"stat error — run /validate")
             current = _sha256_file(filepath)
             if current is None:
                 checks.append({"name": f"identity_{key}", "pass": False,
@@ -479,7 +497,11 @@ def run_gate(report_path, check_identity=False):
     # Structured reports: require the unqualified terminal verdict
     # "Overall: PASS" — no trailing text.  Simple reports (no
     # "Overall:" prefix): accept "PASS" at a word boundary.
-    if result_text.startswith("Overall:"):
+    # In strict publication mode (check_identity), require Overall:
+    # as the terminal nonblank line — no simple-report fallback.
+    if check_identity and not result_text.startswith("Overall:"):
+        is_pass = False
+    elif result_text.startswith("Overall:"):
         is_pass = result_text == "Overall: PASS"
     else:
         is_pass = bool(re.match(r'^PASS(?:\s|$)', result_text))
@@ -544,6 +566,29 @@ def run_gate(report_path, check_identity=False):
                     "head": head, "validated_commit": validated,
                     "checks": checks}
         checks.append({"name": "identity_parse", "pass": True,
+                        "detail": "ok"})
+        # Branch HEAD from identity must match current HEAD and the
+        # validated commit (already verified equal above).
+        id_head = identity.get("branch_head")
+        if not id_head:
+            checks.append({"name": "identity_branch_head", "pass": False,
+                            "detail": "report missing Branch HEAD field"})
+            return {"gate": "fail",
+                    "reason": "identity binding incomplete: "
+                              "missing Branch HEAD — run /validate",
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+        if id_head != head:
+            checks.append({"name": "identity_branch_head", "pass": False,
+                            "detail": f"identity HEAD={id_head}, "
+                                      f"current={head}"})
+            return {"gate": "fail",
+                    "reason": f"identity Branch HEAD ({id_head[:12]}) "
+                              f"does not match current HEAD ({head[:12]}) "
+                              f"— run /validate",
+                    "head": head, "validated_commit": validated,
+                    "checks": checks}
+        checks.append({"name": "identity_branch_head", "pass": True,
                         "detail": "ok"})
         id_checks, id_reason = verify_identity(report_path, identity)
         checks.extend(id_checks)

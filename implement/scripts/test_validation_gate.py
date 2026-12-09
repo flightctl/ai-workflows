@@ -776,6 +776,26 @@ class TestStructuredReport(unittest.TestCase):
                 capture_output=True, text=True, cwd=td)
             self.assertEqual(r1.returncode, 0,
                             f"gate with identity must pass: {r1.stdout}")
+            # Pre-PR gate with identity PASSES (before mutation)
+            bare = tempfile.mkdtemp()
+            subprocess.run(["git", "clone", "--bare", td, bare],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "remote", "add",
+                           "test-remote", bare],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "checkout", "-b", "feat"],
+                          check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "push", "test-remote", "feat"],
+                          check=True, capture_output=True)
+            r1b = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--expected-sha", head,
+                 "--remote", "test-remote", "--branch", "feat",
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r1b.returncode, 0,
+                            f"pre-PR gate must pass before mutation: "
+                            f"{r1b.stdout}")
             # --- Mutate ignored story input (Jira update scenario) ---
             with open(ctx, "w") as fh:
                 fh.write("# Context\nUpdated story — ACs changed\n")
@@ -801,17 +821,8 @@ class TestStructuredReport(unittest.TestCase):
             self.assertEqual(data3["gate"], "fail")
             self.assertIn("01-context.md", data3["reason"])
             self.assertIn("changed", data3["reason"])
-            # Pre-PR gate with identity also FAILS
-            bare = tempfile.mkdtemp()
-            subprocess.run(["git", "clone", "--bare", td, bare],
-                          check=True, capture_output=True)
-            subprocess.run(["git", "-C", td, "remote", "add",
-                           "test-remote", bare],
-                          check=True, capture_output=True)
-            subprocess.run(["git", "-C", td, "checkout", "-b", "feat"],
-                          check=True, capture_output=True)
-            subprocess.run(["git", "-C", td, "push", "test-remote", "feat"],
-                          check=True, capture_output=True)
+            # Pre-PR gate with identity also FAILS (bare/remote/branch
+            # already set up before mutation)
             r4 = subprocess.run(
                 [sys.executable, GATE_CLI, "--report", report,
                  "--expected-sha", head,
@@ -940,6 +951,129 @@ class TestStructuredReport(unittest.TestCase):
             data = json.loads(r.stdout)
             self.assertEqual(data["gate"], "fail")
             self.assertIn("testplan.md", data["reason"])
+        finally:
+            shutil.rmtree(td)
+
+    def test_strict_rejects_simple_pass_with_identity(self):
+        """In strict mode (--verify-identity), a simple 'PASS' result
+        without 'Overall:' prefix is rejected even when identity is
+        present."""
+        td = tempfile.mkdtemp()
+        try:
+            subprocess.run(["git", "init", td], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.email",
+                          "t@t.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.name",
+                          "T"], check=True, capture_output=True)
+            with open(os.path.join(td, "f.txt"), "w") as fh:
+                fh.write("x\n")
+            with open(os.path.join(td, ".gitignore"), "w") as fh:
+                fh.write(".artifacts/\n")
+            subprocess.run(["git", "-C", td, "add", "."], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "init"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            art = os.path.join(td, ".artifacts", "implement", "TEST-001")
+            os.makedirs(art, exist_ok=True)
+            ctx = os.path.join(art, "01-context.md")
+            plan = os.path.join(art, "02-plan.md")
+            with open(ctx, "w") as fh:
+                fh.write("# Context\n")
+            with open(plan, "w") as fh:
+                fh.write("# Plan\n")
+            import hashlib
+            ctx_sha = hashlib.sha256(open(ctx, "rb").read()).hexdigest()
+            plan_sha = hashlib.sha256(open(plan, "rb").read()).hexdigest()
+            report = os.path.join(art, "05-validation-report.md")
+            with open(report, "w") as fh:
+                fh.write(
+                    "## Validated Identity\n\n"
+                    f"- **Branch HEAD:** {head}\n"
+                    f"- **Context SHA-256:** {ctx_sha}\n"
+                    f"- **Plan SHA-256:** {plan_sha}\n"
+                    "- **Testplan SHA-256:** absent\n\n"
+                    "## Result\n\nPASS — all checks pass.\n\n"
+                    "## Validated Commit\n\n"
+                    f"{head}\n"
+                )
+            # Without --verify-identity: simple PASS accepted
+            r0 = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r0.returncode, 0,
+                            "simple PASS must pass without strict mode")
+            # WITH --verify-identity: simple PASS rejected
+            r1 = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r1.returncode, 1,
+                            "simple PASS must fail in strict mode")
+            data = json.loads(r1.stdout)
+            self.assertEqual(data["gate"], "fail")
+            self.assertIn("not PASS", data["reason"])
+        finally:
+            shutil.rmtree(td)
+
+    def test_strict_branch_head_mismatch_fails(self):
+        """Identity Branch HEAD that doesn't match current HEAD fails."""
+        td = tempfile.mkdtemp()
+        try:
+            subprocess.run(["git", "init", td], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.email",
+                          "t@t.local"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", td, "config", "user.name",
+                          "T"], check=True, capture_output=True)
+            with open(os.path.join(td, "f.txt"), "w") as fh:
+                fh.write("x\n")
+            with open(os.path.join(td, ".gitignore"), "w") as fh:
+                fh.write(".artifacts/\n")
+            subprocess.run(["git", "-C", td, "add", "."], check=True,
+                          capture_output=True)
+            subprocess.run(["git", "-C", td, "commit", "-m", "init"],
+                          check=True, capture_output=True)
+            head = subprocess.run(["git", "-C", td, "rev-parse", "HEAD"],
+                                 check=True, capture_output=True,
+                                 text=True).stdout.strip()
+            art = os.path.join(td, ".artifacts", "implement", "TEST-001")
+            os.makedirs(art, exist_ok=True)
+            ctx = os.path.join(art, "01-context.md")
+            plan = os.path.join(art, "02-plan.md")
+            with open(ctx, "w") as fh:
+                fh.write("# Context\n")
+            with open(plan, "w") as fh:
+                fh.write("# Plan\n")
+            import hashlib
+            ctx_sha = hashlib.sha256(open(ctx, "rb").read()).hexdigest()
+            plan_sha = hashlib.sha256(open(plan, "rb").read()).hexdigest()
+            # Use a fake old SHA for Branch HEAD
+            fake_head = "a" * 40
+            report = os.path.join(art, "05-validation-report.md")
+            with open(report, "w") as fh:
+                fh.write(
+                    "## Validated Identity\n\n"
+                    f"- **Branch HEAD:** {fake_head}\n"
+                    f"- **Context SHA-256:** {ctx_sha}\n"
+                    f"- **Plan SHA-256:** {plan_sha}\n"
+                    "- **Testplan SHA-256:** absent\n\n"
+                    "## Result\n\nOverall: PASS\n\n"
+                    "## Validated Commit\n\n"
+                    f"{head}\n"
+                )
+            r = subprocess.run(
+                [sys.executable, GATE_CLI, "--report", report,
+                 "--verify-identity"],
+                capture_output=True, text=True, cwd=td)
+            self.assertEqual(r.returncode, 1,
+                            "mismatched Branch HEAD must fail gate")
+            data = json.loads(r.stdout)
+            self.assertEqual(data["gate"], "fail")
+            self.assertIn("Branch HEAD", data["reason"])
         finally:
             shutil.rmtree(td)
 

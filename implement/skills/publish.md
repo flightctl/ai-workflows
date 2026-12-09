@@ -357,14 +357,15 @@ report → `/validate`. If exit code is 2 or other (script crash),
 report the raw stderr. Any non-zero exit blocks the push.
 
 The gate with `--verify-identity` enforces the unqualified
-`Overall: PASS` verdict and input-file identity binding — it will
-Re-read the current validation report's `## Result` section and
-require an unqualified `Overall: PASS`. If the report now shows
-`Overall: FAIL`, `Overall: PENDING`, a qualified PASS, or a
-missing result verdict, the gate fails — a concurrent validation
-run may have replaced the report after Step 1. Do not rely on the
-Step 1 verdict alone. A re-ingest that changed inputs also causes
-the gate to fail via identity mismatch.
+`Overall: PASS` verdict and input-file identity binding.
+Re-read the current validation report: the gate requires
+`Overall: PASS` as the terminal result line.
+If the report now shows `Overall: FAIL`, `Overall: PENDING`, a
+qualified PASS, or a missing result verdict, the gate fails — a
+concurrent validation run may have replaced the report after
+Step 1. Do not rely on the Step 1 verdict alone. A re-ingest
+that changed inputs also causes the gate to fail via identity
+mismatch.
 
 On success, verify the returned `head` and `validated_commit` both
 equal `{confirmed-sha}` from Step 3b, and that `git rev-parse HEAD`
