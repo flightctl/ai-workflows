@@ -406,16 +406,29 @@ fork's branch with the upstream parent. If `gh repo sync` fails, warn
 the user that fork sync failed and continue — this is best-effort
 during development. Staleness will be caught during `/validate`.
 
-Then, regardless of topology:
+Then resolve a **fresh pinned sync commit** using the same branch
+selection/pinning semantics as Step 2 — a targeted fetch that proves the branch
+and pins a new immutable SHA. Step 3g intentionally picks up newer base commits,
+so this is re-resolved each sync (not frozen to Step 2's commit):
 
 ```bash
-git fetch origin
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && sync_sha="$(git rev-parse FETCH_HEAD^{commit})"
 ```
+
+Use `sync_sha` only when **both** the targeted fetch and the `FETCH_HEAD^{commit}`
+resolution succeed. If either fails, use a verified explicit local head
+(`sync_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`) with a
+stated local-only caveat; if neither resolves, report the lack of a verifiable base
+and skip this sync (best-effort — staleness is caught in `/validate`). Never reuse
+a `sync_sha` from a prior task's sync and never fall back to a cached
+`origin/{local-base}` remote-tracking ref — resolve it fresh here. Use this
+`sync_sha` for the count and for the rebase/merge below.
 
 Check whether new commits exist on the base branch:
 
 ```bash
-git rev-list --count HEAD..origin/{local-base}
+git rev-list --count HEAD.."$sync_sha"
 ```
 
 If the count is 0, skip the rebase/merge and proceed to Step 3h.
@@ -435,18 +448,22 @@ Check whether a PR has already been created by looking for
 **If no PR exists yet**, rebase:
 
 ```bash
-git rebase origin/{local-base}
+git rebase "$sync_sha"
 ```
 
 **If a PR already exists**, merge instead:
 
 ```bash
-git merge origin/{local-base}
+git merge "$sync_sha"
 ```
 
 If the operation applies cleanly, re-run the task's tests to confirm
 they still pass against the updated base. If tests fail, diagnose using
-the failure routing in Step 3c.
+the failure routing in Step 3c. After a successful sync and before editing
+subsequent tests, compare the approved plan's Suite Placement and applicable
+conventions on the freshly synced `$sync_sha` (not Step 2's older `$base_sha`); if
+they drifted, apply Step 2's current reconciliation procedure (no new approval
+policy).
 
 **If there are conflicts:**
 
@@ -456,7 +473,11 @@ the failure routing in Step 3c.
 4. Proceed only after the user approves the resolution (or resolves it
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
-   resolution as appropriate, then re-run the task's tests
+   resolution as appropriate, then re-run the task's tests. As on the clean path,
+   before editing subsequent tests compare the approved plan's Suite Placement and
+   applicable conventions on the freshly synced `$sync_sha` (not Step 2's older
+   `$base_sha`); if they drifted, apply Step 2's current reconciliation procedure
+   (no new approval policy).
 
 #### 3h: Update Plan
 

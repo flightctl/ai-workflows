@@ -206,11 +206,19 @@ Typical checks for e2e test code (discovered, not hardcoded):
 
 ### Step 4: Anti-Pattern Check
 
-Using the base pinned in Step 2 (`$base_sha`), read the diff of all new test
-files:
+Capture the starting committed revision as the conservative review baseline
+**before reading** — so any fix committed within this step counts as changed for
+Step 8:
 
 ```bash
-git diff "$base_sha"...HEAD -- {test file paths from the plan}
+antipattern_rev="$(git rev-parse HEAD)"
+```
+
+Using the base pinned in Step 2 (`$base_sha`), read the diff of all new test files
+at that baseline:
+
+```bash
+git diff "$base_sha".."$antipattern_rev" -- {test file paths from the plan}
 ```
 
 Focus on the test files created or modified by this story — ignore
@@ -234,6 +242,10 @@ and re-run the affected tests.
 
 If no anti-patterns are found, record "No anti-patterns detected" in the
 validation report.
+
+`antipattern_rev` (captured before the read above) is the conservative baseline
+Step 8 compares against. Any anti-pattern fix committed in this step lands after
+it, so it stays in the Step 8 comparison; do not advance it to a post-fix HEAD.
 
 ### Step 5: Regression Check
 
@@ -259,8 +271,14 @@ If regressions are found:
 ### Step 6: Code Quality Review
 
 After automated checks pass, review the new test code for issues that
-automated tooling does not catch. Using the base pinned in Step 2 (`$base_sha`),
-run the self-review gate.
+automated tooling does not catch. Capture the starting committed revision as the
+conservative review baseline **before the gate first reads**:
+
+```bash
+quality_rev="$(git rev-parse HEAD)"
+```
+
+Using the base pinned in Step 2 (`$base_sha`), run the self-review gate.
 
 Read and follow `../../_shared/recipes/self-review-gate.md` with these
 parameters:
@@ -284,6 +302,14 @@ git add {fixed files}
 ```bash
 git commit -m "{issue-key}: address validation review findings"
 ```
+
+`quality_rev` (captured before the gate above) is the conservative baseline Step 8
+compares against. The shared gate repeats its own `DIFF_COMMAND` and may run FLAG
+and fix rounds; any fix the caller then commits lands after `quality_rev`, so it
+stays in the Step 8 comparison — an uncommitted or post-gate fix is not treated as
+already reviewed at a new commit. Because this gate skips the Step 4 anti-pattern
+criteria, Step 8 tracks `antipattern_rev` and `quality_rev` separately; do not
+advance either to a post-fix HEAD.
 
 ### Step 7: Acceptance Criteria Verification
 
@@ -480,6 +506,37 @@ checkpoint before the affected rows are actually verified on `$rev_sha`. If a
 further permitted repair advances HEAD during this reverification, run the
 existing re-pin / re-enumerate / conventions cycle and repeat the affected
 coverage and execution checks on the new final SHA before PASS.
+
+**Anti-pattern and quality reverification after late repairs.** A late permitted
+repair can introduce a test-quality or anti-pattern defect (for example a
+hardcoded wait) that execution still passes. Before PASS, recheck the affected
+**final committed** test code against the review revisions each phase recorded,
+using an explicit comparison to the immutable final `$rev_sha` — the **Step 4**
+anti-pattern criteria for paths changed since `antipattern_rev`, and the **Step 6**
+quality criteria for paths changed since `quality_rev` (Step 6 skips the Step 4
+criteria, so the two are tracked separately):
+
+```bash
+git diff --name-status -M "$antipattern_rev" "$rev_sha"
+git diff --name-status -M "$quality_rev" "$rev_sha"
+```
+
+(Two-dot compares the actual baseline and final trees directly — do not use a
+three-dot/merge-base form that could hide an in-step fix.)
+
+Include renamed destinations and relevant deletions or changed dependencies, and
+cover Step 4/6 in-step fixes and any Step 8 repair that advanced HEAD. Retain
+evidence proven unaffected; when provenance or impact is unknown, or a needed path
+is unreadable, conservatively recheck the story-relevant scope (or stop and report
+if it cannot be read) rather than assume unchanged. This reuses those criteria on
+the changed code — not a duplicate full review gate, and no new numbering or
+coverage policy — and does not advance `antipattern_rev`/`quality_rev` merely
+because an approved repair committed. Honor the Step 6 gate's FLAG and no-skip
+behavior, project overrides, and existing approvals; do not fix unrelated
+pre-existing debt — note it instead. An unresolved blocking defect prevents PASS;
+never report PASS on stale evidence. If fixing a finding advances HEAD, use the
+existing re-pin / re-enumerate / recheck loop and repeat the affected quality and
+execution checks on the new final SHA before PASS.
 
 **Execution-evidence gate (final committed tree only).** PASS must reflect the
 revision actually checked. Per the Step 3 execution-evidence rule, a required
