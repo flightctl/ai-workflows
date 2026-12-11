@@ -40,10 +40,11 @@ Read:
 Conventions** section or `02-plan.md` has no **Suite Placement** section, they
 predate the conventions handoff. Backfill the missing evidence before judging
 adherence: Test Conventions from the project's test guidance and nearby passing
-tests, and the Suite Placement decision (extend vs. create) determined on the
-effective base resolved in Step 2 (not on `main`) — resolve the base there first
-so this backfill does not consume the wrong base. A missing section is not
-evidence of no conventions. Do not change task status or prior approvals.
+tests, and the Suite Placement decision (extend vs. create), both determined on
+the base pinned in Step 2 (`$base_sha`, not `main` and not the current checkout)
+— resolve the base there first so this backfill does not consume the wrong base.
+A missing section is not evidence of no conventions. Do not change task status or
+prior approvals.
 
 Extract the validation profile's pre-PR checks list and the e2e test
 execution command.
@@ -128,6 +129,33 @@ git merge "$base_sha"
 
 If the user declines either operation, continue but note the staleness
 in the validation report.
+
+**Refresh Convention Sources against the pinned base.** The pinned `$base_sha`
+is the tree this gate judges against, so the recorded conventions must match it.
+Following the provenance comparison/refresh precedent in `/plan` Step 2, compare
+the **Convention Sources** provenance in `01-context.md` — exact commit **and**
+applicable scope (the planned target area from the Suite Placement in
+`02-plan.md`) — against `$base_sha`; treat missing, dirty, or unknown provenance
+as non-comparable. Refresh when the provenance is non-comparable, when the
+recorded commit differs from `$base_sha`, when the scope differs from the planned
+target area even if the commit SHA matches, or when the Test Conventions section
+is missing. To refresh, read the applicable
+test-guidance and reference tests **on the pinned tree** (not the checkout, and
+not only the old citation list), using `/ingest`'s discovery (Step 6i
+test-guidance/conventions and Step 6j reference suite, both in `ingest.md`) and
+the project's read-breadth rules, then update the **Test Conventions** rules,
+citations, and exact provenance in `01-context.md` even when the rules are
+unchanged — including scoped guidance or representative tests added or removed
+since `/code`. Do not run `/ingest` or `/plan`. Resolve the base first (above) so
+this refresh and any older-artifact backfill read from `$base_sha`, not the
+checkout; do not treat missing evidence as an empty rule set. This refresh is
+automatic context maintenance — do not add a user-approval step for it; Suite
+Placement, approval, and task-status decisions are unchanged. If refreshed
+conventions reveal **material** drift, route it through the existing fix /
+approved-exception / `/revise` path (no automatic approvals). A verified absence
+of an explicit rule on an inspectable tree is not a failure; only an
+uninspectable tree or an unreadable needed source fails closed and stops before
+PASS.
 
 ### Step 3: Run Pre-PR Checks
 
@@ -318,12 +346,17 @@ fails, stop and report the inability to enumerate — do not record PASS on a
 failed or unknown diff.
 
 Review the content of every added, renamed, or modified test/fixture/helper
-file in that set against the cited local sources only — do not re-run the
-AC/TC coverage mechanics of Steps 7/7b:
+file in that set against the local sources only — do not re-run the AC/TC
+coverage mechanics of Steps 7/7b:
 
 1. **Conventions handoff** — the **Test Conventions** table in `01-context.md`
-   (test shape, assertion placement, fixtures, cleanup, helper ownership). Open
-   each cited source and confirm the new code follows it.
+   **as refreshed against the pinned base in Step 2** (test shape, assertion
+   placement, fixtures, cleanup, helper ownership), not only the citations
+   captured at `/code` time, and still the refreshed section after any sync or
+   convention fixes made in this phase. Open each refreshed source — including any
+   scoped guidance added after `/code` — and confirm the new code follows it. If a
+   refreshed source cannot be read from the pinned tree, fail closed rather than
+   skip it.
 2. **Suite Placement** — the **Suite Placement** section of `02-plan.md`: when
    the decision was *extend*, confirm no new suite foundation was introduced and
    existing hooks/helpers were reused.
