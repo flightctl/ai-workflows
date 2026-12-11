@@ -41,10 +41,11 @@ If the plan doesn't exist, tell the user that `/plan` should be run first.
 Conventions** section or `02-plan.md` has no **Suite Placement** section
 (they predate the conventions handoff), backfill the conventions from the
 project's test guidance and nearby passing tests, and reconcile the suite
-placement (extend vs. create) on the effective Local Base, before writing any
-code. A missing section is not evidence of no conventions. Preserve existing
-task **Status** values, prior approvals, and any project phase overrides.
-Read and follow the Test Conventions before writing specs.
+placement (extend vs. create) once Step 2 resolves the effective base (so the
+reconciliation does not consume the wrong base), before writing any code. A
+missing section is not evidence of no conventions. Preserve existing task
+**Status** values, prior approvals, and any project phase overrides. Read and
+follow the Test Conventions before writing specs.
 
 ### Step 2: Determine Starting Point
 
@@ -89,6 +90,32 @@ If the fetch fails (network issues, authentication expired), warn the user
 that remote branch status cannot be verified. Proceed with local-only
 information and note the caveat.
 
+**Resolve and pin the base (all paths).** Independently of the broad
+`git fetch origin` above (which refreshes the feature-branch refs), resolve the
+base to **one pinned commit** with the same semantics `/plan` recorded, and do
+this on **every** path — including when you keep the current branch — before any
+writes. A plain `git fetch origin` can succeed while leaving a deleted branch's
+stale tracking ref, so prove the branch and pin its commit with a targeted
+fetch:
+
+```bash
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && base_sha="$(git rev-parse FETCH_HEAD^{commit})"
+```
+
+- **Fresh remote base:** the targeted fetch succeeds; pin
+  `base_sha=FETCH_HEAD^{commit}`. Because it targets `refs/heads/{local-base}`
+  directly, a stale cached `origin/{local-base}` (deleted remote branch) never
+  qualifies.
+- **Fetch fails:** fall back to a verified local ref,
+  `base_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`, and
+  note remote currency is unverified; if that fails too, stop and report the base
+  unresolved rather than creating from an unknown base.
+- Compare `base_sha` against the ref and SHA `/plan` recorded — they may have
+  moved, so do not assume they are identical. Where the commands below name a
+  base, use `"$base_sha"`. Fork-sync order, PR Target, worktree-cleanliness, and
+  rebase/merge approval rules are unchanged.
+
 Check if the planned branch already exists:
 
 ```bash
@@ -108,8 +135,8 @@ git checkout {branch-name}
 # If branch does not exist locally but exists on remote:
 git checkout -b {branch-name} origin/{branch-name}
 
-# If branch doesn't exist at all — create from the fetched base:
-git checkout -b {branch-name} origin/{local-base}
+# If branch doesn't exist at all — create from the pinned base:
+git checkout -b {branch-name} "$base_sha"
 ```
 
 If the branch already existed (locally or on remote), sync it with
@@ -129,7 +156,7 @@ Check whether a PR has already been created by looking for
 If no PR exists yet, rebase:
 
 ```bash
-git rebase origin/{local-base}
+git rebase "$base_sha"
 ```
 
 If a PR already exists, merge instead — rebasing a branch with an
@@ -137,7 +164,7 @@ open PR requires a force-push, which orphans review comments and
 disrupts reviewers:
 
 ```bash
-git merge origin/{local-base}
+git merge "$base_sha"
 ```
 
 If conflicts occur during either operation, follow the same conflict
@@ -149,6 +176,25 @@ Verify the starting point:
 ```bash
 git log --oneline -5
 ```
+
+**Re-verify Suite Placement against the pinned base (all paths).** The base is
+`$base_sha` pinned above. Before writing tests — on every branch path, including
+when you kept the current branch — confirm the plan's Suite Placement still holds
+on this actual base (it may have moved since planning):
+
+```bash
+git ls-tree -r --name-only "$base_sha" -- {target-suite-dir}
+```
+
+Distinguish a stale/unavailable or unreadable ref from an absent suite (as in
+`/plan`) — a failed read is not an absent suite. If `$base_sha` differs from the
+SHA `/plan` recorded, re-read the conventions from the immutable source at
+`$base_sha` without replacing user work, and compare **both** Suite Placement
+**and** the applicable conventions, even when the suite path and presence are
+unchanged. If either
+**materially** differs from the approved plan, do not silently change it — route
+the change through `/revise` for re-approval. Preserve completed task **Status**
+values and prior approvals that still apply; add no automatic new approvals.
 
 ### Step 3: Execute Tasks
 

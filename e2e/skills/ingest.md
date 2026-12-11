@@ -456,7 +456,13 @@ Read test-specific documentation:
      shared test infrastructure
 
    Record only conventions you can source. If guidance is silent and nearby
-   tests show no consistent pattern, say so — do not invent rules.
+   tests show no consistent pattern, say so — do not invent rules. Also record
+   the **provenance** of what you examined: the branch, exact commit
+   (`git rev-parse HEAD`, `git rev-parse --abbrev-ref HEAD`), and the scope
+   (paths/area) read. If the checkout is detached or a worktree, record that; if
+   the working tree is dirty, say so rather than inventing a clean ref — dirty or
+   unknown provenance is non-comparable downstream even if a HEAD SHA later
+   matches. `/plan` uses this to refresh against the resolved base.
 
 If these files don't exist, note their absence — the project may document
 test conventions elsewhere (in the main AGENTS.md) or not at all.
@@ -690,6 +696,15 @@ If this is a first invocation, write
 
 {If none can be sourced: "No explicit test-code conventions found in
  guidance or nearby tests."}
+
+**Convention Sources:** {branch, exact commit, and scope (paths/area) the
+ conventions above were read from, e.g., `main @ <sha>; scope
+ test/e2e/<area>`; note "detached HEAD @ <sha>", "worktree", or "working tree
+ dirty — read at <sha> with uncommitted changes" when they apply. Dirty or
+ unknown provenance is non-comparable downstream even if a later HEAD SHA
+ matches. `/plan` compares this provenance (commit and scope) against the
+ resolved effective base and refreshes if it is absent, unknown, dirty, or
+ differs.}
 
 ### Reference Suite
 

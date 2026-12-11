@@ -79,21 +79,54 @@ Read the **Repository Topology** section of `01-context.md`:
 
 Do not conflate Local Base with PR Target. A stacked story rebases locally onto a prior story's branch, but its PR still targets the selected PR Target.
 
-After choosing the Local Base, check whether the target suite already exists
-**on that base** (not on `main`) — a stacked story's base may already contain
-the suite created by a prior story:
+After choosing the Local Base, resolve the base to **one pinned commit**
+(`{base-sha}`) — the same selection `/code` and `/validate` use — so every phase
+evaluates the same tree. Inspection only: do not push or otherwise write to a
+remote here. A targeted fetch proves the remote branch exists and pins its
+commit without trusting a possibly-stale `origin/{local-base}` tracking ref (a
+plain `git fetch origin` can succeed while leaving a deleted branch's stale
+tracking ref):
 
 ```bash
-git ls-tree -r --name-only {local-base} -- {target-suite-dir}
+# Fresh remote base — proves the branch exists on origin, then pin it:
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && base_sha="$(git rev-parse FETCH_HEAD^{commit})"
+git ls-tree -r --name-only "$base_sha" -- {target-suite-dir}
 ```
 
-Record the result as the Suite Placement decision (extend vs. create) in the
-plan. Base this on the effective Local Base, not `main`.
+Resolution semantics (one pinned commit per run):
 
-If the effective base differs from what `/ingest` examined (for example a
-stacked branch), confirm or refresh the **Test Conventions** from
-`01-context.md` against the target suite and its scoped guidance **on that
-base**, and update the context's Test Conventions table if they differ.
+- **Fresh remote base:** the targeted fetch above succeeds; pin
+  `base_sha=FETCH_HEAD^{commit}`. Because the fetch targets `refs/heads/{local-base}`
+  directly, it fails when the remote branch is gone — a stale cached
+  `origin/{local-base}` never qualifies.
+- **No valid fetched remote base** (the targeted fetch fails): if a real local
+  ref exists, pin `base_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`
+  and record an explicit caveat that remote currency is not verified; otherwise
+  report the base as **unresolved and stop** — do not claim a Suite Placement or
+  diff on an unknown base.
+- Distinguish a stale/unavailable or unreadable ref from an **absent suite**
+  (base pinned, path not present). A failed read is not an absent suite. Do not
+  change the Local Base or PR Target merely to obtain a match.
+
+Record in the plan the **pinned `base_sha` and the ref it came from**, how it was
+resolved (fresh remote / local-only with caveat), and the Suite Placement
+decision (extend vs. create). `/code` and `/validate` re-resolve the base the
+same way and compare against this recorded ref+SHA — not assuming it is still
+identical. Base this on the pinned commit, not `main`.
+
+Compare the recorded **Convention Sources** provenance in `01-context.md`
+(branch, exact commit, and scope the conventions were read from) against the
+resolved effective base — both the commit **and** the scope. Treat **dirty or
+unknown** provenance as non-comparable even when the HEAD SHA matches (a dirty
+read is not a trustworthy ref). If the provenance is absent, unknown, dirty, or
+differs from the resolved base (a stacked branch, or a base that moved since
+`/ingest`), refresh the **Test Conventions** from the immutable source against
+the target suite and its scoped guidance **on the resolved base**, and update
+the recorded Convention Sources provenance — even when the conventions
+themselves are unchanged. Update the Test Conventions table only if the rules
+actually differ. Do not reset or check out dirty user work, and do not invent a
+clean ref.
 
 ### Step 3: Map Acceptance Criteria to Test Scenarios
 

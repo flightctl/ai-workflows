@@ -23,6 +23,7 @@ re-run checks, and repeat until everything passes.
 - **Fix issues, don't skip them.** If linting fails, fix the code. If tests fail, diagnose and fix. If the user asks to skip a failing check, evaluate the risk: explain what the failing check is testing, what would go unverified if skipped, and whether skipping could mask a real problem. Present this assessment so the user can make an informed decision.
 - **Anti-patterns are defects.** Hardcoded sleeps, brittle selectors, missing cleanup, and test infrastructure bypass are test quality issues that will cause flaky tests in CI. Fix them.
 - **Commit fixes separately.** Validation fixes get their own commits following the project's commit format.
+- **Search before adding — in fixes too.** Before adding any helper or constant while fixing or gap-filling (Steps 3, 4, 6, 7, 7b, and 7c repairs), apply the targeted search-before-adding rule from `/code` Step 3a and record the reuse-or-rationale in `04-impl-report.md`. This is a pre-add rule, not only a retrospective check; Step 7c re-checks these additions.
 - **Do not modify code outside the story's scope** to fix pre-existing lint or test issues. Note them in the validation report.
 
 ## Process
@@ -40,7 +41,8 @@ Conventions** section or `02-plan.md` has no **Suite Placement** section, they
 predate the conventions handoff. Backfill the missing evidence before judging
 adherence: Test Conventions from the project's test guidance and nearby passing
 tests, and the Suite Placement decision (extend vs. create) determined on the
-resolved effective base (`origin/{local-base}`). A missing section is not
+effective base resolved in Step 2 (not on `main`) — resolve the base there first
+so this backfill does not consume the wrong base. A missing section is not
 evidence of no conventions. Do not change task status or prior approvals.
 
 Extract the validation profile's pre-PR checks list and the e2e test
@@ -72,8 +74,28 @@ git fetch origin
 If `git fetch` fails, warn the user. Record the failure in the validation
 report under Branch Currency as "Unable to verify — fetch failed."
 
+**Resolve and pin the base.** Resolve the base to **one pinned commit**
+`base_sha` with the same semantics `/plan` and `/code` use. A plain
+`git fetch origin` can succeed while leaving a deleted branch's stale tracking
+ref, so prove the branch and pin its commit with a targeted fetch:
+
 ```bash
-git rev-list --count HEAD..origin/{local-base}
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && base_sha="$(git rev-parse FETCH_HEAD^{commit})"
+```
+
+Because it targets `refs/heads/{local-base}` directly, a stale cached
+`origin/{local-base}` (deleted remote branch) never qualifies. If the targeted
+fetch fails, fall back to a verified local ref,
+`base_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`, and
+record the remote-currency caveat; if that fails too, report the base unresolved
+and stop rather than report currency or a diff on an unknown base. Compare
+`base_sha` against the ref and SHA `/plan` recorded — they may have moved, so do
+not assume identical. The currency, rebase/merge, and diff commands below (here
+and in Steps 4, 6, and 7c) all use `"$base_sha"`.
+
+```bash
+git rev-list --count HEAD.."$base_sha"
 ```
 
 If the branch is behind base, verify the working tree is clean before
@@ -92,7 +114,7 @@ Check whether a PR has already been created by looking for
 **If no PR exists yet**, offer to rebase:
 
 ```bash
-git rebase origin/{local-base}
+git rebase "$base_sha"
 ```
 
 Follow the same conflict handling as the sync-with-base step of `/code`
@@ -101,7 +123,7 @@ Follow the same conflict handling as the sync-with-base step of `/code`
 **If a PR already exists**, offer to merge instead:
 
 ```bash
-git merge origin/{local-base}
+git merge "$base_sha"
 ```
 
 If the user declines either operation, continue but note the staleness
@@ -133,11 +155,11 @@ Typical checks for e2e test code (discovered, not hardcoded):
 
 ### Step 4: Anti-Pattern Check
 
-Read the Local Base from the `## Branch` section of `02-plan.md`.
-Then read the diff of all new test files:
+Using the base pinned in Step 2 (`$base_sha`), read the diff of all new test
+files:
 
 ```bash
-git diff {local-base}...HEAD -- {test file paths from the plan}
+git diff "$base_sha"...HEAD -- {test file paths from the plan}
 ```
 
 Focus on the test files created or modified by this story — ignore
@@ -184,15 +206,15 @@ If regressions are found:
 ### Step 6: Code Quality Review
 
 After automated checks pass, review the new test code for issues that
-automated tooling does not catch. Read the Local Base from the `## Branch`
-section of `02-plan.md`, then run the self-review gate.
+automated tooling does not catch. Using the base pinned in Step 2 (`$base_sha`),
+run the self-review gate.
 
 Read and follow `../../_shared/recipes/self-review-gate.md` with these
 parameters:
 
 | Parameter | Value |
 |-----------|-------|
-| DIFF_COMMAND | `git diff {local-base}...HEAD` |
+| DIFF_COMMAND | `git diff "$base_sha"...HEAD` |
 | MAX_ROUNDS | `3` |
 | CONTEXT_FILES | `.artifacts/e2e/{issue-key}/01-context.md`, `.artifacts/e2e/{issue-key}/02-plan.md` (if they exist) |
 | SUPPLEMENTARY_CRITERIA | This is the full-branch validation review for e2e test code. Anti-pattern detection is already complete (Step 4) — skip those checks. Focus on test design depth: (1) **Assertion specificity** — do tests verify the actual behavioral outcome the AC describes, or just assert "no error"? (2) **Brittleness** — will tests break only when real behavior changes, or will they break when unrelated implementation details change? (3) **Test isolation** — could any test leak state (credentials, resources, configuration) that affects other suites or environments? (4) **Reference suite consistency** — does the test structure match the project's reference suite, or does it introduce divergent patterns that will confuse future contributors? |
@@ -282,18 +304,18 @@ gap-fill steps above (7, 7b) may have added or changed test code **after** the
 Step 6 quality review, re-check the **final** diff for convention adherence —
 including late-added tests and subsequent fixes.
 
-Use the **exact effective base ref resolved in Step 2** — `origin/{local-base}`
-when Step 2 resolved and synced there (not a stale local branch). Enumerate the
-**actual** changes from that ref to the current HEAD — not just the paths listed
-in the plan — so a test, fixture, or helper file first added during Steps 7/7b
-is not missed:
+Use the **base pinned in Step 2** (`$base_sha`). Enumerate the **actual** changes
+from that pinned commit to the current HEAD — not just the paths listed in the
+plan — so a test, fixture, or helper file first added during Steps 7/7b is not
+missed:
 
 ```bash
-git diff --name-status origin/{local-base}...HEAD
+git diff --name-status "$base_sha"...HEAD
 ```
 
-If this enumeration fails or the base ref is unknown/unresolved, stop and report
-the inability to enumerate — do not record PASS on a failed or unknown diff.
+If `$base_sha` is unresolved (Step 2 could not pin a base) or this enumeration
+fails, stop and report the inability to enumerate — do not record PASS on a
+failed or unknown diff.
 
 Review the content of every added, renamed, or modified test/fixture/helper
 file in that set against the cited local sources only — do not re-run the
@@ -306,9 +328,14 @@ AC/TC coverage mechanics of Steps 7/7b:
    the decision was *extend*, confirm no new suite foundation was introduced and
    existing hooks/helpers were reused.
 3. **Reuse decisions** — the recorded reuse-or-add decisions in
-   `04-impl-report.md` (Deviations/Discoveries). Confirm each helper matches its
-   decision, and apply the same reuse check (search shared helper/util before
-   adding) to any helper introduced during the late fixes in Steps 7/7b.
+   `04-impl-report.md` (Deviations/Discoveries). Confirm each helper **and
+   constant** matches its decision, and apply the same reuse check (a targeted
+   search of the project's shared helper/util/constants before adding) to any
+   helper **or constant** introduced during the late fixes in Steps 7/7b —
+   including validation gap-fills, convention fixes, and any helper or constant
+   added by 7c's own repairs. Record the search and the reuse-or-rationale in
+   `04-impl-report.md`. This does not weaken the approval path, the final-diff
+   review, or the execution checks above.
 
 For any convention not followed, flag it as **convention drift**. Fix drift in
 the new test code where you can (commit the fix following the project's commit
