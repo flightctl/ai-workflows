@@ -37,6 +37,16 @@ Read these files:
 
 If the plan doesn't exist, tell the user that `/plan` should be run first.
 
+**Resuming from older artifacts:** if `01-context.md` has no **Test
+Conventions** section or `02-plan.md` has no **Suite Placement** section
+(they predate the conventions handoff), backfill the conventions from the
+project's test guidance and nearby passing tests, and reconcile the suite
+placement (extend vs. create) once Step 2 resolves the effective base (so the
+reconciliation does not consume the wrong base), before writing any code. A
+missing section is not evidence of no conventions. Preserve existing task
+**Status** values, prior approvals, and any project phase overrides. Read and
+follow the Test Conventions before writing specs.
+
 ### Step 2: Determine Starting Point
 
 Check the plan for task completion status:
@@ -80,6 +90,32 @@ If the fetch fails (network issues, authentication expired), warn the user
 that remote branch status cannot be verified. Proceed with local-only
 information and note the caveat.
 
+**Resolve and pin the base (all paths).** Independently of the broad
+`git fetch origin` above (which refreshes the feature-branch refs), resolve the
+base to **one pinned commit** with the same semantics `/plan` recorded, and do
+this on **every** path — including when you keep the current branch — before any
+writes. A plain `git fetch origin` can succeed while leaving a deleted branch's
+stale tracking ref, so prove the branch and pin its commit with a targeted
+fetch:
+
+```bash
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && base_sha="$(git rev-parse FETCH_HEAD^{commit})"
+```
+
+- **Fresh remote base:** the targeted fetch succeeds; pin
+  `base_sha=FETCH_HEAD^{commit}`. Because it targets `refs/heads/{local-base}`
+  directly, a stale cached `origin/{local-base}` (deleted remote branch) never
+  qualifies.
+- **Fetch fails:** fall back to a verified local ref,
+  `base_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`, and
+  note remote currency is unverified; if that fails too, stop and report the base
+  unresolved rather than creating from an unknown base.
+- Compare `base_sha` against the ref and SHA `/plan` recorded — they may have
+  moved, so do not assume they are identical. Where the commands below name a
+  base, use `"$base_sha"`. Fork-sync order, PR Target, worktree-cleanliness, and
+  rebase/merge approval rules are unchanged.
+
 Check if the planned branch already exists:
 
 ```bash
@@ -99,8 +135,8 @@ git checkout {branch-name}
 # If branch does not exist locally but exists on remote:
 git checkout -b {branch-name} origin/{branch-name}
 
-# If branch doesn't exist at all — create from the fetched base:
-git checkout -b {branch-name} origin/{local-base}
+# If branch doesn't exist at all — create from the pinned base:
+git checkout -b {branch-name} "$base_sha"
 ```
 
 If the branch already existed (locally or on remote), sync it with
@@ -120,7 +156,7 @@ Check whether a PR has already been created by looking for
 If no PR exists yet, rebase:
 
 ```bash
-git rebase origin/{local-base}
+git rebase "$base_sha"
 ```
 
 If a PR already exists, merge instead — rebasing a branch with an
@@ -128,7 +164,7 @@ open PR requires a force-push, which orphans review comments and
 disrupts reviewers:
 
 ```bash
-git merge origin/{local-base}
+git merge "$base_sha"
 ```
 
 If conflicts occur during either operation, follow the same conflict
@@ -140,6 +176,25 @@ Verify the starting point:
 ```bash
 git log --oneline -5
 ```
+
+**Re-verify Suite Placement against the pinned base (all paths).** The base is
+`$base_sha` pinned above. Before writing tests — on every branch path, including
+when you kept the current branch — confirm the plan's Suite Placement still holds
+on this actual base (it may have moved since planning):
+
+```bash
+git ls-tree -r --name-only "$base_sha" -- {target-suite-dir}
+```
+
+Distinguish a stale/unavailable or unreadable ref from an absent suite (as in
+`/plan`) — a failed read is not an absent suite. If `$base_sha` differs from the
+SHA `/plan` recorded, re-read the conventions from the immutable source at
+`$base_sha` without replacing user work, and compare **both** Suite Placement
+**and** the applicable conventions, even when the suite path and presence are
+unchanged. If either
+**materially** differs from the approved plan, do not silently change it — route
+the change through `/revise` for re-approval. Preserve completed task **Status**
+values and prior approvals that still apply; add no automatic new approvals.
 
 ### Step 3: Execute Tasks
 
@@ -153,10 +208,20 @@ Before making any changes, read:
 - Existing test files in neighboring suites (to match patterns)
 - Any test utilities or constants the task will use
 
+Before introducing **any new helper or constant**, run a targeted search of
+the project's shared helper/util locations (identified in the Test
+Infrastructure and Test Utilities sections of `01-context.md`) for an
+existing symbol that already does the job. Prefer reuse. Record the search
+(locations and terms) and the reuse-or-add decision — concrete path/symbol
+reused, or the rationale for adding a new one — in the implementation report
+(Deviations/Discoveries). Respect the helper-ownership convention from
+`01-context.md`: a suite-local helper is auto; a change to shared test
+infrastructure must be escalated (see Step 4).
+
 #### 3b: Write Test Code
 
-Write the test code for this task, following the reference suite's patterns
-exactly:
+Write the test code for this task, following the reference suite's patterns and
+the **Test Conventions** from `01-context.md` exactly:
 
 1. **Match the import block:** Use the same imports as the reference suite.
    Include framework imports, test infrastructure imports, and utility
@@ -184,13 +249,22 @@ exactly:
 8. **Apply labels/tags.** Follow the label convention from the context
    document.
 
-For the suite file (typically Task 1):
+Follow the Suite Placement decision from `02-plan.md`:
+
+**When extending an existing suite:** do not create a suite file — add
+scenarios to the existing suite and reuse its lifecycle hooks, labels, and
+helpers.
+
+**When creating a new suite (typically Task 1):**
 - Start from the **lifecycle skeleton** in the Reference Suite section of
   `01-context.md` — it provides a sanitized copy of the reference suite's
   hook structure as a starting point
 - Start only the auxiliary services the plan identified as needed (if any)
 - Use the same test infrastructure initialization pattern
 - Use the same login/auth pattern
+- Implement the first representative spec with the suite file and rely on the
+  Step 3e self-review to verify it before scaling to the remaining scenarios —
+  this uses the existing per-task review and adds no new approval gate
 
 #### 3c: Run Tests
 
@@ -204,7 +278,7 @@ If tests fail, diagnose **where** the problem is before fixing:
 | **Test code is wrong** | Wrong method call, bad assertion, incorrect setup, wrong import | Fix the test code |
 | **Test expectation is wrong** | Feature behaves differently than the AC implies | Verify against the AC — if the AC is ambiguous, note in report and escalate to user |
 | **Feature has a defect** | Feature doesn't match its AC — a genuine bug | Note as a discovery in the implementation report — do NOT fix the feature (out of scope). The test may need to be adjusted to skip or xfail if the defect blocks it. |
-| **Test infrastructure limitation** | The project's test abstractions don't expose a method needed for the scenario | If a simple helper within the test file suffices, write it. If a test infrastructure change is needed, escalate — that's out of scope. |
+| **Test infrastructure limitation** | The project's test abstractions don't expose a method needed for the scenario | Search the project's harness/util/helpers first (Step 3a); reuse an existing symbol by path if found. If none exists and a simple suite-local helper suffices, add it and record the search result and rationale. A shared test-infrastructure change is out of scope — escalate. |
 | **Environment issue** | Services not running, VM unavailable, network error | Report to user — this is not a test code problem |
 
 #### 3d: Lint and Format
@@ -332,16 +406,29 @@ fork's branch with the upstream parent. If `gh repo sync` fails, warn
 the user that fork sync failed and continue — this is best-effort
 during development. Staleness will be caught during `/validate`.
 
-Then, regardless of topology:
+Then resolve a **fresh pinned sync commit** using the same branch
+selection/pinning semantics as Step 2 — a targeted fetch that proves the branch
+and pins a new immutable SHA. Step 3g intentionally picks up newer base commits,
+so this is re-resolved each sync (not frozen to Step 2's commit):
 
 ```bash
-git fetch origin
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && sync_sha="$(git rev-parse FETCH_HEAD^{commit})"
 ```
+
+Use `sync_sha` only when **both** the targeted fetch and the `FETCH_HEAD^{commit}`
+resolution succeed. If either fails, use a verified explicit local head
+(`sync_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`) with a
+stated local-only caveat; if neither resolves, report the lack of a verifiable base
+and skip this sync (best-effort — staleness is caught in `/validate`). Never reuse
+a `sync_sha` from a prior task's sync and never fall back to a cached
+`origin/{local-base}` remote-tracking ref — resolve it fresh here. Use this
+`sync_sha` for the count and for the rebase/merge below.
 
 Check whether new commits exist on the base branch:
 
 ```bash
-git rev-list --count HEAD..origin/{local-base}
+git rev-list --count HEAD.."$sync_sha"
 ```
 
 If the count is 0, skip the rebase/merge and proceed to Step 3h.
@@ -361,18 +448,22 @@ Check whether a PR has already been created by looking for
 **If no PR exists yet**, rebase:
 
 ```bash
-git rebase origin/{local-base}
+git rebase "$sync_sha"
 ```
 
 **If a PR already exists**, merge instead:
 
 ```bash
-git merge origin/{local-base}
+git merge "$sync_sha"
 ```
 
 If the operation applies cleanly, re-run the task's tests to confirm
 they still pass against the updated base. If tests fail, diagnose using
-the failure routing in Step 3c.
+the failure routing in Step 3c. After a successful sync and before editing
+subsequent tests, compare the approved plan's Suite Placement and applicable
+conventions on the freshly synced `$sync_sha` (not Step 2's older `$base_sha`); if
+they drifted, apply Step 2's current reconciliation procedure (no new approval
+policy).
 
 **If there are conflicts:**
 
@@ -382,7 +473,11 @@ the failure routing in Step 3c.
 4. Proceed only after the user approves the resolution (or resolves it
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
-   resolution as appropriate, then re-run the task's tests
+   resolution as appropriate, then re-run the task's tests. As on the clean path,
+   before editing subsequent tests compare the approved plan's Suite Placement and
+   applicable conventions on the freshly synced `$sync_sha` (not Step 2's older
+   `$base_sha`); if they drifted, apply Step 2's current reconciliation procedure
+   (no new approval policy).
 
 #### 3h: Update Plan
 
@@ -400,7 +495,7 @@ During test implementation, you may encounter unexpected situations:
 | Situation | Action | Approval |
 |-----------|--------|----------|
 | Feature defect found — test reveals a bug in the [DEV] implementation | Note in report as a discovery. Adjust test to document expected behavior (may xfail or skip with reason). Do NOT fix the feature. | Auto |
-| Test infrastructure doesn't expose needed method | Write a local helper within the test file if simple. If a test infrastructure change is needed, escalate. | Auto (local helper) / Required (infrastructure change) |
+| Test infrastructure doesn't expose needed method | Search the project's harness/util/helpers first; reuse by path/symbol if found. If none exists, add a simple suite-local helper and record the search + rationale (Step 3a). A shared test-infrastructure change must be escalated. | Auto (reuse or recorded local helper) / Required (shared infra change) |
 | Test scenario is significantly simpler than planned | Note in report, continue | Auto |
 | Test scenario is significantly more complex than planned | **Stop and ask the user** — the story may need re-scoping | Required |
 | Reference suite pattern doesn't apply to this scenario | Adapt minimally, note deviation in report | Auto |

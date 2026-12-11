@@ -56,6 +56,7 @@ discovery and ambiguous requests.
   -> loads design document and PRD context
   -> explores e2e test infrastructure (framework, test abstractions, patterns)
   -> selects reference suite as pattern source
+  -> captures sourced test conventions (shape, assertions, fixtures, cleanup, helper ownership) with provenance (branch, commit, scope)
   -> discovers validation profile (test execution, lint commands)
   -> writes .artifacts/e2e/EDM-5678/01-context.md
 
@@ -64,7 +65,9 @@ discovery and ambiguous requests.
   -> selects reference suite and documents patterns to follow
   -> designs test file structure (suite file + test files)
   -> plans test infrastructure usage and auxiliary services (if any)
-  -> breaks work into ordered tasks (suite file first, then scenarios)
+  -> resolves and pins its base, refreshing the captured conventions against that base
+  -> decides suite placement on that base (create new suite vs. extend existing)
+  -> breaks work into ordered tasks (suite foundation first when creating; reuse existing hooks when extending)
   -> writes 02-plan.md
 
 /revise (optional, repeatable)
@@ -73,15 +76,16 @@ discovery and ambiguous requests.
 
 /code
   -> creates feature branch
+  -> searches shared helpers/util/constants before adding new ones (records reuse or rationale)
   -> for each task: read reference -> write test code -> run tests -> review -> commit
   -> updates 02-plan.md with task completion status
   -> writes 03-test-report.md, 04-impl-report.md
 
 /validate
-  -> runs e2e tests (scoped to new suite)
-  -> checks for anti-patterns (hardcoded sleeps, missing cleanup, etc.)
-  -> verifies every AC has a passing test scenario
-  -> checks for regressions in adjacent suites
+  -> pins its base and feature revision; refreshes conventions against the pinned base
+  -> runs e2e tests, anti-pattern, AC, and regression checks, recording the exact revision each check ran on
+  -> final gate: checks the committed base..revision diff (including late-added/renamed files) against the refreshed conventions, reuse decisions, and suite placement
+  -> PASS only on evidence from the final committed revision
   -> writes 05-validation-report.md
 
 /publish
@@ -121,6 +125,18 @@ The workflow does not hardcode language-specific commands or framework assumptio
 ### Reference Suite Pattern
 
 Before writing any test code, the workflow identifies the most similar existing e2e test suite in the project and extracts its patterns: imports, lifecycle hooks, test infrastructure usage, assertion style, labels, and cleanup. New tests follow these patterns exactly, ensuring consistency with the project's existing test base.
+
+### Sourced Convention Handoff
+
+`/ingest` captures the project's test-code conventions (test shape, assertion placement, fixtures, cleanup, helper ownership) as a Test Conventions table, each rule tied to its source and recorded with provenance (branch, exact commit, and scope). Each later phase pins its own base commit — those pins can legitimately differ — and `/plan` and `/validate` refresh the handoff against their pinned base, updating citations and provenance even when the rules are unchanged. Refresh, not a shared assumption, is how the phases reconcile against the base they actually act on, rather than trusting a stale citation list or the working checkout.
+
+### Helper and Constant Reuse Search
+
+Before introducing any new helper or constant, `/code` runs a targeted search of the project's shared helper/util/constant locations and records the concrete path/symbol reused or a rationale for adding a new one in the implementation report. A suite-local helper is allowed; a shared test-infrastructure change is escalated. `/validate` re-checks these decisions, including helpers or constants added during late fixes.
+
+### Final Diff Convention Gate
+
+Before PASS, `/validate` enumerates the full set of changed paths between the pinned base and the pinned feature revision (with rename detection) — not only the files named in the plan — so late-added tests, fixtures, or helpers are included. It reads their contents from the pinned revision (not the working tree), checks them against the refreshed conventions, Suite Placement, and reuse decisions, consults path-scoped guidance for files outside the planned area, and bases PASS only on fresh checks of the final committed revision.
 
 ### Scenario-Driven Planning
 

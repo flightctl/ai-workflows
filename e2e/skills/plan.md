@@ -39,6 +39,12 @@ Read these files in order:
 If `01-context.md` doesn't exist, tell the user that `/ingest` should be
 run first.
 
+**Resuming from an older artifact:** if `01-context.md` predates the Test
+Conventions handoff and has no **Test Conventions** section, backfill it now
+from the project's test guidance and nearby passing tests before planning. A
+missing section is not evidence that the project has no conventions. Preserve
+all existing context content.
+
 ### Step 2: Determine Local Base and PR Target
 
 Before writing the plan, determine two distinct branches:
@@ -72,6 +78,55 @@ Read the **Repository Topology** section of `01-context.md`:
 - **If the repo is a direct clone**: PR Target = `main` (or the project default) unless the user explicitly wants PR-based stacking against a prior story's branch.
 
 Do not conflate Local Base with PR Target. A stacked story rebases locally onto a prior story's branch, but its PR still targets the selected PR Target.
+
+After choosing the Local Base, resolve the base to **one pinned commit**
+(`{base-sha}`) — the same selection `/code` and `/validate` use — so every phase
+evaluates the same tree. Inspection only: do not push or otherwise write to a
+remote here. A targeted fetch proves the remote branch exists and pins its
+commit without trusting a possibly-stale `origin/{local-base}` tracking ref (a
+plain `git fetch origin` can succeed while leaving a deleted branch's stale
+tracking ref):
+
+```bash
+# Fresh remote base — proves the branch exists on origin, then pin it:
+git fetch --no-tags origin "refs/heads/{local-base}" \
+  && base_sha="$(git rev-parse FETCH_HEAD^{commit})"
+git ls-tree -r --name-only "$base_sha" -- {target-suite-dir}
+```
+
+Resolution semantics (one pinned commit per run):
+
+- **Fresh remote base:** the targeted fetch above succeeds; pin
+  `base_sha=FETCH_HEAD^{commit}`. Because the fetch targets `refs/heads/{local-base}`
+  directly, it fails when the remote branch is gone — a stale cached
+  `origin/{local-base}` never qualifies.
+- **No valid fetched remote base** (the targeted fetch fails): if a real local
+  ref exists, pin `base_sha="$(git rev-parse --verify refs/heads/{local-base}^{commit})"`
+  and record an explicit caveat that remote currency is not verified; otherwise
+  report the base as **unresolved and stop** — do not claim a Suite Placement or
+  diff on an unknown base.
+- Distinguish a stale/unavailable or unreadable ref from an **absent suite**
+  (base pinned, path not present). A failed read is not an absent suite. Do not
+  change the Local Base or PR Target merely to obtain a match.
+
+Record in the plan the **pinned `base_sha` and the ref it came from**, how it was
+resolved (fresh remote / local-only with caveat), and the Suite Placement
+decision (extend vs. create). `/code` and `/validate` re-resolve the base the
+same way and compare against this recorded ref+SHA — not assuming it is still
+identical. Base this on the pinned commit, not `main`.
+
+Compare the recorded **Convention Sources** provenance in `01-context.md`
+(branch, exact commit, and scope the conventions were read from) against the
+resolved effective base — both the commit **and** the scope. Treat **dirty or
+unknown** provenance as non-comparable even when the HEAD SHA matches (a dirty
+read is not a trustworthy ref). If the provenance is absent, unknown, dirty, or
+differs from the resolved base (a stacked branch, or a base that moved since
+`/ingest`), refresh the **Test Conventions** from the immutable source against
+the target suite and its scoped guidance **on the resolved base**, and update
+the recorded Convention Sources provenance — even when the conventions
+themselves are unchanged. Update the Test Conventions table only if the rules
+actually differ. Do not reset or check out dirty user work, and do not invent a
+clean ref.
 
 ### Step 3: Map Acceptance Criteria to Test Scenarios
 
@@ -135,6 +190,21 @@ Write `.artifacts/e2e/{issue-key}/02-plan.md` with this structure:
 - **Why selected:** {what makes it similar to the planned tests}
 - **Patterns adopted:** {specific patterns to follow: lifecycle hooks,
   test infrastructure usage, assertions, labels}
+
+## Suite Placement
+
+{Decided on the effective Local Base (see Branch above), because a stacked
+ story's base may already contain the suite created by a prior story.}
+
+- **Target suite:** `{path}`
+- **Exists on Local Base:** {yes/no — how verified, e.g., `git ls-tree` on the Local Base}
+- **Decision:** {Create new suite | Extend existing suite}
+- **If extending:** reuse the existing suite's lifecycle hooks, labels, and
+  helpers; do not re-create suite foundation. List what already exists and
+  what this story adds.
+- **If creating:** establish a representative pattern first (the suite file
+  plus one spec that exercises the reference patterns), to confirm before
+  broad implementation.
 
 ## Test File Structure
 
@@ -233,19 +303,29 @@ Write `.artifacts/e2e/{issue-key}/02-plan.md` with this structure:
 ## Task Breakdown
 
 {Ordered list of tasks. Each task produces test code. Tasks are grouped
- into logical commits. The first task is always the suite file (foundation),
- followed by test scenario tasks.
+ into logical commits. Order tasks so the suite foundation is in place before
+ the scenarios that depend on it, following the Suite Placement decision:
+
+ - **When creating** a new suite, Task 1 establishes the suite file and one
+   representative spec (see Suite Placement), confirmed before broad
+   implementation.
+ - **When extending** an existing suite on the Local Base, do not re-create
+   the suite file — Task 1 adds the first scenario reusing the existing
+   lifecycle hooks, labels, and helpers.
 
  Tasks must produce test code. Do not include tasks for running linters
  or validation suites — those are handled by `/code`'s per-task lint step
  and by `/validate`.}
 
-### Task 1: Create suite file
+### Task 1: Suite foundation (create) or first scenario (extend)
 
-- **Files:** `{suite file path}`
-- **What:** Suite setup following the reference suite's pattern — lifecycle
-  hooks for initialization, per-test setup, per-test teardown, and suite
-  cleanup (use the project's actual hook names)
+- **Files:** `{suite file path + first spec file path (create) | test file path (extend)}`
+- **What (create):** Suite setup following the reference suite's pattern —
+  lifecycle hooks for initialization, per-test setup, per-test teardown, and
+  suite cleanup (use the project's actual hook names), plus one representative
+  spec
+- **What (extend):** First scenario added to the existing suite, reusing its
+  lifecycle hooks, labels, and helpers (no new suite foundation)
 - **Why:** Foundation for all test scenarios (AC-1 through AC-N)
 - **Commit message:** `{use commit format from 01-context.md}`
 - **Status:** Pending
@@ -312,6 +392,8 @@ Before presenting the plan, verify:
 
 - [ ] Every acceptance criterion has at least one test scenario
 - [ ] Test scenarios validate user-facing behavior, not internal logic that `[DEV]` tests already cover
+- [ ] Suite Placement decided on the Local Base (extend vs. create); when extending, no task re-creates suite foundation
+- [ ] Scenarios follow the Test Conventions captured in `01-context.md` (test shape, assertion placement, fixtures, cleanup, helper ownership)
 - [ ] Suite file follows the reference suite's lifecycle hook pattern
 - [ ] Test infrastructure methods referenced actually exist (verified during `/ingest`)
 - [ ] Labels follow the project's convention
