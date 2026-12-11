@@ -86,7 +86,7 @@ Edit the plan:
 
 After applying changes, verify:
 - Does every acceptance criterion still have at least one test scenario?
-- Does the task ordering still respect dependencies (suite file first)?
+- Does the task ordering still respect dependencies (suite foundation first when creating a suite; existing hooks reused when extending — see the plan's Suite Placement)?
 - Do the test scenarios still match the project's test grouping structure?
 - Do test infrastructure methods referenced actually exist in the project?
 - Are labels consistent with the project's conventions?

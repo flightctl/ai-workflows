@@ -64,7 +64,8 @@ discovery and ambiguous requests.
   -> selects reference suite and documents patterns to follow
   -> designs test file structure (suite file + test files)
   -> plans test infrastructure usage and auxiliary services (if any)
-  -> breaks work into ordered tasks (suite file first, then scenarios)
+  -> decides suite placement on the Local Base (create new suite vs. extend existing)
+  -> breaks work into ordered tasks (suite foundation first when creating; reuse existing hooks when extending)
   -> writes 02-plan.md
 
 /revise (optional, repeatable)

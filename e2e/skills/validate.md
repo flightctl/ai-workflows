@@ -35,6 +35,14 @@ Read:
 3. `.artifacts/e2e/{issue-key}/04-impl-report.md` (implementation status)
 4. `.artifacts/e2e/{issue-key}/testplan.md` (story-scoped testplan, if exists)
 
+**Resuming from older artifacts:** if `01-context.md` has no **Test
+Conventions** section or `02-plan.md` has no **Suite Placement** section, they
+predate the conventions handoff. Backfill the missing evidence before judging
+adherence: Test Conventions from the project's test guidance and nearby passing
+tests, and the Suite Placement decision (extend vs. create) determined on the
+resolved effective base (`origin/{local-base}`). A missing section is not
+evidence of no conventions. Do not change task status or prior approvals.
+
 Extract the validation profile's pre-PR checks list and the e2e test
 execution command.
 
@@ -267,6 +275,53 @@ has TC mappings but `testplan.md` is missing, unreadable, or malformed
    - Re-run the relevant checks from Step 3.
 4. Record results for the validation report.
 
+### Step 7c: Final Diff Convention Check
+
+This is the last gate before recording a result. Because `/code` and the
+gap-fill steps above (7, 7b) may have added or changed test code **after** the
+Step 6 quality review, re-check the **final** diff for convention adherence —
+including late-added tests and subsequent fixes.
+
+Use the **exact effective base ref resolved in Step 2** — `origin/{local-base}`
+when Step 2 resolved and synced there (not a stale local branch). Enumerate the
+**actual** changes from that ref to the current HEAD — not just the paths listed
+in the plan — so a test, fixture, or helper file first added during Steps 7/7b
+is not missed:
+
+```bash
+git diff --name-status origin/{local-base}...HEAD
+```
+
+If this enumeration fails or the base ref is unknown/unresolved, stop and report
+the inability to enumerate — do not record PASS on a failed or unknown diff.
+
+Review the content of every added, renamed, or modified test/fixture/helper
+file in that set against the cited local sources only — do not re-run the
+AC/TC coverage mechanics of Steps 7/7b:
+
+1. **Conventions handoff** — the **Test Conventions** table in `01-context.md`
+   (test shape, assertion placement, fixtures, cleanup, helper ownership). Open
+   each cited source and confirm the new code follows it.
+2. **Suite Placement** — the **Suite Placement** section of `02-plan.md`: when
+   the decision was *extend*, confirm no new suite foundation was introduced and
+   existing hooks/helpers were reused.
+3. **Reuse decisions** — the recorded reuse-or-add decisions in
+   `04-impl-report.md` (Deviations/Discoveries). Confirm each helper matches its
+   decision, and apply the same reuse check (search shared helper/util before
+   adding) to any helper introduced during the late fixes in Steps 7/7b.
+
+For any convention not followed, flag it as **convention drift**. Fix drift in
+the new test code where you can (commit the fix following the project's commit
+format), then rerun the relevant Step 3 checks (lint and the scoped e2e
+execution) on the updated code, re-enumerate the change set above against the
+current HEAD, and re-check — do not record PASS until the post-fix HEAD passes
+both. Record any **unresolved** drift explicitly in the validation report — do
+not waive it silently.
+
+A deviation the user has **explicitly accepted** (recorded with the user's
+decision) does not block PASS. Only **unresolved** drift — drift neither fixed
+nor explicitly accepted — blocks PASS.
+
 ### Step 8: Write Validation Report
 
 Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
@@ -347,6 +402,18 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
  - Pre-existing issues noted but not fixed
  If none: "No quality review findings."}
 
+## Convention Adherence
+
+{Result of the final-diff convention check (Step 7c) against the Test
+ Conventions in `01-context.md`, the Suite Placement in `02-plan.md`, and the
+ reuse decisions in `04-impl-report.md`. Distinguish:
+ - Drift found and fixed (with commit hashes)
+ - Deviations the user explicitly accepted (record the source not followed and
+   the user's decision — these do not block PASS)
+ - Unresolved drift (neither fixed nor accepted — blocks PASS)
+ If none: "No convention drift — final diff matches the captured conventions
+ and plan decisions."}
+
 ## Pre-existing Issues
 
 {Lint warnings, test failures, or other issues that existed before this
@@ -364,7 +431,7 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 ## Result
 
 {PASS — all checks pass, no anti-patterns, all acceptance criteria
- covered, no regressions.
+ covered, no regressions, and no unresolved convention drift.
  OR
  FAIL — with explanation of what still needs fixing.}
 ```
@@ -377,6 +444,7 @@ Summarize for the user:
 - Acceptance criteria coverage (all covered, or which ones have gaps)
 - Test plan verification status (all covered / gaps filled / not applicable), if testplan exists
 - Any regressions found (and whether they were fixed)
+- Convention adherence (final diff vs. captured conventions and plan decisions; any unresolved drift)
 - Overall verdict: ready for `/publish` or not
 
 ## Output

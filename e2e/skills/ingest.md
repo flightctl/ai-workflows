@@ -435,6 +435,28 @@ Read test-specific documentation:
 3. **Test guidelines:** `test/e2e/GUIDELINES.md` or similar
 4. **Lint rules:** Any test-specific lint rules (e.g., import restrictions)
 5. **Label conventions:** How labels/tags are used for CI filtering
+6. **Code conventions for test files:** From the test guidance above and
+   from nearby passing tests in the area the story targets — the existing
+   suite being extended, or the closest similar suites in the current
+   checkout, respecting any project instruction on read breadth — capture the
+   conventions a new or extended test must follow, each tied to its source (a
+   guidance heading or an example test file). The reference suite is selected
+   later (6j), and `/plan` refreshes these conventions against the effective
+   base; this step does not depend on either choice:
+   - **Test shape:** file and declaration ordering (e.g., where constants,
+     setup, specs, and helpers live within a file)
+   - **Assertion placement:** where assertions belong (spec bodies vs.
+     helpers), whether helpers return values/errors for the spec to assert,
+     and whether the project expects a positive-outcome assertion beyond
+     "no error"
+   - **Fixtures:** how per-test data and resources are provided
+   - **Cleanup:** how created resources are torn down
+   - **Helper ownership:** where reusable helpers belong (shared
+     harness/util vs. suite-local) and any approval rule for adding to
+     shared test infrastructure
+
+   Record only conventions you can source. If guidance is silent and nearby
+   tests show no consistent pattern, say so — do not invent rules.
 
 If these files don't exist, note their absence — the project may document
 test conventions elsewhere (in the main AGENTS.md) or not at all.
@@ -449,7 +471,9 @@ similar to what needs to be written:
 2. If no exact match, find a suite that uses similar test infrastructure
    methods or tests similar interaction patterns
 3. Read the selected suite thoroughly: suite file + 1-2 test files
-4. Extract concrete patterns: imports, setup, assertions, labels, helpers
+4. Extract concrete patterns: imports, setup, assertions, labels, helpers.
+   Confirm or augment the Test Conventions captured in 6i against this
+   selected suite (do not overwrite sourced conventions — reconcile them)
 5. **Extract a lifecycle skeleton:** Create a sanitized copy of the
    reference suite's lifecycle structure. This skeleton goes into the
    context document and gives `/code` a copy-paste starting point for
@@ -649,6 +673,24 @@ If this is a first invocation, write
 - **Lint rules:** {test-specific lint rules, if any}
 - **Documentation:** {test docs locations}
 
+### Test Conventions
+
+{Conventions a new or extended test must follow, each tied to a source
+ (guidance heading or example test file). This is the conventions handoff
+ that `/plan`, `/code`, and `/validate` check against. Omit a row only when
+ neither guidance nor nearby tests establish it — note that explicitly.}
+
+| Convention | Rule | Source |
+|------------|------|--------|
+| Test shape | {file/declaration ordering} | {doc heading or test file} |
+| Assertion placement | {spec vs. helper; positive-outcome expectation} | {source} |
+| Fixtures | {how per-test data/resources are provided} | {source} |
+| Cleanup | {teardown pattern for created resources} | {source} |
+| Helper ownership | {shared harness/util vs. suite-local; approval rule for shared infra} | {source} |
+
+{If none can be sourced: "No explicit test-code conventions found in
+ guidance or nearby tests."}
+
 ### Reference Suite
 
 #### {Suite Name} — `{path}`
@@ -749,6 +791,7 @@ Present a brief summary:
 - Design and PRD context loaded (or what was missing)
 - Dependency status — especially whether `[DEV]` stories are merged
 - E2E test infrastructure discovered (framework, test abstractions, reference suite)
+- Test conventions captured (shape, assertion placement, fixtures, cleanup, helper ownership) with sources
 - Validation profile discovered (how to run tests)
 - Open questions (if any) — frame these as items that `/plan` will
   investigate, not as blockers. The planner reads the actual code and
@@ -770,6 +813,7 @@ Report your findings:
 - Story scope and key acceptance criteria
 - Dependency status ([DEV] stories merged or not)
 - E2E infrastructure discovered (framework, test abstractions, reference suite)
+- Test conventions captured (shape, assertion placement, fixtures, cleanup, helper ownership)
 - Validation profile summary
 - Story test plan status (test cases found / expected zero / anomalous zero / no testplan)
 - Assessment of readiness for `/plan`

@@ -37,6 +37,15 @@ Read these files:
 
 If the plan doesn't exist, tell the user that `/plan` should be run first.
 
+**Resuming from older artifacts:** if `01-context.md` has no **Test
+Conventions** section or `02-plan.md` has no **Suite Placement** section
+(they predate the conventions handoff), backfill the conventions from the
+project's test guidance and nearby passing tests, and reconcile the suite
+placement (extend vs. create) on the effective Local Base, before writing any
+code. A missing section is not evidence of no conventions. Preserve existing
+task **Status** values, prior approvals, and any project phase overrides.
+Read and follow the Test Conventions before writing specs.
+
 ### Step 2: Determine Starting Point
 
 Check the plan for task completion status:
@@ -153,10 +162,20 @@ Before making any changes, read:
 - Existing test files in neighboring suites (to match patterns)
 - Any test utilities or constants the task will use
 
+Before introducing **any new helper or constant**, run a targeted search of
+the project's shared helper/util locations (identified in the Test
+Infrastructure and Test Utilities sections of `01-context.md`) for an
+existing symbol that already does the job. Prefer reuse. Record the search
+(locations and terms) and the reuse-or-add decision — concrete path/symbol
+reused, or the rationale for adding a new one — in the implementation report
+(Deviations/Discoveries). Respect the helper-ownership convention from
+`01-context.md`: a suite-local helper is auto; a change to shared test
+infrastructure must be escalated (see Step 4).
+
 #### 3b: Write Test Code
 
-Write the test code for this task, following the reference suite's patterns
-exactly:
+Write the test code for this task, following the reference suite's patterns and
+the **Test Conventions** from `01-context.md` exactly:
 
 1. **Match the import block:** Use the same imports as the reference suite.
    Include framework imports, test infrastructure imports, and utility
@@ -184,13 +203,22 @@ exactly:
 8. **Apply labels/tags.** Follow the label convention from the context
    document.
 
-For the suite file (typically Task 1):
+Follow the Suite Placement decision from `02-plan.md`:
+
+**When extending an existing suite:** do not create a suite file — add
+scenarios to the existing suite and reuse its lifecycle hooks, labels, and
+helpers.
+
+**When creating a new suite (typically Task 1):**
 - Start from the **lifecycle skeleton** in the Reference Suite section of
   `01-context.md` — it provides a sanitized copy of the reference suite's
   hook structure as a starting point
 - Start only the auxiliary services the plan identified as needed (if any)
 - Use the same test infrastructure initialization pattern
 - Use the same login/auth pattern
+- Implement the first representative spec with the suite file and rely on the
+  Step 3e self-review to verify it before scaling to the remaining scenarios —
+  this uses the existing per-task review and adds no new approval gate
 
 #### 3c: Run Tests
 
@@ -204,7 +232,7 @@ If tests fail, diagnose **where** the problem is before fixing:
 | **Test code is wrong** | Wrong method call, bad assertion, incorrect setup, wrong import | Fix the test code |
 | **Test expectation is wrong** | Feature behaves differently than the AC implies | Verify against the AC — if the AC is ambiguous, note in report and escalate to user |
 | **Feature has a defect** | Feature doesn't match its AC — a genuine bug | Note as a discovery in the implementation report — do NOT fix the feature (out of scope). The test may need to be adjusted to skip or xfail if the defect blocks it. |
-| **Test infrastructure limitation** | The project's test abstractions don't expose a method needed for the scenario | If a simple helper within the test file suffices, write it. If a test infrastructure change is needed, escalate — that's out of scope. |
+| **Test infrastructure limitation** | The project's test abstractions don't expose a method needed for the scenario | Search the project's harness/util/helpers first (Step 3a); reuse an existing symbol by path if found. If none exists and a simple suite-local helper suffices, add it and record the search result and rationale. A shared test-infrastructure change is out of scope — escalate. |
 | **Environment issue** | Services not running, VM unavailable, network error | Report to user — this is not a test code problem |
 
 #### 3d: Lint and Format
@@ -400,7 +428,7 @@ During test implementation, you may encounter unexpected situations:
 | Situation | Action | Approval |
 |-----------|--------|----------|
 | Feature defect found — test reveals a bug in the [DEV] implementation | Note in report as a discovery. Adjust test to document expected behavior (may xfail or skip with reason). Do NOT fix the feature. | Auto |
-| Test infrastructure doesn't expose needed method | Write a local helper within the test file if simple. If a test infrastructure change is needed, escalate. | Auto (local helper) / Required (infrastructure change) |
+| Test infrastructure doesn't expose needed method | Search the project's harness/util/helpers first; reuse by path/symbol if found. If none exists, add a simple suite-local helper and record the search + rationale (Step 3a). A shared test-infrastructure change must be escalated. | Auto (reuse or recorded local helper) / Required (shared infra change) |
 | Test scenario is significantly simpler than planned | Note in report, continue | Auto |
 | Test scenario is significantly more complex than planned | **Stop and ask the user** — the story may need re-scoping | Required |
 | Reference suite pattern doesn't apply to this scenario | Adapt minimally, note deviation in report | Auto |
