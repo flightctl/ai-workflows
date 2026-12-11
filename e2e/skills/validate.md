@@ -23,7 +23,7 @@ re-run checks, and repeat until everything passes.
 - **Fix issues, don't skip them.** If linting fails, fix the code. If tests fail, diagnose and fix. If the user asks to skip a failing check, evaluate the risk: explain what the failing check is testing, what would go unverified if skipped, and whether skipping could mask a real problem. Present this assessment so the user can make an informed decision.
 - **Anti-patterns are defects.** Hardcoded sleeps, brittle selectors, missing cleanup, and test infrastructure bypass are test quality issues that will cause flaky tests in CI. Fix them.
 - **Commit fixes separately.** Validation fixes get their own commits following the project's commit format.
-- **Search before adding — in fixes too.** Before adding any helper or constant while fixing or gap-filling (Steps 3, 4, 6, 7, 7b, and 7c repairs), apply the targeted search-before-adding rule from `/code` Step 3a and record the reuse-or-rationale in `04-impl-report.md`. This is a pre-add rule, not only a retrospective check; Step 7c re-checks these additions.
+- **Search before adding — in fixes too.** Before adding any helper or constant while fixing or gap-filling (Steps 3, 4, 6, 7, 7b, and Step 8 repairs), apply the targeted search-before-adding rule from `/code` Step 3a and record the reuse-or-rationale in `04-impl-report.md`. This is a pre-add rule, not only a retrospective check; Step 8 re-checks these additions.
 - **Do not modify code outside the story's scope** to fix pre-existing lint or test issues. Note them in the validation report.
 
 ## Process
@@ -93,7 +93,7 @@ record the remote-currency caveat; if that fails too, report the base unresolved
 and stop rather than report currency or a diff on an unknown base. Compare
 `base_sha` against the ref and SHA `/plan` recorded — they may have moved, so do
 not assume identical. The currency, rebase/merge, and diff commands below (here
-and in Steps 4, 6, and 7c) all use `"$base_sha"`.
+and in Steps 4, 6, and 8) all use `"$base_sha"`.
 
 ```bash
 git rev-list --count HEAD.."$base_sha"
@@ -159,6 +159,29 @@ PASS.
 
 ### Step 3: Run Pre-PR Checks
 
+**Execution-evidence rule (applies to every check here and to the runs in Steps
+4, 5, 6, 7, 7b, and 8).** A check's result counts only for the exact commit it
+ran against. Immediately **before and after** each lint, test, coverage, or
+scenario run, record the checkout commit and confirm the inputs are clean — no
+uncommitted tracked or staged changes, and no relevant untracked input files
+(including ignored files read from the checkout as inputs that can change results;
+do not reject ignored build/run outputs or normal declared environment that are
+not source inputs):
+
+```bash
+git rev-parse HEAD; git status --porcelain
+```
+
+Record the commit alongside each result. Invalidate the result if the tree was
+dirty, the commit was unknown, or it changed between the before/after reads — a
+fix that was tested then reverted leaves no valid evidence for the committed tree.
+Where the project's execution profile allows, running the check in a verified
+isolated checkout of that commit satisfies this rule. Do not stash, reset,
+discard, stage, or commit anyone's changes to satisfy it; only commit intended
+validation fixes under existing approval, which advances the tested revision (then
+re-pin and renew evidence). This rule does not change Steps 7/7b
+qualification/approval or suite-selection policy.
+
 Execute each check from the validation profile in order. For each check:
 
 1. **Run the command**
@@ -214,7 +237,9 @@ validation report.
 
 ### Step 5: Regression Check
 
-Verify that the new test suite doesn't interfere with existing tests:
+Verify that the new test suite doesn't interfere with existing tests. Apply the
+execution-evidence rule (Step 3) to the smoke/adjacent runs here — record the
+commit and confirm clean inputs before and after each run:
 
 1. If the project has a "sanity" or "smoke" label filter, run that subset
    as a fast check
@@ -325,29 +350,45 @@ has TC mappings but `testplan.md` is missing, unreadable, or malformed
    - Re-run the relevant checks from Step 3.
 4. Record results for the validation report.
 
-### Step 7c: Final Diff Convention Check
+### Step 8: Final Diff Convention Check
 
-This is the last gate before recording a result. Because `/code` and the
-gap-fill steps above (7, 7b) may have added or changed test code **after** the
-Step 6 quality review, re-check the **final** diff for convention adherence —
-including late-added tests and subsequent fixes.
+This mandatory gate is the last check before recording a result. Because `/code`
+and the gap-fill steps above (7, 7b) may have added or changed test code
+**after** the Step 6 quality review, re-check the **final** diff for convention
+adherence — including late-added tests and subsequent fixes.
 
-Use the **base pinned in Step 2** (`$base_sha`). Enumerate the **actual** changes
-from that pinned commit to the current HEAD — not just the paths listed in the
-plan — so a test, fixture, or helper file first added during Steps 7/7b is not
-missed:
+**Pin the revision under check.** Record one explicit feature commit as the
+revision this gate judges, kept separate from the base (which stays pinned to its
+own `$base_sha` from Step 2):
 
 ```bash
-git diff --name-status "$base_sha"...HEAD
+rev_sha="$(git rev-parse HEAD)"
 ```
 
-If `$base_sha` is unresolved (Step 2 could not pin a base) or this enumeration
-fails, stop and report the inability to enumerate — do not record PASS on a
-failed or unknown diff.
+Enumerate the actual changes between the two pinned commits — not just the paths
+listed in the plan, and with rename detection so a renamed destination is read —
+so a test, fixture, or helper file first added during Steps 7/7b is not missed:
 
-Review the content of every added, renamed, or modified test/fixture/helper
-file in that set against the local sources only — do not re-run the AC/TC
-coverage mechanics of Steps 7/7b:
+```bash
+git diff --name-status -M "$base_sha"..."$rev_sha"
+```
+
+Read each added, renamed-destination, or modified path's **blob bytes from
+`$rev_sha`** — never from the working tree — so a dirty checkout cannot
+contaminate the review:
+
+```bash
+git show "${rev_sha}:${path}"
+```
+
+If `$base_sha` or `$rev_sha` is unresolved, if this enumeration fails, or if a
+needed blob is unreadable from `$rev_sha`, stop and report — treat an unreadable
+needed blob exactly like an enumeration failure, and never fall back to reading
+the checkout. Do not record PASS on a failed or unknown diff.
+
+Review the content of every added, renamed, or modified test/fixture/helper path
+in that set against the local sources only — do not re-run the AC/TC coverage
+mechanics of Steps 7/7b:
 
 1. **Conventions handoff** — the **Test Conventions** table in `01-context.md`
    **as refreshed against the pinned base in Step 2** (test shape, assertion
@@ -366,28 +407,65 @@ coverage mechanics of Steps 7/7b:
    search of the project's shared helper/util/constants before adding) to any
    helper **or constant** introduced during the late fixes in Steps 7/7b —
    including validation gap-fills, convention fixes, and any helper or constant
-   added by 7c's own repairs. Record the search and the reuse-or-rationale in
-   `04-impl-report.md`. This does not weaken the approval path, the final-diff
+   added by this step's own repairs. Record the search and the reuse-or-rationale
+   in `04-impl-report.md`. This does not weaken the approval path, the final-diff
    review, or the execution checks above.
+4. **Path-scoped guidance for out-of-area paths** — for any changed path outside
+   the planned target area (for example a helper added during late fixes in a
+   different directory), also check the guidance applicable to that path's own
+   scope on the pinned base `$base_sha`, so a late file does not escape genuinely
+   applicable path-scoped rules. This consults existing pinned-base guidance only
+   — it does not broaden base approval, force a refresh, or expand coverage scope.
 
 For any convention not followed, flag it as **convention drift**. Fix drift in
 the new test code where you can (commit the fix following the project's commit
-format), then rerun the relevant Step 3 checks (lint and the scoped e2e
-execution) on the updated code, re-enumerate the change set above against the
-current HEAD, and re-check — do not record PASS until the post-fix HEAD passes
-both. Record any **unresolved** drift explicitly in the validation report — do
-not waive it silently.
+format), then **re-pin** `rev_sha="$(git rev-parse HEAD)"`, rerun the relevant
+Step 3 checks (lint and the scoped e2e execution) on the updated revision,
+re-enumerate the change set above against the new `$rev_sha`, and re-check — do
+not record PASS until the post-fix revision passes both. Record any
+**unresolved** drift explicitly in the validation report — do not waive it
+silently.
+
+**Execution-evidence gate (final committed tree only).** PASS must reflect the
+revision actually checked. Per the Step 3 execution-evidence rule, a required
+check — Step 3 lint/test, the Step 5 regression/adjacent and required scenario
+runs, and any Step 4/6/7/7b or this-step reruns — counts only when its recorded
+commit equals the current `$rev_sha`; earlier passing runs against a superseded
+revision do not carry over. If the final revision is missing fresh evidence for a
+required check (or its recorded evidence is stale or invalidated), **rerun just
+those missing or stale required checks on `$rev_sha`** under the same rule — do
+not record PASS merely because Step 3 ran on an earlier revision, and do not skip
+required regression or scenario runs. Then confirm the checkout verifiably
+represents `$rev_sha` — no uncommitted tracked or staged changes and no relevant
+untracked input files (ignored runtime artifacts that are not test inputs do not
+block):
+
+```bash
+git status --porcelain
+```
+
+Do not force a stash, reset, or auto-commit the user's changes to clear this;
+instead commit the intended test changes (advancing `$rev_sha`, then re-pin,
+re-review, and renew evidence) or ask the user. If the checkout cannot verifiably
+represent `$rev_sha`, stop and report rather than record a stale PASS — preserve
+approvals, accepted exceptions, and artifacts. Record the pinned `$rev_sha` in the
+validation report as the revision checked.
 
 A deviation the user has **explicitly accepted** (recorded with the user's
 decision) does not block PASS. Only **unresolved** drift — drift neither fixed
 nor explicitly accepted — blocks PASS.
 
-### Step 8: Write Validation Report
+### Step 9: Write Validation Report
 
 Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 
 ```markdown
 # Validation Report — {issue-key}
+
+## Revision Checked
+
+{The pinned feature commit this report's results correspond to: `$rev_sha`
+ (full SHA). All PASS results below are for this committed revision.}
 
 ## Branch Currency
 
@@ -464,7 +542,7 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 
 ## Convention Adherence
 
-{Result of the final-diff convention check (Step 7c) against the Test
+{Result of the final-diff convention check (Step 8) against the Test
  Conventions in `01-context.md`, the Suite Placement in `02-plan.md`, and the
  reuse decisions in `04-impl-report.md`. Distinguish:
  - Drift found and fixed (with commit hashes)
@@ -496,7 +574,7 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
  FAIL — with explanation of what still needs fixing.}
 ```
 
-### Step 9: Present Results
+### Step 10: Present Results
 
 Summarize for the user:
 - Which checks passed and which failed
