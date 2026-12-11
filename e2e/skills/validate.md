@@ -291,6 +291,22 @@ After automated checks and code quality review, verify that every
 acceptance criterion from the story has been covered by a test scenario.
 This is the workflow's primary contract.
 
+**Pin the coverage snapshot first.** Before the structural reads below, record the
+committed revision whose tree Steps 7 and 7b verify against, and verify both
+steps' baseline evidence from it:
+
+```bash
+cov_snapshot="$(git rev-parse HEAD)"
+```
+
+Never infer coverage provenance from a later HEAD. When a gap-fill or repair below
+commits a change (advancing HEAD past `cov_snapshot`), record which AC and
+test-plan rows that commit can affect — a changed scenario, its assertions, or a
+shared fixture/helper, including deletions — as needing reverification on the new
+revision; do not stamp earlier rows with the newer commit, and do not advance the
+snapshot until those affected rows are actually verified there. (Equivalently, you
+may track a per-row verified revision instead of one snapshot.)
+
 1. Read the **Acceptance Criteria** from `01-context.md`
 2. Read the **Acceptance Criteria Coverage** matrix from `02-plan.md`
 3. For each acceptance criterion:
@@ -313,6 +329,11 @@ covered:
    describes internal behavior or a non-functional requirement that
    requires manual measurement) — note it as "not e2e-testable" with
    an explanation of why
+
+Each Step 7 gap-fill above advances HEAD past `cov_snapshot`; mark the AC rows it
+affects for reverification in Step 8 and leave rows proven unaffected verified at
+`cov_snapshot`. This coverage checkpoint is tracked separately from the Step 3
+execution evidence.
 
 ### Step 7b: Test Plan Verification
 
@@ -348,7 +369,10 @@ has TC mappings but `testplan.md` is missing, unreadable, or malformed
    - Write the missing test following the reference suite's patterns.
    - Commit the test following the project's commit format.
    - Re-run the relevant checks from Step 3.
-4. Record results for the validation report.
+   - This commit advances HEAD past `cov_snapshot`: mark the affected
+     test-plan rows (and any AC rows the same change touches) for
+     reverification in Step 8; do not stamp earlier rows with the new commit.
+4. Record results for the validation report, noting each row's verified revision.
 
 ### Step 8: Final Diff Convention Check
 
@@ -387,8 +411,10 @@ needed blob exactly like an enumeration failure, and never fall back to reading
 the checkout. Do not record PASS on a failed or unknown diff.
 
 Review the content of every added, renamed, or modified test/fixture/helper path
-in that set against the local sources only — do not re-run the AC/TC coverage
-mechanics of Steps 7/7b:
+in that set against the local sources only. This convention pass does not re-run
+the full AC/TC coverage mechanics of Steps 7/7b — but it does not exempt the
+targeted coverage reverification required below, which is a scoped recheck of
+affected rows, not a new coverage policy:
 
 1. **Conventions handoff** — the **Test Conventions** table in `01-context.md`
    **as refreshed against the pinned base in Step 2** (test shape, assertion
@@ -425,6 +451,35 @@ re-enumerate the change set above against the new `$rev_sha`, and re-check — d
 not record PASS until the post-fix revision passes both. Record any
 **unresolved** drift explicitly in the validation report — do not waive it
 silently.
+
+**Coverage-evidence reverification.** Steps 7/7b verified structural coverage at
+`cov_snapshot` (per-row where tracked). A Step 7 gap-fill, a Step 7b gap-fill, and
+a change in this step all funnel to the same scoped reverification here. Detect
+coverage-affecting changes by an **explicit comparison between the snapshot each
+row was verified at and the final pinned feature commit** `$rev_sha` — not the
+base-to-feature diff:
+
+```bash
+git diff --name-status -M "$cov_snapshot"..."$rev_sha"
+```
+
+If that comparison shows a change to a scenario, its assertions, or a supporting
+fixture/helper (including deletions) touching a row, that row's evidence is stale,
+and a passing execution rerun alone does not re-establish it. Before PASS,
+invalidate the affected rows and reverify them on `$rev_sha` using the existing
+Step 7 (and, when applicable, Step 7b) criteria and evidence — do not re-run those
+steps in full unnecessarily and do not create new coverage policy. If provenance
+or that comparison cannot be verified, or affected rows cannot be isolated,
+reverify **all** applicable coverage against `$rev_sha` rather than assume it is
+unchanged; if `$rev_sha` cannot be inspected, stop and report. Rerun the relevant
+scenario evidence under the Step 3 rule, and reflect the fresh coverage — or an
+uncovered/blocked status — in the Step 9 report rather than a stale PASS. Preserve
+coverage evidence proven unaffected and valid N/A or not-e2e-testable outcomes,
+keep the existing approval and repair boundaries, and do not advance the coverage
+checkpoint before the affected rows are actually verified on `$rev_sha`. If a
+further permitted repair advances HEAD during this reverification, run the
+existing re-pin / re-enumerate / conventions cycle and repeat the affected
+coverage and execution checks on the new final SHA before PASS.
 
 **Execution-evidence gate (final committed tree only).** PASS must reflect the
 revision actually checked. Per the Step 3 execution-evidence rule, a required
