@@ -214,15 +214,25 @@ Step 8:
 antipattern_rev="$(git rev-parse HEAD)"
 ```
 
-Using the base pinned in Step 2 (`$base_sha`), read the diff of all new test files
-at that baseline:
+Using the base pinned in Step 2 (`$base_sha`), enumerate the **committed change
+inventory** for the story with rename detection, and derive the anti-pattern
+candidates from this inventory — not from a plan allowlist. Use the same
+merge-base (three-dot) form as Step 8's change enumeration so an upstream-only
+commit on a diverged base is not listed as a story change:
 
 ```bash
-git diff "$base_sha".."$antipattern_rev" -- {test file paths from the plan}
+git diff --name-status -M "$base_sha"..."$antipattern_rev"
 ```
 
-Focus on the test files created or modified by this story — ignore
-unrelated changes in the diff.
+Scope to the story's test code: exclude upstream-only or unrelated changes, inspect
+renamed destinations, and account for deletions and the surviving paths they
+affect. The plan may inform which paths are story-relevant but does not bound the
+candidate set. Read each candidate's content from the **immutable baseline**
+(`git show "$antipattern_rev":<path>`), not the working tree. If enumeration or a
+needed read fails, stop and report rather than silently pass, and do not mark a
+path reviewed merely because it was enumerated — only after its content was
+actually inspected. Record which candidate paths received anti-pattern review
+(reviewed vs. not) for the Step 8 fallback.
 
 Check for each anti-pattern. For each finding, fix the issue, commit,
 and re-run the affected tests.
@@ -537,6 +547,22 @@ pre-existing debt — note it instead. An unresolved blocking defect prevents PA
 never report PASS on stale evidence. If fixing a finding advances HEAD, use the
 existing re-pin / re-enumerate / recheck loop and repeat the affected quality and
 execution checks on the new final SHA before PASS.
+
+**Anti-pattern fallback for un-reviewed final paths.** Drive this from Step 8's own
+enumeration, not from Step 4's candidate set: independently enumerate the
+story-relevant final paths at `$rev_sha` (same merge-base form as the change
+enumeration above). For each, consult Step 4's recorded reviewed marker — which
+denotes genuine content inspection, not mere enumeration. Where that evidence is
+missing or untrustworthy (not reviewed, changed scope, legacy, or unreadable —
+including a file unchanged since `antipattern_rev` and therefore absent from
+`antipattern_rev`..`$rev_sha`), apply the **Step 4** anti-pattern criteria at
+`$rev_sha`, reading the blob from `$rev_sha` and stopping if unreadable (do not
+pass it unseen). This is minimal reviewed-vs-missed tracking, not a duplicate of
+the Step 4 gate or a new approval policy; FLAG and no-skip behavior still apply,
+and coverage, execution, and already-approved quality rules are not revisited. If
+repairing a fallback finding advances HEAD, run the existing re-pin / re-enumerate
+/ recheck loop — repeating the affected coverage, execution, and quality checks on
+the new final revision — rather than treating the fallback as exempt.
 
 **Execution-evidence gate (final committed tree only).** PASS must reflect the
 revision actually checked. Per the Step 3 execution-evidence rule, a required

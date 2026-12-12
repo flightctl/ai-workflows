@@ -431,7 +431,10 @@ Check whether new commits exist on the base branch:
 git rev-list --count HEAD.."$sync_sha"
 ```
 
-If the count is 0, skip the rebase/merge and proceed to Step 3h.
+If the count is 0, there is nothing to pull — do not rebase, merge, or re-run
+tests for this no-op, but still run the **base reconciliation** below before
+proceeding to Step 3h (a count-0 base can already be an ancestor of HEAD yet
+differ materially from the approved plan's base).
 
 If new commits exist, verify the working tree is clean before syncing:
 
@@ -459,11 +462,7 @@ git merge "$sync_sha"
 
 If the operation applies cleanly, re-run the task's tests to confirm
 they still pass against the updated base. If tests fail, diagnose using
-the failure routing in Step 3c. After a successful sync and before editing
-subsequent tests, compare the approved plan's Suite Placement and applicable
-conventions on the freshly synced `$sync_sha` (not Step 2's older `$base_sha`); if
-they drifted, apply Step 2's current reconciliation procedure (no new approval
-policy).
+the failure routing in Step 3c.
 
 **If there are conflicts:**
 
@@ -473,11 +472,17 @@ policy).
 4. Proceed only after the user approves the resolution (or resolves it
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
-   resolution as appropriate, then re-run the task's tests. As on the clean path,
-   before editing subsequent tests compare the approved plan's Suite Placement and
-   applicable conventions on the freshly synced `$sync_sha` (not Step 2's older
-   `$base_sha`); if they drifted, apply Step 2's current reconciliation procedure
-   (no new approval policy).
+   resolution as appropriate, then re-run the task's tests.
+
+**Base reconciliation (every successful sync outcome).** After any successful sync
+outcome above — no-op (count 0), clean apply, or approved conflict resolution —
+and before editing subsequent tests, compare the approved plan's Suite Placement
+and applicable conventions on the exact verified `$sync_sha` (not Step 2's older
+`$base_sha`). A count-0 base can already be an ancestor of HEAD yet differ
+materially from the plan's base, so this runs even when nothing was pulled. If
+they drifted, apply Step 2's current reconciliation procedure, including its
+material-drift `/revise` approval path; add no new approval rule and do not waive a
+required approval.
 
 #### 3h: Update Plan
 
