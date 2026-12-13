@@ -15,6 +15,14 @@ LAST_NOTIFIED="${STATE_DIR}/last-notified-sha"
 FETCH_ATTEMPTS="${AI_WORKFLOWS_FETCH_ATTEMPTS:-5}"
 FETCH_DELAY_SECONDS="${AI_WORKFLOWS_FETCH_DELAY_SECONDS:-5}"
 
+MAX_FETCH_ATTEMPTS=1000
+if [[ ! "$FETCH_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] ||
+   (( ${#FETCH_ATTEMPTS} > 4 )) ||
+   { (( ${#FETCH_ATTEMPTS} == 4 )) && (( FETCH_ATTEMPTS > MAX_FETCH_ATTEMPTS )); }; then
+  echo "ai-workflows: AI_WORKFLOWS_FETCH_ATTEMPTS must be an integer from 1 to ${MAX_FETCH_ATTEMPTS} (got: ${FETCH_ATTEMPTS})" >&2
+  exit 1
+fi
+
 if [[ ! -d "$INSTALL_DIR" ]]; then
   echo "ai-workflows: install dir not found: $INSTALL_DIR" >&2
   exit 0
