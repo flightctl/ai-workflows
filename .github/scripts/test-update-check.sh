@@ -81,6 +81,7 @@ run_check fail-first
 [[ "$(wc -l < "$SLEEP_CALLS")" -eq 1 ]]
 [[ "$(sed -n '1p' "$SLEEP_CALLS")" == "0" ]]
 [[ ! -e "${REPO}/.update-available" ]]
+cat "$LAST_OUTPUT" | grep -qF 'ai-workflows: git fetch attempt 1/3: stub fetch failed'
 cat "$LAST_OUTPUT" | grep -qF 'up to date with origin/main (branch=main)'
 
 printf '%s\n' '--- all retries fail ---'
@@ -89,6 +90,7 @@ all_output="$(cat "$LAST_OUTPUT")"
 printf '%s\n' "$all_output" | grep -qF 'fetch attempt 1/3 failed; retrying in 0s'
 printf '%s\n' "$all_output" | grep -qF 'fetch attempt 2/3 failed; retrying in 0s'
 printf '%s\n' "$all_output" | grep -qF 'fetch failed after 3 attempts'
+[[ "$(grep -cF 'ai-workflows: git fetch attempt ' "$LAST_OUTPUT")" -eq 3 ]]
 printf '%s\n' "$all_output" | grep -qF 'stub fetch failed'
 [[ "$(cat "$LAST_STATUS")" -eq 0 ]]
 [[ "$(cat "$FETCH_CALLS")" -eq 3 ]]

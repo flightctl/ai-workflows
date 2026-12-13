@@ -62,6 +62,9 @@ for ((attempt=1; attempt<=FETCH_ATTEMPTS; attempt++)); do
     break
   fi
   fetch_failed=true
+  if [[ -n "$fetch_error" ]]; then
+    printf 'ai-workflows: git fetch attempt %d/%d: %s\n' "$attempt" "$FETCH_ATTEMPTS" "$fetch_error" >&2
+  fi
   if ((attempt < FETCH_ATTEMPTS)); then
     echo "ai-workflows: fetch attempt ${attempt}/${FETCH_ATTEMPTS} failed; retrying in ${FETCH_DELAY_SECONDS}s"
     sleep "$FETCH_DELAY_SECONDS"
