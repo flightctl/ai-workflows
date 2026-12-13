@@ -12,6 +12,8 @@ REMOTE_REF="${AI_WORKFLOWS_REMOTE_REF:-origin/main}"
 MARKER="${INSTALL_DIR}/.update-available"
 STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/ai-workflows"
 LAST_NOTIFIED="${STATE_DIR}/last-notified-sha"
+FETCH_ATTEMPTS="${AI_WORKFLOWS_FETCH_ATTEMPTS:-5}"
+FETCH_DELAY_SECONDS="${AI_WORKFLOWS_FETCH_DELAY_SECONDS:-5}"
 
 if [[ ! -d "$INSTALL_DIR" ]]; then
   echo "ai-workflows: install dir not found: $INSTALL_DIR" >&2
@@ -42,9 +44,27 @@ if [[ "$FETCH_REMOTE" == "$REMOTE_REF" ]]; then
 fi
 MERGE_REF="refs/remotes/${FETCH_REMOTE}/${FETCH_BRANCH}"
 
-# Fetch quietly; network failures should not spam the user.
-if ! git fetch --quiet "$FETCH_REMOTE" "$FETCH_BRANCH" 2>/dev/null; then
-  echo "ai-workflows: fetch failed (offline?); skipping check"
+# Network interfaces may not be ready immediately after login. Retry briefly
+# before allowing the daily timer to skip this check.
+fetch_failed=false
+fetch_error=""
+for ((attempt=1; attempt<=FETCH_ATTEMPTS; attempt++)); do
+  if fetch_error="$(git fetch --quiet "$FETCH_REMOTE" "$FETCH_BRANCH" 2>&1)"; then
+    fetch_failed=false
+    break
+  fi
+  fetch_failed=true
+  if ((attempt < FETCH_ATTEMPTS)); then
+    echo "ai-workflows: fetch attempt ${attempt}/${FETCH_ATTEMPTS} failed; retrying in ${FETCH_DELAY_SECONDS}s"
+    sleep "$FETCH_DELAY_SECONDS"
+  fi
+done
+
+if $fetch_failed; then
+  echo "ai-workflows: fetch failed after ${FETCH_ATTEMPTS} attempts (offline?); skipping check" >&2
+  if [[ -n "$fetch_error" ]]; then
+    printf 'ai-workflows: git fetch: %s\n' "$fetch_error" >&2
+  fi
   exit 0
 fi
 
