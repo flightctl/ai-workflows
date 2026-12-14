@@ -23,6 +23,14 @@ if [[ ! "$FETCH_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] ||
   exit 1
 fi
 
+MAX_FETCH_DELAY_SECONDS=300
+if [[ ! "$FETCH_DELAY_SECONDS" =~ ^[0-9]+$ ]] ||
+   (( ${#FETCH_DELAY_SECONDS} > 3 )) ||
+   (( 10#$FETCH_DELAY_SECONDS > MAX_FETCH_DELAY_SECONDS )); then
+  echo "ai-workflows: AI_WORKFLOWS_FETCH_DELAY_SECONDS must be an integer from 0 to ${MAX_FETCH_DELAY_SECONDS} (got: ${FETCH_DELAY_SECONDS})" >&2
+  exit 1
+fi
+
 if [[ ! -d "$INSTALL_DIR" ]]; then
   echo "ai-workflows: install dir not found: $INSTALL_DIR" >&2
   exit 0

@@ -51,6 +51,8 @@ chmod +x "${TEST_BIN}/sleep"
 
 run_check() {
   local mode="$1"
+  local delay_seconds="${2:-0}"
+  local attempts="${3:-3}"
   local output status
   rm -f "${REPO}/.update-available"
   : > "$FETCH_CALLS"
@@ -61,8 +63,8 @@ run_check() {
     FETCH_RESULT_MODE="$mode" \
     AI_WORKFLOWS_DIR="$REPO" \
     XDG_STATE_HOME="$STATE_HOME" \
-    AI_WORKFLOWS_FETCH_ATTEMPTS=3 \
-    AI_WORKFLOWS_FETCH_DELAY_SECONDS=0 \
+    AI_WORKFLOWS_FETCH_ATTEMPTS="$attempts" \
+    AI_WORKFLOWS_FETCH_DELAY_SECONDS="$delay_seconds" \
     PATH="${TEST_BIN}:/usr/local/bin:/usr/bin:/bin" \
       "${REPO_ROOT}/hack/update-check.sh" 2>&1
   )"
@@ -82,6 +84,14 @@ run_check fail-first
 [[ "$(sed -n '1p' "$SLEEP_CALLS")" == "0" ]]
 [[ ! -e "${REPO}/.update-available" ]]
 cat "$LAST_OUTPUT" | grep -qF 'ai-workflows: git fetch attempt 1/3: stub fetch failed'
+cat "$LAST_OUTPUT" | grep -qF 'up to date with origin/main (branch=main)'
+
+printf '%s\n' '--- maximum delay is accepted ---'
+run_check fail-first 300 2
+[[ "$(cat "$LAST_STATUS")" -eq 0 ]]
+[[ "$(cat "$FETCH_CALLS")" -eq 2 ]]
+[[ "$(wc -l < "$SLEEP_CALLS")" -eq 1 ]]
+[[ "$(sed -n '1p' "$SLEEP_CALLS")" == "300" ]]
 cat "$LAST_OUTPUT" | grep -qF 'up to date with origin/main (branch=main)'
 
 printf '%s\n' '--- all retries fail ---'
@@ -122,4 +132,29 @@ for attempts_value in 0 -1 2.5 1001 banana 9223372036854775808; do
   [[ ! -s "$FETCH_CALLS" ]]
   printf '%s\n' "$output" | grep -qF \
     "AI_WORKFLOWS_FETCH_ATTEMPTS must be an integer from 1 to 1000 (got: ${attempts_value})"
+done
+
+printf '%s\n' '--- invalid fetch delays are rejected before fetch ---'
+for delay_value in -1 2.5 301 inf banana 9223372036854775808; do
+  : > "$FETCH_CALLS"
+  : > "$SLEEP_CALLS"
+  set +e
+  output="$(
+    FETCH_RESULT_MODE=fail-all \
+    AI_WORKFLOWS_DIR="$REPO" \
+    XDG_STATE_HOME="$STATE_HOME" \
+    AI_WORKFLOWS_FETCH_ATTEMPTS=3 \
+    AI_WORKFLOWS_FETCH_DELAY_SECONDS="$delay_value" \
+    PATH="${TEST_BIN}:/usr/local/bin:/usr/bin:/bin" \
+      "${REPO_ROOT}/hack/update-check.sh" 2>&1
+  )"
+  status=$?
+  set -e
+
+  printf '%s delay_value=%s status=%s\n' "$output" "$delay_value" "$status"
+  [[ "$status" -eq 1 ]]
+  [[ ! -s "$FETCH_CALLS" ]]
+  [[ ! -s "$SLEEP_CALLS" ]]
+  printf '%s\n' "$output" | grep -qF \
+    "AI_WORKFLOWS_FETCH_DELAY_SECONDS must be an integer from 0 to 300 (got: ${delay_value})"
 done
