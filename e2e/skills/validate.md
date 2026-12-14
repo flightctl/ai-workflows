@@ -26,6 +26,28 @@ re-run checks, and repeat until everything passes.
 - **Search before adding — in fixes too.** Before adding any helper or constant while fixing or gap-filling (Steps 3, 4, 6, 7, 7b, and Step 8 repairs), apply the targeted search-before-adding rule from `/code` Step 3a and record the reuse-or-rationale in `04-impl-report.md`. This is a pre-add rule, not only a retrospective check; Step 8 re-checks these additions.
 - **Do not modify code outside the story's scope** to fix pre-existing lint or test issues. Note them in the validation report.
 
+## Repair budget
+
+This budget bounds the **Step 8 final repair cycle** — its re-pin/recheck loop and
+any repair invoked from it — once per `/validate` invocation. It does **not** cap
+the ordinary fix-and-re-run of earlier phases (Steps 3–7b), whose generic repeat
+rules still stand:
+
+- The initial Step 8 pass consumes **no** round. Count the budget **before**
+  allowing a Step 8 repair; the cap is **three** repairs regardless of SHA movement
+  or nested rechecks — a HEAD advance, re-pin, or nested repair never resets or
+  reinitializes it.
+- Each repair that advances or invalidates the checked revision takes **one
+  explicit transition**: return to Step 8 §1 (pin + inventory) and re-evaluate the
+  affected conventions, structural coverage, anti-pattern/quality, and required
+  execution evidence before PASS. Newly invalidated evidence cannot keep an earlier
+  result.
+- A clean recheck — including on the third repair — proceeds to the normal Step 9
+  PASS. No fourth repair, no reset on movement, no early PASS. On exhaustion, use
+  the existing FAIL report: findings, last verified revision (or none),
+  missing/stale checks, and a not-ready outcome — never silently accept unresolved
+  findings.
+
 ## Process
 
 ### Step 1: Read Context
@@ -44,7 +66,10 @@ tests, and the Suite Placement decision (extend vs. create), both determined on
 the base pinned in Step 2 (`$base_sha`, not `main` and not the current checkout)
 — resolve the base there first so this backfill does not consume the wrong base.
 A missing section is not evidence of no conventions. Do not change task status or
-prior approvals.
+prior approvals. **Sunset:** remove this legacy-run backfill only once every
+supported in-flight run carries the required convention provenance and applicable
+Suite Placement evidence — not on a guessed date; keep this compatibility and the
+current approval boundaries until then.
 
 Extract the validation profile's pre-PR checks list and the e2e test
 execution command.
@@ -160,27 +185,33 @@ PASS.
 ### Step 3: Run Pre-PR Checks
 
 **Execution-evidence rule (applies to every check here and to the runs in Steps
-4, 5, 6, 7, 7b, and 8).** A check's result counts only for the exact commit it
-ran against. Immediately **before and after** each lint, test, coverage, or
-scenario run, record the checkout commit and confirm the inputs are clean — no
-uncommitted tracked or staged changes, and no relevant untracked input files
-(including ignored files read from the checkout as inputs that can change results;
-do not reject ignored build/run outputs or normal declared environment that are
-not source inputs):
+4, 5, 6, 7, 7b, and 8).** A check's result counts only for the exact commit it ran
+against. Rather than bracketing every individual command, verify **once at the
+start and once at the end of each uninterrupted batch** of checks that share the
+same checkout and SHA (for example a run of non-mutating lint/tests, or an
+isolated verified checkout of that commit where the project supports it):
 
 ```bash
 git rev-parse HEAD; git status --porcelain
 ```
 
-Record the commit alongside each result. Invalidate the result if the tree was
-dirty, the commit was unknown, or it changed between the before/after reads — a
-fix that was tested then reverted leaves no valid evidence for the committed tree.
-Where the project's execution profile allows, running the check in a verified
-isolated checkout of that commit satisfies this rule. Do not stash, reset,
-discard, stage, or commit anyone's changes to satisfy it; only commit intended
-validation fixes under existing approval, which advances the tested revision (then
-re-pin and renew evidence). This rule does not change Steps 7/7b
-qualification/approval or suite-selection policy.
+A batch is a run of uninterrupted, **non-input-mutating** checks within one step.
+Confirm the matching commit **and** the relevant inputs — including ignored inputs
+the checks actually read — at **both** boundaries; `git status --porcelain` alone
+is not proof that those ignored inputs are unchanged. Attribute each result in the
+batch to that exact SHA. The batch **breaks** — close it before, and reopen it on
+clean, known input afterward — whenever an edit or commit, a reset/revert, a
+changed input, a suspected mutator, or unknown cleanliness intervenes; isolate and
+verify separately when an input change cannot be ruled out. A mid-batch edit,
+revert, or suspected mutator invalidates the batch **even if both boundary
+snapshots later look clean**, and a dirty or mismatched boundary invalidates its
+evidence. Clean input means no uncommitted tracked or staged changes and no
+relevant untracked/ignored input files read from the checkout; normal non-input
+outputs do not block and are not rejected. Do not stash,
+reset, discard, stage, or commit anyone's changes to satisfy this (no destructive
+cleanliness fix); only commit intended validation fixes under existing approval,
+which advances the tested revision (then re-pin and renew evidence). This rule does
+not change Steps 7/7b qualification/approval or suite-selection policy.
 
 Execute each check from the validation profile in order. For each check:
 
@@ -412,186 +443,105 @@ has TC mappings but `testplan.md` is missing, unreadable, or malformed
 
 ### Step 8: Final Diff Convention Check
 
-This mandatory gate is the last check before recording a result. Because `/code`
-and the gap-fill steps above (7, 7b) may have added or changed test code
-**after** the Step 6 quality review, re-check the **final** diff for convention
-adherence — including late-added tests and subsequent fixes.
+Mandatory last gate before a result. Because `/code` and the Step 7/7b gap-fills
+may change test code after the Step 4/6 reviews, re-check the final committed tree,
+reusing the existing Step 4/6/7/7b criteria — do not duplicate them or add new
+coverage policy.
 
-**Pin the revision under check.** Record one explicit feature commit as the
-revision this gate judges, kept separate from the base (which stays pinned to its
-own `$base_sha` from Step 2):
+**Revision roles.** Each piece of evidence belongs to the commit it was taken at;
+never stamp earlier evidence at a later commit.
+
+| Role | Pinned | Used for |
+|------|--------|----------|
+| `$base_sha` | Step 2 | merge-base change inventory |
+| `$antipattern_rev` | Step 4, before its read | anti-pattern baseline |
+| `$quality_rev` | Step 6, before its read | quality baseline |
+| `$cov_snapshot` | Step 7, before its reads | structural-coverage baseline |
+| `$rev_sha` | here, now | the final revision judged |
+
+**1 — Pin and enumerate.**
 
 ```bash
 rev_sha="$(git rev-parse HEAD)"
-```
-
-Enumerate the actual changes between the two pinned commits — not just the paths
-listed in the plan, and with rename detection so a renamed destination is read —
-so a test, fixture, or helper file first added during Steps 7/7b is not missed:
-
-```bash
 git diff --name-status -M "$base_sha"..."$rev_sha"
 ```
 
-Read each added, renamed-destination, or modified path's **blob bytes from
-`$rev_sha`** — never from the working tree — so a dirty checkout cannot
-contaminate the review:
+This rename-aware merge-base inventory is the independent final change set (it
+excludes upstream-only commits on a diverged base). Read each added/renamed/modified
+path's bytes from `$rev_sha` (`git show "${rev_sha}:${path}"`), never the working
+tree; for a **deletion**, inspect the surviving affected paths and dependencies
+rather than reading the nonexistent deleted blob. If `$base_sha`/`$rev_sha` is
+unresolved, enumeration fails, or a needed blob is unreadable, stop and report —
+never fall back to the checkout, and never record PASS on a failed or unknown diff.
+
+**2 — Final convention checks.** Open each applicable refreshed source from the
+pinned base tree and compare the final feature code against it — do not accept the
+handoff table alone. Fail closed if a cited source is unreadable:
+
+- **Conventions handoff** — the refreshed **Test Conventions** table in
+  `01-context.md` (test shape, assertion placement, fixtures, cleanup, helper
+  ownership), including guidance added after `/code`.
+- **Suite Placement** — `02-plan.md`; when *extend*, no new suite foundation and
+  existing hooks/helpers reused.
+- **Reuse decisions** — `04-impl-report.md`; each helper/constant matches its
+  recorded search and reuse-or-add decision.
+- **Path-scoped guidance** — for changed paths outside the planned area, the
+  guidance for that path's own scope on `$base_sha` (consults existing guidance
+  only; no broadened approval or forced refresh).
+
+Report any unresolved convention drift against the refreshed/source guidance; do
+not record PASS over it.
+
+**3 — Affected coverage and test review** (scoped rechecks, not full re-runs):
+
+- **Coverage:** compare each row from the revision it was **actually verified at**
+  to `$rev_sha` — use the row's recorded verification commit when available, and the
+  common `$cov_snapshot` only when it is that row's verified source. Diff the **two
+  actual commits** (two operands, not the three-dot merge-base form used for the §1
+  inventory), e.g. `git diff --name-status -M "$row_verified_rev" "$rev_sha"`
+  (otherwise a snapshot that predates a per-row verification can match the final
+  tree and hide a later removal). Any touched scenario, assertion, or supporting
+  fixture/helper (including deletions) invalidates that row; reverify it on
+  `$rev_sha` with the Step 7 (and, if applicable, 7b) criteria and renew the
+  affected scenario execution. If provenance or impact cannot be verified,
+  conservatively recheck all applicable rows. A passing execution rerun alone never
+  re-establishes coverage; do not restamp rows, and preserve evidence proven
+  unaffected and valid N/A or not-e2e-testable outcomes.
+- **Anti-pattern & quality:** `git diff --name-status -M "$antipattern_rev"
+  "$rev_sha"` (Step 4 criteria) and the same for `"$quality_rev" "$rev_sha"`
+  (Step 6 criteria). Two-dot baseline↔final so an in-step fix is not hidden; cover
+  renamed destinations, deletions, and changed dependencies. Retain evidence proven
+  unaffected; if a baseline or impact is unknown, fail closed or review the relevant
+  scope rather than assume unchanged. Honor FLAG/no-skip and existing approvals; an
+  unresolved blocking finding prevents PASS.
+- **Anti-pattern fallback:** for any relevant final path from the §1 inventory
+  whose Step 4 reviewed marker is missing or untrustworthy — including a file
+  unchanged since `antipattern_rev` (absent from the two-dot set) — re-inspect its
+  `$rev_sha` blob with the Step 4 criteria. This stays necessary because Step 6
+  skips the Step 4 criteria. Enumeration is not inspection; stop if a blob is
+  unreadable.
+
+**4 — Required execution evidence.** Each required result (Step 3 lint/test, the
+Step 5 regression/adjacent and the required regressions/scenarios from earlier
+steps, and any reruns here) counts only when its recorded commit equals `$rev_sha`;
+superseded-revision runs do not carry over, and passing execution alone is not
+coverage. Rerun the missing, stale, or invalidated required checks on that exact
+pin under the Step 3 batch rule. Final proof requires the **same SHA and clean
+relevant inputs** — not `git status --porcelain` alone:
 
 ```bash
-git show "${rev_sha}:${path}"
+git rev-parse HEAD; git status --porcelain
 ```
 
-If `$base_sha` or `$rev_sha` is unresolved, if this enumeration fails, or if a
-needed blob is unreadable from `$rev_sha`, stop and report — treat an unreadable
-needed blob exactly like an enumeration failure, and never fall back to reading
-the checkout. Do not record PASS on a failed or unknown diff.
+No tracked/staged changes and no relevant untracked/ignored inputs actually read
+(normal non-input outputs do not block). Never stash, reset, or auto-commit to
+clear it; stop and report rather than record a stale PASS.
 
-Review the content of every added, renamed, or modified test/fixture/helper path
-in that set against the local sources only. This convention pass does not re-run
-the full AC/TC coverage mechanics of Steps 7/7b — but it does not exempt the
-targeted coverage reverification required below, which is a scoped recheck of
-affected rows, not a new coverage policy:
-
-1. **Conventions handoff** — the **Test Conventions** table in `01-context.md`
-   **as refreshed against the pinned base in Step 2** (test shape, assertion
-   placement, fixtures, cleanup, helper ownership), not only the citations
-   captured at `/code` time, and still the refreshed section after any sync or
-   convention fixes made in this phase. Open each refreshed source — including any
-   scoped guidance added after `/code` — and confirm the new code follows it. If a
-   refreshed source cannot be read from the pinned tree, fail closed rather than
-   skip it.
-2. **Suite Placement** — the **Suite Placement** section of `02-plan.md`: when
-   the decision was *extend*, confirm no new suite foundation was introduced and
-   existing hooks/helpers were reused.
-3. **Reuse decisions** — the recorded reuse-or-add decisions in
-   `04-impl-report.md` (Deviations/Discoveries). Confirm each helper **and
-   constant** matches its decision, and apply the same reuse check (a targeted
-   search of the project's shared helper/util/constants before adding) to any
-   helper **or constant** introduced during the late fixes in Steps 7/7b —
-   including validation gap-fills, convention fixes, and any helper or constant
-   added by this step's own repairs. Record the search and the reuse-or-rationale
-   in `04-impl-report.md`. This does not weaken the approval path, the final-diff
-   review, or the execution checks above.
-4. **Path-scoped guidance for out-of-area paths** — for any changed path outside
-   the planned target area (for example a helper added during late fixes in a
-   different directory), also check the guidance applicable to that path's own
-   scope on the pinned base `$base_sha`, so a late file does not escape genuinely
-   applicable path-scoped rules. This consults existing pinned-base guidance only
-   — it does not broaden base approval, force a refresh, or expand coverage scope.
-
-For any convention not followed, flag it as **convention drift**. Fix drift in
-the new test code where you can (commit the fix following the project's commit
-format), then **re-pin** `rev_sha="$(git rev-parse HEAD)"`, rerun the relevant
-Step 3 checks (lint and the scoped e2e execution) on the updated revision,
-re-enumerate the change set above against the new `$rev_sha`, and re-check — do
-not record PASS until the post-fix revision passes both. Record any
-**unresolved** drift explicitly in the validation report — do not waive it
-silently.
-
-**Coverage-evidence reverification.** Steps 7/7b verified structural coverage at
-`cov_snapshot` (per-row where tracked). A Step 7 gap-fill, a Step 7b gap-fill, and
-a change in this step all funnel to the same scoped reverification here. Detect
-coverage-affecting changes by an **explicit comparison between the snapshot each
-row was verified at and the final pinned feature commit** `$rev_sha` — not the
-base-to-feature diff:
-
-```bash
-git diff --name-status -M "$cov_snapshot"..."$rev_sha"
-```
-
-If that comparison shows a change to a scenario, its assertions, or a supporting
-fixture/helper (including deletions) touching a row, that row's evidence is stale,
-and a passing execution rerun alone does not re-establish it. Before PASS,
-invalidate the affected rows and reverify them on `$rev_sha` using the existing
-Step 7 (and, when applicable, Step 7b) criteria and evidence — do not re-run those
-steps in full unnecessarily and do not create new coverage policy. If provenance
-or that comparison cannot be verified, or affected rows cannot be isolated,
-reverify **all** applicable coverage against `$rev_sha` rather than assume it is
-unchanged; if `$rev_sha` cannot be inspected, stop and report. Rerun the relevant
-scenario evidence under the Step 3 rule, and reflect the fresh coverage — or an
-uncovered/blocked status — in the Step 9 report rather than a stale PASS. Preserve
-coverage evidence proven unaffected and valid N/A or not-e2e-testable outcomes,
-keep the existing approval and repair boundaries, and do not advance the coverage
-checkpoint before the affected rows are actually verified on `$rev_sha`. If a
-further permitted repair advances HEAD during this reverification, run the
-existing re-pin / re-enumerate / conventions cycle and repeat the affected
-coverage and execution checks on the new final SHA before PASS.
-
-**Anti-pattern and quality reverification after late repairs.** A late permitted
-repair can introduce a test-quality or anti-pattern defect (for example a
-hardcoded wait) that execution still passes. Before PASS, recheck the affected
-**final committed** test code against the review revisions each phase recorded,
-using an explicit comparison to the immutable final `$rev_sha` — the **Step 4**
-anti-pattern criteria for paths changed since `antipattern_rev`, and the **Step 6**
-quality criteria for paths changed since `quality_rev` (Step 6 skips the Step 4
-criteria, so the two are tracked separately):
-
-```bash
-git diff --name-status -M "$antipattern_rev" "$rev_sha"
-git diff --name-status -M "$quality_rev" "$rev_sha"
-```
-
-(Two-dot compares the actual baseline and final trees directly — do not use a
-three-dot/merge-base form that could hide an in-step fix.)
-
-Include renamed destinations and relevant deletions or changed dependencies, and
-cover Step 4/6 in-step fixes and any Step 8 repair that advanced HEAD. Retain
-evidence proven unaffected; when provenance or impact is unknown, or a needed path
-is unreadable, conservatively recheck the story-relevant scope (or stop and report
-if it cannot be read) rather than assume unchanged. This reuses those criteria on
-the changed code — not a duplicate full review gate, and no new numbering or
-coverage policy — and does not advance `antipattern_rev`/`quality_rev` merely
-because an approved repair committed. Honor the Step 6 gate's FLAG and no-skip
-behavior, project overrides, and existing approvals; do not fix unrelated
-pre-existing debt — note it instead. An unresolved blocking defect prevents PASS;
-never report PASS on stale evidence. If fixing a finding advances HEAD, use the
-existing re-pin / re-enumerate / recheck loop and repeat the affected quality and
-execution checks on the new final SHA before PASS.
-
-**Anti-pattern fallback for un-reviewed final paths.** Drive this from Step 8's own
-enumeration, not from Step 4's candidate set: independently enumerate the
-story-relevant final paths at `$rev_sha` (same merge-base form as the change
-enumeration above). For each, consult Step 4's recorded reviewed marker — which
-denotes genuine content inspection, not mere enumeration. Where that evidence is
-missing or untrustworthy (not reviewed, changed scope, legacy, or unreadable —
-including a file unchanged since `antipattern_rev` and therefore absent from
-`antipattern_rev`..`$rev_sha`), apply the **Step 4** anti-pattern criteria at
-`$rev_sha`, reading the blob from `$rev_sha` and stopping if unreadable (do not
-pass it unseen). This is minimal reviewed-vs-missed tracking, not a duplicate of
-the Step 4 gate or a new approval policy; FLAG and no-skip behavior still apply,
-and coverage, execution, and already-approved quality rules are not revisited. If
-repairing a fallback finding advances HEAD, run the existing re-pin / re-enumerate
-/ recheck loop — repeating the affected coverage, execution, and quality checks on
-the new final revision — rather than treating the fallback as exempt.
-
-**Execution-evidence gate (final committed tree only).** PASS must reflect the
-revision actually checked. Per the Step 3 execution-evidence rule, a required
-check — Step 3 lint/test, the Step 5 regression/adjacent and required scenario
-runs, and any Step 4/6/7/7b or this-step reruns — counts only when its recorded
-commit equals the current `$rev_sha`; earlier passing runs against a superseded
-revision do not carry over. If the final revision is missing fresh evidence for a
-required check (or its recorded evidence is stale or invalidated), **rerun just
-those missing or stale required checks on `$rev_sha`** under the same rule — do
-not record PASS merely because Step 3 ran on an earlier revision, and do not skip
-required regression or scenario runs. Then confirm the checkout verifiably
-represents `$rev_sha` — no uncommitted tracked or staged changes and no relevant
-untracked input files (ignored runtime artifacts that are not test inputs do not
-block):
-
-```bash
-git status --porcelain
-```
-
-Do not force a stash, reset, or auto-commit the user's changes to clear this;
-instead commit the intended test changes (advancing `$rev_sha`, then re-pin,
-re-review, and renew evidence) or ask the user. If the checkout cannot verifiably
-represent `$rev_sha`, stop and report rather than record a stale PASS — preserve
-approvals, accepted exceptions, and artifacts. Record the pinned `$rev_sha` in the
-validation report as the revision checked.
-
-A deviation the user has **explicitly accepted** (recorded with the user's
-decision) does not block PASS. Only **unresolved** drift — drift neither fixed
-nor explicitly accepted — blocks PASS.
+**5 — Repairs and result.** Any fix here draws on the shared **Repair budget**
+(above) — it is not a separate per-step allowance. Flag an unfollowed convention
+as **convention drift**; a user-accepted, recorded deviation does not block PASS,
+but unresolved drift — neither fixed nor accepted — does. Record `$rev_sha` as the
+revision checked for the Step 9 report.
 
 ### Step 9: Write Validation Report
 

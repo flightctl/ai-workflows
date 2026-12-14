@@ -45,7 +45,10 @@ placement (extend vs. create) once Step 2 resolves the effective base (so the
 reconciliation does not consume the wrong base), before writing any code. A
 missing section is not evidence of no conventions. Preserve existing task
 **Status** values, prior approvals, and any project phase overrides. Read and
-follow the Test Conventions before writing specs.
+follow the Test Conventions before writing specs. **Sunset:** remove this
+legacy-run backfill only once every supported in-flight run carries the required
+convention provenance and applicable Suite Placement evidence — not on a guessed
+date; keep this compatibility and the current approval boundaries until then.
 
 ### Step 2: Determine Starting Point
 

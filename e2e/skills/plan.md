@@ -43,7 +43,10 @@ run first.
 Conventions handoff and has no **Test Conventions** section, backfill it now
 from the project's test guidance and nearby passing tests before planning. A
 missing section is not evidence that the project has no conventions. Preserve
-all existing context content.
+all existing context content. **Sunset:** remove this legacy-run backfill only
+once every supported in-flight run carries the required convention provenance and
+applicable Suite Placement evidence — not on a guessed date; keep this
+compatibility and the current approval boundaries until then.
 
 ### Step 2: Determine Local Base and PR Target
 
