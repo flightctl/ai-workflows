@@ -329,6 +329,7 @@ aiw-update --reinstall --project /path/to/repo
 ### Optional: daily update notifier (Linux)
 
 On Linux desktops with systemd user sessions and `notify-send`, `install.sh` can prompt to enable a daily check. If `~/.ai-workflows` is behind the configured upstream ref (default `origin/main`), you get a desktop notification suggesting `aiw-update`.
+Transient network failures are retried briefly; the check then waits for the next scheduled run.
 
 ```bash
 ./install.sh cursor                  # prompts [y/N] when supported

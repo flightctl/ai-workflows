@@ -56,6 +56,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash .github/scripts/test-aiw-update.sh
+      - run: bash .github/scripts/test-update-check.sh
 
   editorial-scan-tests:
     name: Editorial Scan Tests

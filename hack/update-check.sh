@@ -12,6 +12,24 @@ REMOTE_REF="${AI_WORKFLOWS_REMOTE_REF:-origin/main}"
 MARKER="${INSTALL_DIR}/.update-available"
 STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/ai-workflows"
 LAST_NOTIFIED="${STATE_DIR}/last-notified-sha"
+FETCH_ATTEMPTS="${AI_WORKFLOWS_FETCH_ATTEMPTS:-5}"
+FETCH_DELAY_SECONDS="${AI_WORKFLOWS_FETCH_DELAY_SECONDS:-5}"
+
+MAX_FETCH_ATTEMPTS=1000
+if [[ ! "$FETCH_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] ||
+   (( ${#FETCH_ATTEMPTS} > 4 )) ||
+   { (( ${#FETCH_ATTEMPTS} == 4 )) && (( FETCH_ATTEMPTS > MAX_FETCH_ATTEMPTS )); }; then
+  echo "ai-workflows: AI_WORKFLOWS_FETCH_ATTEMPTS must be an integer from 1 to ${MAX_FETCH_ATTEMPTS} (got: ${FETCH_ATTEMPTS})" >&2
+  exit 1
+fi
+
+MAX_FETCH_DELAY_SECONDS=300
+if [[ ! "$FETCH_DELAY_SECONDS" =~ ^[0-9]+$ ]] ||
+   (( ${#FETCH_DELAY_SECONDS} > 3 )) ||
+   (( 10#$FETCH_DELAY_SECONDS > MAX_FETCH_DELAY_SECONDS )); then
+  echo "ai-workflows: AI_WORKFLOWS_FETCH_DELAY_SECONDS must be an integer from 0 to ${MAX_FETCH_DELAY_SECONDS} (got: ${FETCH_DELAY_SECONDS})" >&2
+  exit 1
+fi
 
 if [[ ! -d "$INSTALL_DIR" ]]; then
   echo "ai-workflows: install dir not found: $INSTALL_DIR" >&2
@@ -42,9 +60,30 @@ if [[ "$FETCH_REMOTE" == "$REMOTE_REF" ]]; then
 fi
 MERGE_REF="refs/remotes/${FETCH_REMOTE}/${FETCH_BRANCH}"
 
-# Fetch quietly; network failures should not spam the user.
-if ! git fetch --quiet "$FETCH_REMOTE" "$FETCH_BRANCH" 2>/dev/null; then
-  echo "ai-workflows: fetch failed (offline?); skipping check"
+# Network interfaces may not be ready immediately after login. Retry briefly
+# before allowing the daily timer to skip this check.
+fetch_failed=false
+fetch_error=""
+for ((attempt=1; attempt<=FETCH_ATTEMPTS; attempt++)); do
+  if fetch_error="$(git fetch --quiet "$FETCH_REMOTE" "$FETCH_BRANCH" 2>&1)"; then
+    fetch_failed=false
+    break
+  fi
+  fetch_failed=true
+  if [[ -n "$fetch_error" ]]; then
+    printf 'ai-workflows: git fetch attempt %d/%d: %s\n' "$attempt" "$FETCH_ATTEMPTS" "$fetch_error" >&2
+  fi
+  if ((attempt < FETCH_ATTEMPTS)); then
+    echo "ai-workflows: fetch attempt ${attempt}/${FETCH_ATTEMPTS} failed; retrying in ${FETCH_DELAY_SECONDS}s"
+    sleep "$FETCH_DELAY_SECONDS"
+  fi
+done
+
+if $fetch_failed; then
+  echo "ai-workflows: fetch failed after ${FETCH_ATTEMPTS} attempts (offline?); skipping check" >&2
+  if [[ -n "$fetch_error" ]]; then
+    printf 'ai-workflows: git fetch: %s\n' "$fetch_error" >&2
+  fi
   exit 0
 fi
 
