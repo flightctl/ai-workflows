@@ -94,7 +94,7 @@ tracking ref):
 # Fresh remote base — proves the branch exists on origin, then pin it:
 git fetch --no-tags origin "refs/heads/{local-base}" \
   && base_sha="$(git rev-parse FETCH_HEAD^{commit})"
-git ls-tree -r --name-only "$base_sha" -- {target-suite-dir}
+git ls-tree -r --full-tree --name-only "$base_sha" -- "{target-suite-dir}"
 ```
 
 Resolution semantics (one pinned commit per run):

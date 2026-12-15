@@ -217,7 +217,7 @@ base-derived value is never the decision side (comparing it to the base is
 circular). With the base already resolved (so a miss can be trusted):
 
 ```bash
-git ls-tree "$base_sha" -- {authoritative-suite-entry}
+git ls-tree --full-tree "$base_sha" -- "{authoritative-suite-entry}"
 ```
 
 - Non-empty output (the identifying entry is present on `$base_sha`) → **known

@@ -81,6 +81,10 @@ Edit the plan:
 - For specific edits: apply them directly
 - For directional feedback: propose concrete changes and confirm before applying
 - For new requirements: add scenarios and tasks to the appropriate sections
+- Preserve any Step 3g drift checkpoint: keep a task `Done` against its verified
+  surviving commit for unchanged verified scope, and keep drift-affected or
+  new/changed requirements `Pending` — do not overwrite a verified `Done` to
+  `Pending` (or vice versa) merely because a base/history change occurred.
 
 ### Step 4: Consistency Check
 

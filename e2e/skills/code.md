@@ -37,19 +37,15 @@ Read these files:
 
 If the plan doesn't exist, tell the user that `/plan` should be run first.
 
-**Resuming from older artifacts:** if `01-context.md` has no **Test
-Conventions** section or `02-plan.md` has no **Suite Placement** section
-(they predate the conventions handoff), backfill the conventions from the
-project's test guidance and nearby passing tests, and recover the suite placement
-(extend vs. create) **only from unambiguous approved task evidence** in the Task
-Breakdown of `02-plan.md` on the authoritative suite path — not from the effective
-base, the checkout, or feature output (a base-derived value is not approval and
-would launder into an apparent one). If it cannot be unambiguously recovered, treat
-it as unverified and route the existing `/revise` confirmation rather than writing a
-base-derived decision. Do this before writing any code. A missing section is not
-evidence of no conventions. Preserve existing task
-**Status** values, prior approvals, and any project phase overrides. Read and
-follow the Test Conventions before writing specs. **Sunset:** remove this
+**Resuming from older artifacts:** if `01-context.md` has no **Test Conventions**
+section or `02-plan.md` has no **Suite Placement** section (they predate the
+conventions handoff), read only the artifacts here — do **not** discover, backfill,
+or persist conventions or placement from the current checkout in Step 1. Defer all
+convention/placement establishment, drift comparison, and provenance repair to the
+single **Step 2** gate (after the base is pinned and the suite scope verified), then
+read and follow the established Test Conventions before writing specs. A missing
+section is not evidence of no conventions. Preserve existing task **Status** values,
+prior approvals, and any project phase overrides. **Sunset:** remove this
 legacy-run backfill only once every supported in-flight run carries the required
 convention provenance and applicable Suite Placement evidence — not on a guessed
 date; keep this compatibility and the current approval boundaries until then.
@@ -60,6 +56,13 @@ Check the plan for task completion status:
 - Tasks with **Status:** `Done` are complete — skip them
 - The first task with **Status:** `Pending` is where to start
 - On first invocation, all tasks will be Pending — start with Task 1
+
+A task recorded `Done` against a verified surviving commit (a Step 3g drift
+checkpoint) is already-applied work: acknowledge it and do not redo or re-commit it.
+Keep `Done` only for that unchanged verified scope; any task left `Pending` for a
+drift reconcile (or a new/changed requirement) stays Pending until its `/revise`
+re-approval — a plain rerun must not silently redo verified work or skip that
+approval.
 
 Read the `## Branch` section of `02-plan.md` to get the planned branch
 name and Local Base. Then check the current branch:
@@ -197,7 +200,7 @@ identifying entry** (not a generic directory, which may exist or hold an unrelat
 spec):
 
 ```bash
-git ls-tree "$base_sha" -- {authoritative-suite-entry}
+git ls-tree --full-tree "$base_sha" -- "{authoritative-suite-entry}"
 ```
 
 A failed or unreadable read is not an absent suite. If the established decision is
@@ -207,11 +210,31 @@ and route the change through `/revise` for re-approval. Preserve completed task
 **Status** values and prior approvals that still apply; add no automatic new
 approvals.
 
-Separately (the existing conventions condition, unchanged): if `$base_sha` differs
-from the SHA `/plan` recorded, re-read the conventions from the immutable source at
-`$base_sha` without replacing user work and compare the applicable conventions. If
-the conventions differ materially from the approved plan, stop and route the change
-through `/revise` for re-approval before writing tests.
+**Convention provenance/refresh gate (every path).** After placement and scope are
+established above, run one provenance gate on **every** path — a populated **or**
+missing Test Conventions section, and even when the recorded SHA equals the current
+one. Compare the recorded **Convention Sources** provenance (commit **and** scope)
+against the pinned base and the already-approved plan/scope — not the just-written
+table. If the table is missing, the provenance is missing/dirty/unknown, or the
+recorded commit or scope mismatches, refresh by reading the **immutable selected
+guidance and nearby tests on the pinned base** (aligned with the pinned discovery
+reads) and update the exact provenance in `01-context.md`; this metadata repair is
+allowed for benign/compatible cases. **Independently of the context comparison,
+also trigger this verification whenever the pinned base differs from the approved
+plan's recorded SHA — even if `01-context`'s Convention Sources already match the
+newer base** (for example `/validate` may have refreshed context to a newer
+SHA/scope without changing plan approval, so a context match is not evidence the
+approved plan base was honored). Verify against the **approved plan** and, when
+needed, its recorded base/scope as the independent baseline before any benign
+context refresh or edits; do not treat the current `01-context` as the approval or
+let it replace the approved baseline. Do **not** treat missing evidence as "no
+rules," and an unreadable source is an **error** that does not authorize proceeding
+(stop and report). If a material decision is unverified or the refreshed rules
+differ **materially** from the approved plan/scope, do not adopt them — stop and
+route the change through `/revise` for re-approval before any edits; a verifiably
+compatible legacy run needs no new approval. Step 3g reuses this same verification
+(including the approved-plan-SHA trigger) at its fresh sync pin without weakening
+this material-drift behavior.
 
 ### Step 3: Execute Tasks
 
@@ -409,6 +432,10 @@ Follow the commit format from the **Commit Format** section of
 If the commit fails (e.g., rejected by pre-commit hooks), diagnose and
 fix the issue before proceeding to the sync step.
 
+Record this successful 3f commit's SHA now — before any Step 3g integration
+(rebase/merge/sync) — as the task's pre-sync commit; the Step 3g drift checkpoint
+uses it.
+
 #### 3g: Sync with Base
 
 After committing, rebase onto the latest base branch to keep subsequent
@@ -501,9 +528,33 @@ and before editing subsequent tests, compare the **approved/recovered** Suite
 Placement (not the raw legacy section) and applicable conventions on the exact
 verified `$sync_sha` (not Step 2's older `$base_sha`). A count-0 base can already be an ancestor of HEAD yet differ
 materially from the plan's base, so this runs even when nothing was pulled. If
-they drifted, apply Step 2's current reconciliation procedure, including its
-material-drift `/revise` approval path; add no new approval rule and do not waive a
-required approval.
+they did **not** drift, proceed to the ordinary Step 3h. If they drifted, this is
+the material-drift `/revise` path (reapplied against `$sync_sha`, inheriting the
+Step 2 identifying-entry check; add no new approval rule and waive no required
+approval) — but in that drift branch, **checkpoint the 3f-committed task before
+actually exiting for `/revise`** (do not exit first):
+
+1. Take the task's commit from the successful 3f (the pre-sync SHA retained above).
+2. Require evidence that the task's **relevant changes actually survive in the
+   resulting tree** — on **every** path — not merely that a commit exists. Ancestry
+   proves identity, not presence: after an ordinary merge, or an **approved merge
+   conflict resolution that took the upstream side**, the 3f commit can still be an
+   ancestor of HEAD while its change was dropped from the resulting tree. So even
+   when the 3f commit is an ancestor, confirm the change is present in the final
+   tree; after an authorized history rewrite, verify a **unique** mapping **and**
+   that the change survives in the tree (not merely a similar message or a shared
+   ancestor). Identify the surviving commit this way — never the merge tip or a
+   message. If the change is **not** present in the resulting tree, the task is not
+   Done: treat it as drift-affected/**Pending**, stop and report — no false Done.
+3. Record only that verified task **Done** against its surviving commit; mark the
+   drift-affected and any new or changed requirements **Pending** with a short
+   reconcile note. Do not re-write or re-commit the unchanged verified task, and do
+   not mark any unverified/incomplete work Done.
+
+In doubt, or on an artifact write failure, **stop and report** and reconcile the
+committed work before repeating — never a false Done. Do not start the next task
+until the `/revise` re-approval; the checkpoint for an unchanged task scope is
+preserved across `/revise`.
 
 #### 3h: Update Plan
 
