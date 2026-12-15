@@ -24,9 +24,16 @@ repeatable as new comments arrive.
 - **Commit changes using the project's commit format.** Review feedback commits follow the same format discovered during `/ingest`.
 - **Allowed `gh` operations:**
   - **Read:** `gh pr view` (for PR discovery only — comment fetching is
-    delegated to the shared script)
+    delegated to the shared script), plus the read-only
+    `gh api repos/{owner}/{repo}/pulls/{pr-number}` GET of the
+    already-identified PR, used at the two Step 4 verification points for
+    each approved review-fix push — binding the PR identity before editing
+    and re-checking it immediately before the push. No other `gh api`
+    calls or routes, and never a mutating method
+    (`-X POST/PATCH/PUT/DELETE`) through this interface.
   - **Write:** delegated to `pr-comments.py reply` (do not call `gh api`
-    or `gh pr comment` directly for review replies)
+    or `gh pr comment` directly for review replies — the Step 4 `gh api`
+    use is the read-only identity GET above, never a reply path)
   - **Forbidden:** `gh pr close`, `gh pr merge`, `gh pr edit`, `gh pr ready`
 
 ## Shared Script
@@ -147,7 +154,40 @@ Wait for the user to approve, modify, or reject each response.
 
 #### Code changes
 
-For comments requiring code changes:
+**Bind the live PR before editing — for approved code-change responses
+only.** Clarification-only replies (the next subsection) do not require
+this binding or the push preflight. Using the `{owner}/{repo}` (the base
+repository where the PR lives) and positive `{pr-number}` resolved in
+Step 1 (an explicit user-provided PR number takes precedence — never mix
+identity from a different saved PR), GET the open PR read-only:
+
+```bash
+gh api --hostname github.com "repos/{owner}/{repo}/pulls/{pr-number}"
+```
+
+Require all of:
+- `.state` equals `"open"`
+- `.number` equals `{pr-number}`
+- `.base.repo.full_name` equals `{owner}/{repo}` (case-insensitive)
+- `.head.ref` is non-empty (record as `{branch-name}`)
+- `.head.repo.full_name` is non-empty (record as `{head-repo}` — the live
+  source repository that holds the PR branch)
+- `.head.sha` is a full 40-hex SHA (record as `{live-head-sha}`)
+
+If `publish-metadata.json` exists for this same PR number, its `branch`
+and `origin` fields may corroborate `{branch-name}` and `{head-repo}` as
+an extra consistency check; skip that check for an explicitly
+user-selected PR without matching metadata, and never treat these
+optional fields as required. Stop on any mismatch, empty/null field, or
+failed read — do not guess the source identity.
+
+Verify the checkout matches the bound live source: `git branch
+--show-current` equals `{branch-name}` and `git rev-parse HEAD` equals
+`{live-head-sha}`. Stop (do not auto-switch, fetch, rebase, or clean) if
+HEAD is detached, on the wrong branch, or either value disagrees — a
+mismatch means the wrong branch or unapproved local commits.
+
+Then, for comments requiring code changes:
 
 1. Read the affected test file(s)
 2. Apply the change
@@ -155,7 +195,7 @@ For comments requiring code changes:
    existing scenarios
 4. Run lint and format checks on the changed files (same approach as
    the lint-and-format step of `/code`). Fix any issues before committing.
-5. Commit using the project's commit format:
+5. Commit the approved files using the project's commit format:
 
 ```bash
 git add {specific files}
@@ -165,9 +205,83 @@ git add {specific files}
 git commit -m "{issue-key}: Address review feedback — {brief description}"
 ```
 
+Record `git rev-parse HEAD` as `{candidate-sha}` and verify its sole
+parent equals `{live-head-sha}` (`git rev-list --parents -n 1
+{candidate-sha}` returns exactly two SHAs, the second being
+`{live-head-sha}`), so no unrelated commit is carried along. After the
+commit, re-run the affected tests and lint/format checks on the committed
+tree; only then treat `{candidate-sha}` as the verified review-fix commit.
+
+**Push the fix.** Push exactly that verified commit to the one live
+source branch — not `HEAD` by name and not a default upstream.
+
+Immediately before pushing, recheck the binding is unchanged: re-GET the
+same PR (same command and field checks as the bind above) and require
+`.state` still `"open"`, `.head.repo.full_name` still `{head-repo}`,
+`.head.ref` still `{branch-name}`, and `.head.sha` still
+`{live-head-sha}`. Verify `git branch --show-current` equals
+`{branch-name}` and `git rev-parse HEAD` equals `{candidate-sha}`. Stop
+if any value changed — another push may have moved the branch.
+
+Resolve the one approved push endpoint for `{head-repo}`. The `/publish`
+contract uses the `origin` remote (the fork for fork-based workflows, or
+the clone's own remote for a direct clone); keep that remote. Read its
+**effective push URL** — which is `origin`'s separate `pushurl` when one
+is configured, otherwise its fetch URL — because a bare `origin` name
+resolves to the *fetch* endpoint and would let a distinct `pushurl` read
+one repository while the push targets another:
+
 ```bash
-git push
+git remote get-url --push --all -- origin
 ```
+
+Require exactly one credential-free HTTPS or SSH URL that identifies
+`{head-repo}`, and confirm no `url.*.pushInsteadOf` / `url.*.insteadOf`
+rewrite redirects it to a different repository. Record this single URL as
+`{push-endpoint}` and use it — not the `origin` name — for both the ref
+reads and the push below, so the read side and write side are the same
+bound repository. Stop — do not fall back to the base repository, a
+guessed remote, the fetch endpoint, or a ref on an unproven destination —
+if the push URL is ambiguous, rewritten to a different repo, points
+elsewhere, or carries embedded credentials.
+
+Read the exact qualified live branch ref from `{push-endpoint}` and
+confirm it still matches the bound head and is an ancestor of the commit
+being pushed:
+
+```bash
+git ls-remote --exit-code -- "{push-endpoint}" "refs/heads/{branch-name}"
+```
+
+Require exactly one record whose ref is exactly `refs/heads/{branch-name}`
+with SHA equal to `{live-head-sha}`, and confirm `{live-head-sha}` is an
+ancestor of `{candidate-sha}` (`git merge-base --is-ancestor
+{live-head-sha} {candidate-sha}`) so the push is a fast-forward. Stop if
+the branch moved or the ref is ambiguous.
+
+Push the exact candidate commit to that same `{push-endpoint}` as a
+normal (non-force) fast-forward — an immutable SHA operand, not a branch
+name — sending no tags or submodules and setting no upstream tracking:
+
+```bash
+git push --no-follow-tags --recurse-submodules=no -- "{push-endpoint}" "{candidate-sha}:refs/heads/{branch-name}"
+```
+
+After the push, read the ref back from the same `{push-endpoint}` and
+require exactly one record with the exact ref and SHA equal to
+`{candidate-sha}`:
+
+```bash
+git ls-remote --exit-code -- "{push-endpoint}" "refs/heads/{branch-name}"
+```
+
+If the push itself is rejected (non-fast-forward or any error), stop and
+report that the fix remains local — never force or re-point the push. If
+the push succeeds but this read-back does not match, report that the push
+status is uncertain. Never post or log an applied-change reply (the `log`
+call under **Posting replies**) until the post-push SHA is proven. When
+several approved changes are applied, re-derive and re-verify the
+candidate SHA for each push — never reuse a stale pre-push head.
 
 #### Clarification-only replies
 
