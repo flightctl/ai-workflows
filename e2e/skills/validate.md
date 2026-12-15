@@ -52,6 +52,21 @@ rules still stand:
 
 ### Step 1: Read Context
 
+Once the story key and its artifact path (`.artifacts/e2e/{issue-key}/`) are known,
+**invalidate any prior validation report unconditionally — before the context reads
+below and any other fallible check.** If `05-validation-report.md` exists, overwrite
+its `## Result` to a non-PASS value with a short reason (for example `FAIL` —
+"superseded; revalidating") **regardless of the report's current format or
+verdict** — a legacy prose `PASS — …` form counts too, not only a literal
+`## Result: PASS`. Use the project's ignored-artifact convention and preserve the
+report's other content. Confirm the non-PASS state was actually written; if it
+cannot be written, stop and warn that publication must not proceed on the old
+report — do not make a silent or unsafe edit. Only a newly completed Step 9 that
+records a fresh `PASS` with the current `## Revision Checked` SHA restores
+usability, so an interrupted run, a moved base, or placement drift cannot leave an
+earlier same-SHA PASS that `/publish` would accept. This touches only the ignored
+report artifact; it does not change task status or reviewer approvals.
+
 Read:
 1. `.artifacts/e2e/{issue-key}/01-context.md` (validation profile and e2e infrastructure)
 2. `.artifacts/e2e/{issue-key}/02-plan.md` (what was planned)
@@ -181,6 +196,33 @@ approved-exception / `/revise` path (no automatic approvals). A verified absence
 of an explicit rule on an inspectable tree is not a failure; only an
 uninspectable tree or an unreadable needed source fails closed and stops before
 PASS.
+
+**Verify approved Suite Placement against the pinned base.** In **every** run —
+regardless of whether the sync above was accepted or declined, of base ancestry, or
+of an unchanged conventions table — confirm the plan's approved **Suite Placement**
+still matches the pinned effective base tree, using `/plan`'s suite-identification
+by the suite's **authoritative target path** (the known suite entry/identifying
+path for this story), not a listing of unrelated files under a directory. With the
+base already resolved (so a miss can be trusted as real):
+
+```bash
+git ls-tree "$base_sha" -- {authoritative-suite-path}
+```
+
+- Non-empty output (the authoritative path exists on `$base_sha`) → **known
+  present** → the approved decision must be *Extend*.
+- Empty output on the **resolved, readable** base → **known absent** → the approved
+  decision must be *Create*.
+- A command error, an unresolved/unreadable base or tree, or an indeterminate
+  target → **ambiguous → non-PASS**; never treat a failed read as absence.
+
+If the actual placement materially differs from the approved decision — including a
+suite added or removed on the base — this **blocks PASS**: route it through the
+existing `/revise` decision/approval (and `/code` if applicable) and revalidate. Do
+not auto-flip the decision, and do not use a convention exception or a declined sync
+as a shortcut. Preserve prior approved decisions and tasks; legacy backfill is
+unchanged, and Step 8 still records the final evidence for the actual approved
+placement on this same pin.
 
 ### Step 3: Run Pre-PR Checks
 
@@ -552,8 +594,11 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 
 ## Revision Checked
 
-{The pinned feature commit this report's results correspond to: `$rev_sha`
- (full SHA). All PASS results below are for this committed revision.}
+{Exactly one line — the full 40-character commit SHA this report's results
+ correspond to (e.g. `a1b2c3d4...`, the pinned `$rev_sha`), with no other text.
+ Emit this `## Revision Checked` heading exactly once; the consuming `/publish`
+ gate rejects a missing, abbreviated, multiple-valued, duplicated, or malformed
+ value.}
 
 ## Branch Currency
 
@@ -656,10 +701,12 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 
 ## Result
 
-{PASS — all checks pass, no anti-patterns, all acceptance criteria
- covered, no regressions, and no unresolved convention drift.
- OR
- FAIL — with explanation of what still needs fixing.}
+{Exactly one verdict token on its own line — `PASS` or `FAIL` — with this
+ `## Result` heading emitted exactly once and no conflicting second value.
+ Record `PASS` only when all checks pass, no anti-patterns, all acceptance
+ criteria covered, no regressions, no unresolved convention drift, and the
+ approved Suite Placement is verified on the pinned base (Step 2); otherwise
+ `FAIL`. Keep any explanation in the sections above, not on this line.}
 ```
 
 ### Step 10: Present Results
