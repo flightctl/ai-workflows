@@ -76,10 +76,27 @@ Read:
 **Resuming from older artifacts:** if `01-context.md` has no **Test
 Conventions** section or `02-plan.md` has no **Suite Placement** section, they
 predate the conventions handoff. Backfill the missing evidence before judging
-adherence: Test Conventions from the project's test guidance and nearby passing
-tests, and the Suite Placement decision (extend vs. create), both determined on
-the base pinned in Step 2 (`$base_sha`, not `main` and not the current checkout)
-— resolve the base there first so this backfill does not consume the wrong base.
+adherence:
+
+- **Test Conventions** from the project's test guidance and nearby passing tests.
+- **Suite Placement** recovered **only from unambiguous approved task evidence** in
+  the Task Breakdown of `02-plan.md`, on the same authoritative
+  repository-relative suite path — **not** from `$base_sha`, the current checkout,
+  feature output, incidental helper/fixture changes, or an inferred absence of a
+  create task: an explicit approved task to create the suite foundation for that
+  path → *Create*; an explicit approved task to reuse or add to the existing suite
+  at that path → *Extend*. Read approved task **intent**, not task status. A native
+  explicit Suite Placement decision stays authoritative, but check it against the
+  task evidence for contradiction. Treat a base-only/migrated value, an
+  unsupported or mixed/ambiguous/insufficient plan, or a decision implied only by a
+  prefilled header or a provenance label as **unverified** — do not launder it into
+  an approved decision. If the decision cannot be unambiguously recovered from
+  approved task evidence, it is **unverified**: keep non-PASS and route the existing
+  `/revise` confirmation (and `/code`/revalidation as applicable), with no
+  automatic reinterpretation of approvals, no task/status change, and no convention
+  exception. (A compatible, recoverable legacy plan continues without a needless new
+  approval.)
+
 A missing section is not evidence of no conventions. Do not change task status or
 prior approvals. **Sunset:** remove this legacy-run backfill only once every
 supported in-flight run carries the required convention provenance and applicable
@@ -170,15 +187,67 @@ git merge "$base_sha"
 If the user declines either operation, continue but note the staleness
 in the validation report.
 
+**Establish and verify the Suite Placement (decision + target) on the pinned
+base.** Do this **before** the scope selection/refresh below, and in **every** run
+— regardless of whether the sync above was accepted or declined, of base ancestry,
+or of an unchanged conventions table. First establish the **independently
+supported** approved decision and its authoritative repository-relative target:
+
+- If a current Suite Placement section exists, **reuse it** only when it belongs to
+  the approved plan and does not contradict the approved Task Breakdown (a scenario
+  task may legitimately name a spec file rather than the suite entry).
+- If the section is missing, of unknown provenance, or a previously populated legacy
+  section, recover the decision from **unambiguous approved task evidence** on the
+  same identifiable target per Step 1 — never from `$base_sha`, the checkout, task
+  status, or an incidental file, and never from a heading, a plausible reference, or
+  a provenance label alone.
+- If the evidence is ambiguous, conflicting, unsupported, or otherwise unverified,
+  it is **non-PASS**: route the existing `/revise` direction/confirmation (and
+  `/code`/revalidation); do not silently rewrite tasks or approvals and do not flip
+  the decision.
+
+Then verify that established decision against the pinned tree by the suite's **exact
+repository-relative identifying entry** — the known suite entry/path for this story,
+established from the approved evidence and the repository's suite patterns, **not a
+generic directory**. `git ls-tree` on a populated directory returns a tree even when
+the actual suite entry is absent, so a directory that merely exists (or happens to
+contain another spec) is not evidence. If no identifying entry can be established
+from approved evidence and repository patterns, **fail closed** (non-PASS). A
+base-derived value is never the decision side (comparing it to the base is
+circular). With the base already resolved (so a miss can be trusted):
+
+```bash
+git ls-tree "$base_sha" -- {authoritative-suite-entry}
+```
+
+- Non-empty output (the identifying entry is present on `$base_sha`) → **known
+  present** → the approved decision must be *Extend*.
+- Empty output on the **resolved, readable** base → **known absent** → the approved
+  decision must be *Create*.
+- A command error, an unresolved/unreadable base or tree, or an unestablishable
+  identifying entry → **ambiguous → non-PASS**; never treat a failed read, or a
+  directory that merely exists or holds unrelated files, as a decision.
+
+If the actual placement materially differs from the established decision — including
+a suite added or removed on the base — this **blocks PASS**: route the existing
+`/revise` decision/approval (and `/code` if applicable) and revalidate; do not
+auto-flip or use a convention exception or a declined sync as a shortcut. This
+**verified Suite Placement** (decision + identifying target) is the single value
+consumed by the scope refresh below, the Step 8 final checks, and the Step 9 report;
+the refresh uses the target's **scope** (not necessarily the entry filename) for
+convention-guidance selection. Preserve prior approved decisions and tasks, and
+recording it must not be written back to imply a new approval. Step 8 still records
+the final evidence on this same pin.
+
 **Refresh Convention Sources against the pinned base.** The pinned `$base_sha`
 is the tree this gate judges against, so the recorded conventions must match it.
 Following the provenance comparison/refresh precedent in `/plan` Step 2, compare
 the **Convention Sources** provenance in `01-context.md` — exact commit **and**
-applicable scope (the planned target area from the Suite Placement in
-`02-plan.md`) — against `$base_sha`; treat missing, dirty, or unknown provenance
+applicable scope (the **verified Suite Placement target** established above, not the
+raw section) — against `$base_sha`; treat missing, dirty, or unknown provenance
 as non-comparable. Refresh when the provenance is non-comparable, when the
-recorded commit differs from `$base_sha`, when the scope differs from the planned
-target area even if the commit SHA matches, or when the Test Conventions section
+recorded commit differs from `$base_sha`, when the scope differs from the verified
+target even if the commit SHA matches, or when the Test Conventions section
 is missing. To refresh, read the applicable
 test-guidance and reference tests **on the pinned tree** (not the checkout, and
 not only the old citation list), using `/ingest`'s discovery (Step 6i
@@ -196,33 +265,6 @@ approved-exception / `/revise` path (no automatic approvals). A verified absence
 of an explicit rule on an inspectable tree is not a failure; only an
 uninspectable tree or an unreadable needed source fails closed and stops before
 PASS.
-
-**Verify approved Suite Placement against the pinned base.** In **every** run —
-regardless of whether the sync above was accepted or declined, of base ancestry, or
-of an unchanged conventions table — confirm the plan's approved **Suite Placement**
-still matches the pinned effective base tree, using `/plan`'s suite-identification
-by the suite's **authoritative target path** (the known suite entry/identifying
-path for this story), not a listing of unrelated files under a directory. With the
-base already resolved (so a miss can be trusted as real):
-
-```bash
-git ls-tree "$base_sha" -- {authoritative-suite-path}
-```
-
-- Non-empty output (the authoritative path exists on `$base_sha`) → **known
-  present** → the approved decision must be *Extend*.
-- Empty output on the **resolved, readable** base → **known absent** → the approved
-  decision must be *Create*.
-- A command error, an unresolved/unreadable base or tree, or an indeterminate
-  target → **ambiguous → non-PASS**; never treat a failed read as absence.
-
-If the actual placement materially differs from the approved decision — including a
-suite added or removed on the base — this **blocks PASS**: route it through the
-existing `/revise` decision/approval (and `/code` if applicable) and revalidate. Do
-not auto-flip the decision, and do not use a convention exception or a declined sync
-as a shortcut. Preserve prior approved decisions and tasks; legacy backfill is
-unchanged, and Step 8 still records the final evidence for the actual approved
-placement on this same pin.
 
 ### Step 3: Run Pre-PR Checks
 
@@ -523,8 +565,9 @@ handoff table alone. Fail closed if a cited source is unreadable:
 - **Conventions handoff** — the refreshed **Test Conventions** table in
   `01-context.md` (test shape, assertion placement, fixtures, cleanup, helper
   ownership), including guidance added after `/code`.
-- **Suite Placement** — `02-plan.md`; when *extend*, no new suite foundation and
-  existing hooks/helpers reused.
+- **Suite Placement** — the **verified Suite Placement** established in Step 2 (not
+  the raw `02-plan.md` section); when *extend*, no new suite foundation and existing
+  hooks/helpers reused.
 - **Reuse decisions** — `04-impl-report.md`; each helper/constant matches its
   recorded search and reuse-or-add decision.
 - **Path-scoped guidance** — for changed paths outside the planned area, the
@@ -676,8 +719,8 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 ## Convention Adherence
 
 {Result of the final-diff convention check (Step 8) against the Test
- Conventions in `01-context.md`, the Suite Placement in `02-plan.md`, and the
- reuse decisions in `04-impl-report.md`. Distinguish:
+ Conventions in `01-context.md`, the verified Suite Placement established in
+ Step 2, and the reuse decisions in `04-impl-report.md`. Distinguish:
  - Drift found and fixed (with commit hashes)
  - Deviations the user explicitly accepted (record the source not followed and
    the user's decision — these do not block PASS)

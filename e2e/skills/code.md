@@ -40,10 +40,14 @@ If the plan doesn't exist, tell the user that `/plan` should be run first.
 **Resuming from older artifacts:** if `01-context.md` has no **Test
 Conventions** section or `02-plan.md` has no **Suite Placement** section
 (they predate the conventions handoff), backfill the conventions from the
-project's test guidance and nearby passing tests, and reconcile the suite
-placement (extend vs. create) once Step 2 resolves the effective base (so the
-reconciliation does not consume the wrong base), before writing any code. A
-missing section is not evidence of no conventions. Preserve existing task
+project's test guidance and nearby passing tests, and recover the suite placement
+(extend vs. create) **only from unambiguous approved task evidence** in the Task
+Breakdown of `02-plan.md` on the authoritative suite path — not from the effective
+base, the checkout, or feature output (a base-derived value is not approval and
+would launder into an apparent one). If it cannot be unambiguously recovered, treat
+it as unverified and route the existing `/revise` confirmation rather than writing a
+base-derived decision. Do this before writing any code. A missing section is not
+evidence of no conventions. Preserve existing task
 **Status** values, prior approvals, and any project phase overrides. Read and
 follow the Test Conventions before writing specs. **Sunset:** remove this
 legacy-run backfill only once every supported in-flight run carries the required
@@ -181,23 +185,33 @@ git log --oneline -5
 ```
 
 **Re-verify Suite Placement against the pinned base (all paths).** The base is
-`$base_sha` pinned above. Before writing tests — on every branch path, including
-when you kept the current branch — confirm the plan's Suite Placement still holds
-on this actual base (it may have moved since planning):
+`$base_sha` pinned above. Before writing tests — on **every** branch path, including
+when you kept the current branch and when the recorded SHA equals the current one —
+first **establish** the Suite Placement decision and its identifying target per the
+canonical `/validate` Step 2 approved-intent rule (for a populated **or** a missing
+section: reuse a current section only when it is consistent with the approved Task
+Breakdown, otherwise recover from unambiguous approved task evidence; never from a
+base-derived or raw legacy value; if it cannot be established, stop and route
+`/revise`). Then decide presence/absence against the pin by the suite's **exact
+identifying entry** (not a generic directory, which may exist or hold an unrelated
+spec):
 
 ```bash
-git ls-tree -r --name-only "$base_sha" -- {target-suite-dir}
+git ls-tree "$base_sha" -- {authoritative-suite-entry}
 ```
 
-Distinguish a stale/unavailable or unreadable ref from an absent suite (as in
-`/plan`) — a failed read is not an absent suite. If `$base_sha` differs from the
-SHA `/plan` recorded, re-read the conventions from the immutable source at
-`$base_sha` without replacing user work, and compare **both** Suite Placement
-**and** the applicable conventions, even when the suite path and presence are
-unchanged. If either
-**materially** differs from the approved plan, do not silently change it — route
-the change through `/revise` for re-approval. Preserve completed task **Status**
-values and prior approvals that still apply; add no automatic new approvals.
+A failed or unreadable read is not an absent suite. If the established decision is
+unverified, or it does not match the pin (present ⇒ *Extend*, absent ⇒ *Create*) —
+on **any** path, including an equal recorded SHA — do not silently change it: stop
+and route the change through `/revise` for re-approval. Preserve completed task
+**Status** values and prior approvals that still apply; add no automatic new
+approvals.
+
+Separately (the existing conventions condition, unchanged): if `$base_sha` differs
+from the SHA `/plan` recorded, re-read the conventions from the immutable source at
+`$base_sha` without replacing user work and compare the applicable conventions. If
+the conventions differ materially from the approved plan, stop and route the change
+through `/revise` for re-approval before writing tests.
 
 ### Step 3: Execute Tasks
 
@@ -252,7 +266,11 @@ the **Test Conventions** from `01-context.md` exactly:
 8. **Apply labels/tags.** Follow the label convention from the context
    document.
 
-Follow the Suite Placement decision from `02-plan.md`:
+Follow the **approved Suite Placement** — the current `02-plan.md` section when it
+belongs to the approved plan and does not contradict the approved Task Breakdown,
+otherwise the decision recovered from unambiguous approved task evidence on the
+identifiable target (never the raw legacy section, the base, the checkout, or task
+status alone; if it cannot be established, route `/revise` rather than guessing):
 
 **When extending an existing suite:** do not create a suite file — add
 scenarios to the existing suite and reuse its lifecycle hooks, labels, and
@@ -479,9 +497,9 @@ the failure routing in Step 3c.
 
 **Base reconciliation (every successful sync outcome).** After any successful sync
 outcome above — no-op (count 0), clean apply, or approved conflict resolution —
-and before editing subsequent tests, compare the approved plan's Suite Placement
-and applicable conventions on the exact verified `$sync_sha` (not Step 2's older
-`$base_sha`). A count-0 base can already be an ancestor of HEAD yet differ
+and before editing subsequent tests, compare the **approved/recovered** Suite
+Placement (not the raw legacy section) and applicable conventions on the exact
+verified `$sync_sha` (not Step 2's older `$base_sha`). A count-0 base can already be an ancestor of HEAD yet differ
 materially from the plan's base, so this runs even when nothing was pulled. If
 they drifted, apply Step 2's current reconciliation procedure, including its
 material-drift `/revise` approval path; add no new approval rule and do not waive a
