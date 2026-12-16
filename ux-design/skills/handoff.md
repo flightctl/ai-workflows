@@ -314,8 +314,9 @@ technical design supports the full design."}
 
 - **Discovery:** `01-discovery.md` (context revision {revision})
 - **Research:** `02-research.md` (if available)
-- **Prototype:** `03-prototype/` (iteration {N})
+- **Prototype:** `03-prototype/` (iteration {N}{, adopted from {source} at {revision} — when prototype mode is adopted})
 - **Evaluation:** `04-evaluation.md` (context revision {revision})
+- **UX source evaluated:** {source and pinned revision from the evaluated prototype, or "N/A" — so `ui-design` can identify the exact design that was evaluated}
 ```
 
 ## When This Phase Is Done

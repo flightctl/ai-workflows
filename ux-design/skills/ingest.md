@@ -159,24 +159,52 @@ Read `00-context.md` and the current discovery, research,
 prototype, and evaluation artifacts before writing. If the same sources are
 already recorded and their contents are unchanged, resume the current context
 without incrementing its revision. Compare document content and available
-version or last-updated metadata, not only paths. When inputs have changed,
-increment the context revision and preserve the previous active artifacts under
-`history/context-r{N}/` before replacing any current artifact. Never overwrite
-a history snapshot.
+version or last-updated metadata, not only paths. A change to the existing UX
+basis version (a new commit, tag, or revision at the same source) is a context
+change even when the PRD, design document, and `[UX]` story are unchanged —
+the prototype and evaluation may have been assessed against the prior version.
+When inputs have changed, increment the context revision and preserve the
+previous active artifacts under `history/context-r{N}/` before replacing any
+current artifact. Never overwrite a history snapshot.
 
-### Step 1a: Load Existing UX Artifacts
+### Step 1a: Resolve Existing UX Artifacts
 
-When the researcher supplies a path to existing UX artifacts alongside
-the primary input, read them and extract: user flows, design decisions,
-component choices, interaction patterns, and any research or rationale
-documented alongside them. Record the source path and version (commit or
-tag when available).
+Existing UX work can arrive from three sources. Resolve all available
+sources before proceeding, then reconcile them into a single reference.
 
-Also check the PRD (once loaded in Step 2) for a `## UX Context`
-section and the Jira Feature description for UX references. When a
-PRD or Jira reference points to the same source the researcher supplied,
-use the researcher-supplied version. When they point to different
-sources, ask which applies.
+**Researcher-supplied path.** When the researcher supplies a path to
+existing UX artifacts alongside the primary input, read them and
+extract: user flows, design decisions, component choices, interaction
+patterns, and any research or rationale documented alongside them.
+Record the source path and version (commit or tag when available).
+
+**PRD reference.** After loading the PRD in Step 2, check for a UX
+Context section (match by title regardless of section numbering — the
+PRD uses numbered headings and the number varies when optional sections
+are omitted). If found, resolve the source link or path:
+
+1. If the source is a local path, verify it exists and read it.
+2. If the source is a URL the workspace can access, fetch it.
+3. If the source cannot be accessed, record the access issue and use
+   whatever notes the PRD's UX Context section provides — scope,
+   decisions, and open questions recorded inline are still usable
+   evidence.
+
+A written flow in the PRD (decisions and questions described inline
+rather than linked) is valid input. Extract the same elements as for
+any other source.
+
+**Jira Feature reference.** When Jira is available and the Feature
+issue description contains a UX reference (a link to a prototype,
+merge request, or design spec), resolve and read it using the same
+access rules as above.
+
+**Reconciliation.** When multiple sources provide UX references:
+- If they point to the same source, use the researcher-supplied version
+  when present, otherwise the most recent version.
+- If they point to different sources, ask the researcher which applies.
+- If the PRD and Jira point to different versions of the same source,
+  ask which version to use.
 
 If no existing UX artifacts are supplied and no UX reference is found
 in the PRD or Jira, record that no existing UX basis is available and
@@ -326,10 +354,15 @@ during enrichment): stop per the failure-handling rule above.
 
 Invoke the `uxd-discovery` skill with the input source (the `[UX]` story key,
 Feature key, supplied PRD path, feature description, or problem statement)
-**plus upstream context and Step 5 baseline**. In initial Feature-only, use
-the Feature as upstream requirements; in PRD-only, the PRD. Mark assumptions and strategic decisions exploratory. When enriching use
-loaded PRD, design document, story, sibling context, and Step 5 baseline to
-update prior framing rather than treating discovery as fresh.
+**plus upstream context, Step 5 baseline, and any existing UX evidence from
+Step 1a**. When existing UX artifacts were resolved, pass the extracted user
+flows, interaction decisions, and open questions as additional context so the
+skill can validate and extend them rather than rediscovering what the team
+already agreed. In initial Feature-only, use the Feature as upstream
+requirements; in PRD-only, the PRD. Mark assumptions and strategic decisions
+exploratory. When enriching use loaded PRD, design document, story, sibling
+context, and Step 5 baseline to update prior framing rather than treating
+discovery as fresh.
 
 The skill handles:
 - Problem statement framing

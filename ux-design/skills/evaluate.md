@@ -32,10 +32,14 @@ validate a later prototype or a prototype assessed against newer context.
 ### Input Snapshot
 
 Before running any evaluation method, read `00-context.md` and record the
-current context revision, prototype iteration, and discovery revision as
-the assessment's **input snapshot**. These assessed values are persisted
-in the report header and all binding checks. Never backfill with a later
-value; if context changes during evaluation the assessment is stale.
+current context revision, prototype iteration, discovery revision, and
+existing UX basis version (from `Existing UX version`, or "N/A" when no
+existing UX basis is recorded) as the assessment's **input snapshot**.
+For an adopted prototype, also record the adopted revision from
+`prototype-notes.md`. These assessed values are persisted in the report
+header and all binding checks. Never backfill with a later value; if
+context changes during evaluation — including a change to the existing
+UX basis version — the assessment is stale.
 
 ## Process
 
@@ -86,8 +90,15 @@ raw HTML path directly.
 
 For a standalone prototype, serve `.artifacts/ux-design/{issue-key}/03-prototype/prototype/`
 and pass its URL. For workspace mode, run the app using the project's own
-directions. If serving is not possible, capture screenshots of the important
-screens and states into
+directions. For an adopted prototype (prototype mode `adopted` in
+`prototype-notes.md`), use the recorded preview URL when available —
+verify which revision the route currently serves against the adopted
+revision recorded in `prototype-notes.md`. If the live preview serves
+a different revision, stop and ask the researcher to confirm which
+revision to evaluate. When no preview URL is available, use
+revision-matched screenshots as the evaluation input at the depth the
+researcher selected. If serving is not possible, capture screenshots
+of the important screens and states into
 `.artifacts/ux-design/{issue-key}/04-eval-raw/screenshots/`.
 
 Screenshots are required at Standard and Full depth because Step 3 needs them.

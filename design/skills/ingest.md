@@ -124,7 +124,9 @@ them directly without repeating the lookup.
 
 ### Step 3a: Check for UX Reference
 
-After reading the PRD, check for a `## UX Context` section. Also check
+After reading the PRD, check for a UX Context section (match by title
+regardless of section numbering — the PRD uses numbered headings and the
+number varies when optional sections are omitted). Also check
 the Jira Feature description when Jira is available. Accept a UX
 reference supplied directly by the user. A run from a PRD path can use
 that PRD and any supplied reference without Jira access.

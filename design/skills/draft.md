@@ -50,9 +50,12 @@ Before writing, create a mental map:
 - Which PRD requirements drive which design sections?
 - If `01-context.md` contains a UX Context section with user flows or
   interaction decisions: which UX decisions affect which design sections?
-  Treat agreed UX decisions as evidence on par with PRD requirements.
-  Treat proposed or unconfirmed UX decisions as inputs to the design's
-  open questions, not as constraints.
+  Agreed UX decisions are evidence that informs design — they establish
+  which states and flows users need to see. The published PRD governs
+  product scope; when a UX decision conflicts with a PRD requirement,
+  bring the conflict to the product and UX owners rather than resolving
+  it in the design. Treat proposed or unconfirmed UX decisions as inputs
+  to the design's open questions, not as constraints.
 - Which existing codebase patterns should the design follow?
 - If research was conducted (`02-research.md` exists): which research findings
   inform which design sections? Where does the recommended approach apply?
@@ -72,7 +75,7 @@ Generate the design document following the template structure. For each section:
 2. Draw content from the context and PRD
 3. Apply specificity standards (no vague language)
 4. Flag assumptions with an inline note: `[Assumption: ...]`
-5. Use source markers (`[PRD: §4.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[Locked: D{N}]`, `[Research: §{section}]`, `[UX: source]`, `[User]`, `[Codebase: path/to/file]`), following the consolidation guidance in the section guidance General Rules. Use `[UX: source]` when a design decision is informed by an agreed UX interaction decision from `01-context.md`'s UX Context section — cite the specific flow or decision.
+5. Use source markers (`[PRD: §4.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[Locked: D{N}]`, `[Research: §{section}]`, `[UX: source]`, `[User]`, `[Codebase: path/to/file]`), following the consolidation guidance in the section guidance General Rules. Use `[UX: source]` when a design decision is informed by an agreed UX interaction decision from `01-context.md`'s UX Context section — cite the specific flow or decision. UX evidence establishes which states and flows users need to see; the API contract to support them is a design decision. For example, when a UX flow shows rejection followed by later approval, the design must account for both states being visible to users, but how the API represents them (history list, status field, separate endpoints) is a design choice to be traced to both the UX evidence and the PRD requirement.
 
 **Incorporating clarifications:** When a clarification or PRD revision
 changed the scope or corrected an assumption, write the design decision
@@ -87,6 +90,11 @@ Fill in the metadata header:
   otherwise ask the user before continuing.
 - **Jira:** Link to the source Feature issue
 - **PRD:** `[prd.md](prd.md)` — relative link to the co-located PRD
+- **UX Reference:** The source and version from `01-context.md`'s UX
+  Context section, if available. Record the resolved path or URL and
+  the pinned commit, tag, or version. Omit this field when no UX
+  reference was used. This lets reviewers and downstream workflows
+  identify the exact UX evidence the design was written against.
 - **Date:** Today's date
 
 **Owner fields (Open Questions):** When populating Owner fields, derive
@@ -172,9 +180,13 @@ source material and design document:
    **4a. UX incorporation:** If `01-context.md` has a UX Context section
    with user flows or interaction decisions, confirm that UX flows with
    engineering impact are reflected in the design. For example, if a UX
-   flow shows rejection followed by approval, the data model and API
-   should represent both states. If the design deviates from an agreed
-   UX decision, explain why in the relevant section. Proposed or
+   flow shows rejection followed by approval, the design must account
+   for both states being user-visible — the specific API or data-model
+   representation is a design decision, not dictated by the flow. If
+   the design deviates from an agreed UX decision, explain why in the
+   relevant section. If a UX decision conflicts with a PRD requirement,
+   the conflict should be flagged as an open question for the product
+   and UX owners — do not resolve it in the design. Proposed or
    unconfirmed UX decisions should appear in Open Questions, not as
    design constraints. If UX Context records "Not available," no
    incorporation is needed.

@@ -68,24 +68,54 @@ into the UX Design namespace.
 
 ### Step 0: Check for Existing UX Work
 
-Read `00-context.md` for `Existing UX basis`. When present and accessible:
+Read `00-context.md` for `Existing UX basis` and `Existing UX version`.
+When present and accessible:
 
 1. Read the referenced artifacts.
 2. Record the exact revision, route, and where to open or find the files.
 3. Present the existing work to the researcher: "Existing UX work
    provides this design direction. Confirm whether to adopt the existing
    prototype for review, refine it, or generate a new one."
-4. If adopting: review the existing work against the current discovery
-   brief, register it as the active prototype so `/evaluate` can use it
-   directly, and skip to Step 3 (mapping into the artifact structure).
-   The research and evaluation phases still run — they validate the
-   existing work rather than generating new work.
-5. If refining: use the existing files as the starting input for
-   `uxd-prototype-create` in Step 2 rather than generating from
-   discovery alone.
-6. If the existing work is a design file or written flow rather than a
-   runnable prototype, use it to frame the design direction and agree
-   with the researcher on any prototyping needed for review.
+
+**If adopting:** The adopted prototype bypasses the create skill entirely.
+It does not have a create-skill ID, `metadata.json`, or
+`rfe-snapshot.md`. Instead, record the adoption in `prototype-notes.md`
+with the fields below, then review the existing work against the current
+discovery brief and register it as the active prototype. The research
+and evaluation phases still run — they validate the existing work rather
+than generating new work. Skip Steps 1–3 and proceed to Step 4.
+
+Record in `prototype-notes.md`:
+- **Skill prototype ID:** `adopted — {source description}`
+- **Prototype mode:** `adopted`
+- **Adopted source:** {resolved path, URL, or preview route}
+- **Adopted revision:** {commit, tag, or "Not specified"}
+- **Adopted route:** {preview URL and demo steps to reach the relevant
+  screen or state, or "Local files only"}
+- **Available evidence:** {what `/evaluate` can use — preview URL,
+  local files, screenshots, written flow description}
+
+Populate **User Stories Covered** from the existing work's scope —
+map each covered flow to a discovery goal or PRD requirement. Mark
+status as `adopted` for flows visible in the existing work and
+`not covered` for discovery goals the existing work does not address.
+
+Populate **Design Decisions** from the existing work's interaction
+decisions, linking each to the source. Decisions the existing work
+documents as agreed use the source as their research reference.
+
+Do not populate **Source Example Baseline** or **Page Context** from
+the create skill's output — those require create-skill integration.
+If the existing work is a workspace prototype with source context,
+the researcher can populate these manually.
+
+**If refining:** use the existing files as the starting input for
+`uxd-prototype-create` in Step 2 rather than generating from
+discovery alone.
+
+**If the existing work is a design file or written flow** rather than
+a runnable prototype, use it to frame the design direction and agree
+with the researcher on any prototyping needed for review.
 
 When no existing UX basis is recorded, or the researcher chooses to
 generate a new prototype, continue to Step 1.

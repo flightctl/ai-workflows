@@ -35,6 +35,15 @@ Read `.artifacts/prd/{issue-key}/01-requirements.md` (from `/ingest`).
 If this file doesn't exist, tell the user that `/ingest` should be run first,
 or ask them to provide requirements directly.
 
+If `01-requirements.md` contains a **UX References** section with links or
+references to UX work (prototypes, flow documents, design specs), note them.
+When a reference is a local path or accessible URL, read it and extract any
+user flows, interaction decisions, roles, states, and edge cases the team
+has already agreed. These are available answers — do not ask questions in
+Step 2 that the referenced UX work already resolves. When a reference
+cannot be accessed, use whatever scope and decision notes are recorded
+inline and note the access limitation.
+
 ### Step 2: Gap Analysis
 
 Analyze the requirements against these categories:
@@ -50,6 +59,14 @@ Analyze the requirements against these categories:
 | **Dependencies** | Are external dependencies identified? |
 | **Contradictions** | Do any requirements conflict with each other? |
 | **Assumptions** | What's implied but not stated? |
+
+**Check UX evidence first.** Before adding a gap about user roles, states,
+or edge cases, check whether the UX references from Step 1 already answer
+it. When a UX reference documents an agreed interaction decision (e.g.,
+which roles see which states, what happens on rejection), treat it as
+available evidence rather than an open gap. If the UX evidence is
+ambiguous or conflicts with the source requirements, ask about the
+conflict — not the question the UX work already answered.
 
 **Stay user-facing.** Questions should focus on what users need to do and
 experience, not on implementation choices. If the source material contains

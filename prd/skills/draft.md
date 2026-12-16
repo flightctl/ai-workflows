@@ -62,10 +62,12 @@ Generate the PRD following the template structure. For each section:
 5. Tag each requirement with its source marker(s) (`[Jira: EDM-2324]`, `[Clarify: R1.Q3]`, or `[User]`), following the consolidation guidance in the section guidance General Rules
 6. Flag any assumptions or judgment calls with an inline note: `[Assumption: ...]`
 7. When source material contains UX context (user flows, wireframes,
-   prototype references, interaction decisions), populate the UX Context
-   section with pointers to that work. When source material has no UX
-   content, omit the section per the existing optional-section convention
-   and renumber accordingly.
+   prototype references, interaction decisions) and the resolved template
+   includes a UX Context section, populate it with pointers to that work.
+   When source material has no UX content, omit the section per the
+   existing optional-section convention and renumber accordingly. When
+   the resolved template does not include a UX Context section (e.g., a
+   project template override), do not add one.
 
 **Incorporating clarifications:** When a clarification changed the scope
 or corrected an assumption from the source material, write the

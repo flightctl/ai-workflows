@@ -12,7 +12,7 @@ These apply across all sections:
 - **Favor conciseness.** Long design documents don't get read. Every sentence should earn its place.
 - Write in third person, present tense.
 - **Be specific.** No vague language: "efficient data structure" → name the structure. "Appropriate caching" → specify the cache strategy and invalidation approach. "Standard error handling" → define the error taxonomy.
-- Every design decision must be traceable to source material. Use source markers at the end of statements: `[PRD: §4.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[Locked: D{N}]`, `[User]`, `[Assumption]`, `[Codebase: path/to/file]`.
+- Every design decision must be traceable to source material. Use source markers at the end of statements: `[PRD: §4.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[Locked: D{N}]`, `[UX: source]`, `[User]`, `[Assumption]`, `[Codebase: path/to/file]`.
 - **Consolidate markers.** When most design decisions trace to the same PRD, tagging every statement with `[PRD: §X.Y]` adds noise without aiding traceability. Instead:
   - Tag each decision with its specific source(s) only when the source is non-obvious or differs from the primary PRD.
   - Rely on the metadata table's Jira and PRD links for the overall reference.
@@ -33,6 +33,7 @@ These apply across all sections:
 - **Author(s):** The human who owns or requested this feature — never the AI assistant. Derive from `git config user.name` if available; otherwise ask the user before continuing.
 - **Jira:** Link to the Feature issue.
 - **PRD:** Relative link to the PRD (`prd.md`) — co-located in the same docs repo directory.
+- **UX Reference:** Source and pinned version from `01-context.md`'s UX Context section, when available. Omit when no UX reference was used. This lets reviewers identify the exact UX evidence the design was written against and lets downstream workflows detect when the reference has changed.
 - **Date:** Date of last significant update.
 
 ### 1. Overview
