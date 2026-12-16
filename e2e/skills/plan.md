@@ -28,6 +28,9 @@ review checkpoint before any test code is written.
 
 ## Process
 
+Carry applicable qualification gates from story context into the plan.
+Preserve their IDs and record the required evidence and owner.
+
 ### Step 1: Read Source Material
 
 Read these files in order:

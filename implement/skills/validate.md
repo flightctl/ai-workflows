@@ -62,6 +62,11 @@ per existing value assessment.
 Plans without a Scope Baseline skip this assessment — the existing
 step-level remediation behavior applies unchanged.
 
+Report local test results and qualification status separately. For
+each applicable gate, report its ID, evidence and outcome. Use pending
+when evidence is missing and leave overall qualification pending when
+any required evidence is outstanding.
+
 ### Step 1: Read Context and Check Entry Conditions
 
 Read:

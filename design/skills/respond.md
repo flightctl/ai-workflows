@@ -386,6 +386,9 @@ The `04-testplan.md` and `06-stories/` paths below mean the current
 pass's staged copies. When no testplan exists and none is recorded
 `unavailable`, skip items 1, 3, and 4. Run the items in this order:
 
+Exclude unit-test material from design testplan edits. Leave any
+existing standalone `unit-testplan.md` outside the edit set.
+
 1. **Modify `04-testplan.md`.** Before making any changes:
    - Record the IC and requirement mappings of any test cases that
      will be removed, reassigned, or have their IC or requirement
@@ -458,6 +461,10 @@ pass's staged copies. When no testplan exists and none is recorded
    parameterized rows count individually toward totals, priority, and
    automation counts; requirement and IC coverage ratios count distinct
    mapped values once each.
+
+   Preserve scenario and qualification gate IDs for unchanged
+   validation obligations. Verify affected requirement and interface
+   references and Validation Index links before staging the result.
 
    After all mutations, rebuild the Test Case Index from the current
    test cases using the canonical schema from the draft skill's Step 9b

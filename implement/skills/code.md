@@ -28,6 +28,10 @@ the contract. Commit each logical unit of work independently.
 
 ## Process
 
+Keep external qualification gates visible in the implementation
+handoff. Implement locally automatable scenarios from the plan and
+record external evidence separately under the corresponding gate ID.
+
 ### Step 1: Read the Plan and Context
 
 Read these files:

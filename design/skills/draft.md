@@ -401,6 +401,20 @@ achieved through an alternative code path that does not depend on
 that field — retain standalone assertions for documented API
 contracts not actually established by another test.
 
+Keep one acceptance and validation plan. Exclude unit-test cases,
+matrices, strategies, and standalone `unit-testplan.md` artifacts.
+Keep implementation-level testing obligations in the delivery stories.
+Use a short companion section only when it serves a distinct reviewer
+audience or validation purpose. Link to existing cases from that
+section instead of duplicating their steps or assertions.
+
+Record external release prerequisites under **Qualification Gates**.
+Each gate has a stable `QG-NN` ID, applicable FR/NFR and IC IDs,
+required evidence, and the evidence owner. Include the acceptance
+criterion for the evidence. Start pending until the evidence is
+available and meets that criterion. Gates are separate from test cases
+and their counts. Omit the section when there are no gates.
+
 #### 9b: Write the Testplan
 
 Write `.artifacts/design/{issue-key}/04-testplan.md`:
@@ -414,6 +428,12 @@ Write `.artifacts/design/{issue-key}/04-testplan.md`:
 - **Total test cases:** {N}
 - **Requirements covered:** {N} of {total FR + NFR count}
 - **Interface changes covered:** {N} of {total IC count}
+
+## Validation Index
+
+- [Acceptance scenarios](#test-case-index)
+- [Qualification gates](#qualification-gates) (if the Qualification Gates section exists)
+- {Link each companion section by heading and state its review purpose}
 
 ## Test Case Index
 
@@ -475,6 +495,12 @@ Write `.artifacts/design/{issue-key}/04-testplan.md`:
 ##### Expected Results
 
 - {expected outcome}
+
+## Qualification Gates
+
+| ID | Requirements | Interfaces | Required evidence and acceptance criterion | Owner |
+|----|--------------|------------|--------------------------------------------|-------|
+| QG-01 | NFR-1 | — | {evidence and criterion} | {owner} |
 
 ## Gaps
 
@@ -540,6 +566,8 @@ Before presenting the testplan, verify:
 - [ ] Compact inline format (`**Steps:**` / `**Expected:**`) is used for every case with ≤ 2 steps and a single expected result, and never for cases that exceed those limits
 - [ ] Parameterized test cases are used when cases share identical preconditions and steps but differ only in parameter values — the variation table has at least two rows with different parameter values and a concrete expected result in every row — each row counts toward the total and priority/automation counts
 - [ ] The Test Case Index is complete — every TC ID appears exactly once, and the Scenario, IC, and Priority columns match the corresponding test case body
+- [ ] Validation Index links resolve within this plan and list every companion section and the Qualification Gates section when present
+- [ ] Each gate has a unique ID, valid requirement and interface references, an evidence criterion, and an owner
 - [ ] Gap analysis is accurate — requirement and IC coverage gaps are identified with rationale
 - [ ] Test case IDs follow the scheme (`TC-{req}-{NN}`) with no duplicates
 - [ ] Each test case's `TC-{req}-{NN}` prefix matches the PRD requirement heading it is grouped under (a `TC-FR2-*` case never appears under `### FR-1`)

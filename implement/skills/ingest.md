@@ -302,6 +302,13 @@ No feature testplan: note and continue. If a story-level testplan already
 exists from a prior ingest, emit a warning: "Source testplan not found —
 story testplan may be stale. Verify test coverage before proceeding."
 
+Read the published **Qualification Gates** section when present.
+Carry gates matching the story's requirements or interface changes
+into the story context, even when no test cases match. Preserve the
+gate ID, references, evidence criterion, and owner. Recompute this
+section on re-ingest and report missing source evidence as pending.
+Legacy plans without this section contribute no gates.
+
 ### Step 6: Explore the Codebase
 
 Based on the story's scope, explore the areas of the codebase that will be
