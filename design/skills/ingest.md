@@ -122,6 +122,36 @@ Record the resolved PRD path (and clarifications path, if found) in
 so that downstream phases (`/draft`, `/research`, `/decompose`) can read
 them directly without repeating the lookup.
 
+### Step 3a: Check for UX Reference
+
+After reading the PRD, check for a `## UX Context` section. Also check
+the Jira Feature description when Jira is available. Accept a UX
+reference supplied directly by the user. A run from a PRD path can use
+that PRD and any supplied reference without Jira access.
+
+If a UX reference is found in any source, read whatever is accessible:
+
+1. If the source is a local path, verify it exists and read it.
+2. If the source is a URL the workspace can access, fetch it.
+3. If the source cannot be accessed, record the access issue and use
+   whatever notes the PRD's UX Context section or Jira description
+   provides.
+
+If sources point to different versions and the intended one is unclear,
+ask the user which applies.
+
+From the available UX material, extract:
+- **User flows:** steps, roles, states, and exceptions
+- **Interaction decisions:** what the team has agreed
+- **Open questions:** what UX is still deciding
+- **Version:** the commit, tag, or version of the source
+
+Treat work marked as in progress or draft as a proposal, not a
+constraint. When review status is unclear, record it as unknown.
+
+When no UX reference is found in any source, record its absence and
+continue.
+
 ### Step 4: Read Project Configuration
 
 Check for and read these files if they exist:
@@ -194,6 +224,30 @@ If this is a first invocation, write
 {From the PRD clarification log. These are binding constraints.
  If none: "No locked decisions from PRD clarification."}
 
+## UX Context
+
+- **Source:** {resolved path/URL, or "Not available — {reason}"}
+- **Version:** {commit, tag, or "Not specified"}
+- **Review status:** {agreed / in progress / unknown}
+
+### User Flows
+
+{Summarize the relevant user steps, roles, states, and exceptions.
+ Cite the parts of the source that support the summary. If no UX
+ reference was found, write: "No UX reference found in the PRD or
+ Jira Feature."}
+
+### Interaction Decisions
+
+{What the team has agreed. E.g., "operator reviews a request before
+ approving it" with a reference to the prototype route or flow
+ document. If none: "None available."}
+
+### Open Questions
+
+{What UX is still deciding. These are inputs to the design, not
+ constraints on it. If none: "None identified."}
+
 ## Codebase Context
 
 ### Project Overview
@@ -250,6 +304,8 @@ the newly compiled content. Focus the diff on PRD-derived sections:
 - Changes to acceptance criteria
 - Changes to locked decisions from clarification
 - Changes to goals or scope (non-goals)
+- Changes to UX Context: source version changes, new or changed
+  interaction decisions, and newly resolved open questions
 
 For codebase-derived sections (affected components, APIs, data models),
 note at a high level whether the exploration found material differences

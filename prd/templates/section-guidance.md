@@ -98,16 +98,24 @@ This file is read during the `/draft` phase. It is not included in the final out
 - List teams, services, APIs, or external systems that this work depends on or that depend on this work.
 - Include ordering constraints: "API changes must land before agent changes."
 
-## 7. Risks
+## 7. UX Context
 
-- Each risk gets its own numbered subsection (7.1, 7.2, ...) with **Owner** and **Mitigation** fields.
+- This section is **optional**. If no UX work has been done alongside this PRD, omit this section.
+- The section captures **pointers** to UX work, not the UX work itself. A link to a prototype route or merge request with a brief note on scope and agreed decisions is enough. If the source already explains the flow, a link alone is sufficient.
+- Include the commit, tag, or document version when available so downstream workflows can pin the revision they used.
+- When source material contains UX context (user flows, wireframes, prototype references, interaction decisions), populate this section. When it does not, omit the section per the existing optional-section convention.
+- UX work referenced here informs the technical design workflow and seeds the UX design workflow. It does not replace either — it gives them a head start.
+
+## 8. Risks
+
+- Each risk gets its own numbered subsection (8.1, 8.2, ...) with **Owner** and **Mitigation** fields.
 - **Owner** is the person or team responsible for mitigating the risk — derive from the source material; do not default to the document's Author(s). If not evident, write "To be determined."
 - Risks describe what could go wrong and the mitigation strategy, if known. If no mitigation is known yet, write "To be determined."
 - Risks are permanent — they stay in the document even after the PRD is approved, unless the risk no longer applies.
 - **Product scope only.** Process-level risks (e.g., "schedule might slip") belong in project management tools, not the PRD.
 - This section is **optional**. If no product risks were identified during drafting or clarification, omit it.
 
-## 8. Open Questions
+## 9. Open Questions
 
 - Each open question gets its own numbered subsection with **Owner** (person or team who should answer) and **Impact** (which section or decision the answer affects). Derive the Owner from the source material — do not default to the document's Author(s). If not evident, write "To be determined."
 - **Frame as clear, answerable questions.** Write "Should tenants be able to configure scan sources, or is this fixed at install time?" not "To be determined — how much tenants configure versus fixed at install." The reader should know exactly what they're being asked.

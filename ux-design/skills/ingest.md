@@ -67,6 +67,10 @@ The researcher provides one of:
 - A `[UX]` Jira story key or URL
 - A feature description or problem statement
 
+The researcher may also supply a path to existing UX artifacts: a
+prototype directory, design spec, user flow document, or similar. This
+is supplementary to the primary input, not a replacement for it.
+
 If an existing local path named `prd.md` is supplied, treat it as the primary
 input before interpreting the text as a Jira key or feature description. Resolve
 relative paths from the researcher's current working directory. Resolve
@@ -159,6 +163,24 @@ version or last-updated metadata, not only paths. When inputs have changed,
 increment the context revision and preserve the previous active artifacts under
 `history/context-r{N}/` before replacing any current artifact. Never overwrite
 a history snapshot.
+
+### Step 1a: Load Existing UX Artifacts
+
+When the researcher supplies a path to existing UX artifacts alongside
+the primary input, read them and extract: user flows, design decisions,
+component choices, interaction patterns, and any research or rationale
+documented alongside them. Record the source path and version (commit or
+tag when available).
+
+Also check the PRD (once loaded in Step 2) for a `## UX Context`
+section and the Jira Feature description for UX references. When a
+PRD or Jira reference points to the same source the researcher supplied,
+use the researcher-supplied version. When they point to different
+sources, ask which applies.
+
+If no existing UX artifacts are supplied and no UX reference is found
+in the PRD or Jira, record that no existing UX basis is available and
+continue. The workflow proceeds as it does today.
 
 ### Step 2: Load the PRD and Design Document
 
@@ -327,6 +349,12 @@ structure exactly — do not flatten or reformat its themed format. Where an
 upstream input was not found, write "Not found" (and why) rather than omitting
 the section — a downstream phase needs to know the gap exists.
 
+When existing UX artifacts were loaded in Step 1a, populate the discovery
+brief's user flows and strategic decisions with context from the existing work,
+marking each element as "from existing UX work" with its source path. The
+discovery skill's output still runs — it validates and extends the existing
+work rather than replacing it.
+
 ## Output
 
 `.artifacts/ux-design/{issue-key}/01-discovery.md`
@@ -371,6 +399,8 @@ Use this structure for `00-context.md`:
 - **Context state:** {exploratory / enriched}
 - **PRD:** {path or status}
 - **Design document:** {path or status}
+- **Existing UX basis:** {path, URL, or "Not available"}
+- **Existing UX version:** {commit, tag, or "Not specified"}
 - **Active research:** {research revision, discovery revision, current/review required}
 - **Active prototype:** {iteration, original discovery revision, latest reviewed revision}
 - **Active evaluation:** {evaluation revision, prototype iteration, discovery revision, depth, current/stale}

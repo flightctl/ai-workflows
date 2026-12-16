@@ -48,6 +48,11 @@ Read these files in order:
 
 Before writing, create a mental map:
 - Which PRD requirements drive which design sections?
+- If `01-context.md` contains a UX Context section with user flows or
+  interaction decisions: which UX decisions affect which design sections?
+  Treat agreed UX decisions as evidence on par with PRD requirements.
+  Treat proposed or unconfirmed UX decisions as inputs to the design's
+  open questions, not as constraints.
 - Which existing codebase patterns should the design follow?
 - If research was conducted (`02-research.md` exists): which research findings
   inform which design sections? Where does the recommended approach apply?
@@ -67,7 +72,7 @@ Generate the design document following the template structure. For each section:
 2. Draw content from the context and PRD
 3. Apply specificity standards (no vague language)
 4. Flag assumptions with an inline note: `[Assumption: ...]`
-5. Use source markers (`[PRD: §4.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[Locked: D{N}]`, `[Research: §{section}]`, `[User]`, `[Codebase: path/to/file]`), following the consolidation guidance in the section guidance General Rules
+5. Use source markers (`[PRD: §4.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[Locked: D{N}]`, `[Research: §{section}]`, `[UX: source]`, `[User]`, `[Codebase: path/to/file]`), following the consolidation guidance in the section guidance General Rules. Use `[UX: source]` when a design decision is informed by an agreed UX interaction decision from `01-context.md`'s UX Context section — cite the specific flow or decision.
 
 **Incorporating clarifications:** When a clarification or PRD revision
 changed the scope or corrected an assumption, write the design decision
@@ -164,7 +169,17 @@ source material and design document:
    reflected in the design (followed or explicitly overridden with
    rationale).
 
-   **4a. Research incorporation:** If `02-research.md` exists, re-read it.
+   **4a. UX incorporation:** If `01-context.md` has a UX Context section
+   with user flows or interaction decisions, confirm that UX flows with
+   engineering impact are reflected in the design. For example, if a UX
+   flow shows rejection followed by approval, the data model and API
+   should represent both states. If the design deviates from an agreed
+   UX decision, explain why in the relevant section. Proposed or
+   unconfirmed UX decisions should appear in Open Questions, not as
+   design constraints. If UX Context records "Not available," no
+   incorporation is needed.
+
+   **4b. Research incorporation:** If `02-research.md` exists, re-read it.
    Confirm the recommended approach is reflected in the design. Confirm
    integration constraints are respected. If a comparison matrix was
    produced, confirm it informed the Alternatives Considered section.
@@ -173,8 +188,8 @@ source material and design document:
 
 5. **Traceability completeness:** Every design decision should have a
    source marker (`[PRD: §3.1]`, `[PRD: FR-3]`, `[PRD: NFR-2]`, `[User]`,
-   `[Locked: D{N}]`, `[Research: §{section}]`, `[Codebase: path/to/file]`)
-   or be flagged as `[Assumption]`.
+   `[Locked: D{N}]`, `[Research: §{section}]`, `[UX: source]`,
+   `[Codebase: path/to/file]`) or be flagged as `[Assumption]`.
 
 6. **Open risks and unresolved items:** Check the PRD's Risks and Open
    Questions section (§6). Import any with Status=Open into the design's
@@ -190,7 +205,7 @@ to Step 5 to resolve them with the user.
 
 Before presenting the design document, verify:
 
-- [ ] Every design decision traces to a PRD requirement, research finding, codebase pattern, or is flagged as `[Assumption]` — source markers follow the consolidation rule (no redundant tags for the primary PRD)
+- [ ] Every design decision traces to a PRD requirement, research finding, UX evidence, codebase pattern, or is flagged as `[Assumption]` — source markers follow the consolidation rule (no redundant tags for the primary PRD)
 - [ ] Goals are design-scoped (implementation constraints, not product outcomes)
 - [ ] No sections are empty — sections with no impact say so explicitly
 - [ ] §5 Interface Changes enumerates every new or changed API endpoint, CLI command, UI behavior, configuration option, event surface, and data format, each mapped to its PRD requirement(s). Omitting a real interface surface here produces missing test cases in Step 9. (A requirement with no interface surface — a purely internal change — is not an omission; it needs no IC and is tested via the `—` path in Step 9a.)

@@ -112,6 +112,10 @@ PRD-only:
 /ingest path/to/published/prd.md → [research] → prototype ⇄ evaluate
   → remains exploratory until the design document and linked [UX] story are ingested
 
+With existing UX work:
+/ingest Feature + UX artifacts → [research] → prototype (adopt/refine) ⇄ evaluate
+  → existing work seeds discovery and prototype; evaluation still required
+
 Enriched:
 /ingest [UX] story → reconcile prior work → [research] → prototype ⇄ evaluate → handoff → revise → publish → respond
 ```
@@ -127,7 +131,8 @@ prototype and evaluation have been reviewed against that context.
 
 - Initial Feature-only or PRD-only `/ingest` completed → recommend `/research`
   if user needs are unclear or unvalidated; otherwise recommend `/prototype`.
-  Keep the work exploratory until the context is enriched.
+  When existing UX artifacts were supplied, note that `/prototype` can adopt
+  or refine them. Keep the work exploratory until the context is enriched.
 - Enrichment `/ingest` completed → present the context-change assessment.
   Recommend `/research` for new or affected questions, `/prototype` to review
   or revise the active design, and `/evaluate` again before handoff.

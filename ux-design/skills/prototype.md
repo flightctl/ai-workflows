@@ -66,6 +66,30 @@ phase sets a strategic direction from discovery and research, supplies the
 answers already agreed with the researcher, and maps the generated artifacts
 into the UX Design namespace.
 
+### Step 0: Check for Existing UX Work
+
+Read `00-context.md` for `Existing UX basis`. When present and accessible:
+
+1. Read the referenced artifacts.
+2. Record the exact revision, route, and where to open or find the files.
+3. Present the existing work to the researcher: "Existing UX work
+   provides this design direction. Confirm whether to adopt the existing
+   prototype for review, refine it, or generate a new one."
+4. If adopting: review the existing work against the current discovery
+   brief, register it as the active prototype so `/evaluate` can use it
+   directly, and skip to Step 3 (mapping into the artifact structure).
+   The research and evaluation phases still run — they validate the
+   existing work rather than generating new work.
+5. If refining: use the existing files as the starting input for
+   `uxd-prototype-create` in Step 2 rather than generating from
+   discovery alone.
+6. If the existing work is a design file or written flow rather than a
+   runnable prototype, use it to frame the design direction and agree
+   with the researcher on any prototyping needed for review.
+
+When no existing UX basis is recorded, or the researcher chooses to
+generate a new prototype, continue to Step 1.
+
 ### Step 1: Set the Design Direction
 
 Using `01-discovery.md` and `02-research.md` when present, propose one or two
