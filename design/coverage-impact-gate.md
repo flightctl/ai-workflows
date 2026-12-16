@@ -69,8 +69,10 @@ section is unchanged, or because every identifier still exists.
    and stories using the existing mapping rules: test cases (TCs) mapped
    by IC, cross-cutting TCs (`Interface Change: —`) mapped by requirement,
    any TC whose steps or expected results assert the changed behavior or
-   criterion, qualification gate rows (`QG-NN`) referencing the changed
-   requirement or IC, stories by IC overlap or requirement fallback
+   criterion, qualification gate rows (`QG-NN`) that reference the
+   changed requirement or IC or whose required evidence or acceptance
+   criterion depends on the changed behavior, constraint, or threshold,
+   stories by IC overlap or requirement fallback
    (`Interface Changes`, `Validated by`), and affected `[DOCS]` stories by
    the `decompose.md` criteria. A TC that still names the requirement or
    IC but asserts the old behavior is a stale dependent, not coverage.
