@@ -266,7 +266,14 @@ reflect the current contributor set — but preserve any existing
 prerequisite dependencies (e.g., infrastructure stories) that are
 not part of the contributing-story inventory.
 
+Exclude unit-test material from design testplan edits. Leave any
+existing standalone `unit-testplan.md` outside the edit set.
+
 **If the testplan exists (`04-testplan.md`):**
+
+- Keep existing scenario and qualification gate IDs for unchanged
+  validation obligations. Update affected requirement and interface
+  references and verify that Validation Index links still resolve.
 - Before modifying any test cases, record the IC and requirement
   mappings of any TCs that will be removed, reassigned, or have their
   IC or requirement mapping changed (even if the TC ID is retained) —
