@@ -68,6 +68,30 @@ available evidence rather than an open gap. If the UX evidence is
 ambiguous or conflicts with the source requirements, ask about the
 conflict — not the question the UX work already answered.
 
+**Record UX-resolved evidence.** When UX evidence answers a question that
+would otherwise be a gap, record it in `02-clarifications.md` as a
+`UX-resolved` entry so `/draft` has access in a fresh session. Use the
+same Q&A format but mark the answer source:
+
+```markdown
+### R{N}.Q{M}: {short title} (UX-resolved)
+
+{The question that would have been asked.}
+
+#### Answer
+
+UX evidence resolves this: {summary of the agreed decision}.
+Source: {UX reference path or link}
+
+#### Impact
+
+{How this affects the PRD — same as any other answer.}
+```
+
+Do not ask the user to confirm UX-resolved entries — they are
+pre-agreed evidence, not new questions. They count as resolved gaps
+for exit criteria.
+
 **Stay user-facing.** Questions should focus on what users need to do and
 experience, not on implementation choices. If the source material contains
 design details (API fields, internal architecture), ask about the user

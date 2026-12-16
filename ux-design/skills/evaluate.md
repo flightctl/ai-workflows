@@ -158,16 +158,31 @@ each run:
 2. Initialize a local Git repository in that directory. This makes the
    evaluator's `.artifacts/` output paths resolve inside the UX Design
    workflow's private artifact directory.
-3. Stage the prototype's `rfe-snapshot.md` at
-   `{run-directory}/.artifacts/{story-key}/rfe-snapshot.md`. Stage any
-   `decisions/` artifacts there when available. If the consumer project has
+3. Read the **Prototype mode** from
+   `.artifacts/ux-design/{issue-key}/03-prototype/prototype-notes.md`.
+   - **If the mode is not `adopted`:** Stage the prototype's
+     `rfe-snapshot.md` at
+     `{run-directory}/.artifacts/{story-key}/rfe-snapshot.md`. Stage any
+     `decisions/` artifacts there when available.
+   - **If the mode is `adopted`:** The adopted prototype has no
+     `rfe-snapshot.md` or create-skill decisions. Instead, fetch the
+     linked `[UX]` story's acceptance criteria from Jira (read-only) and
+     write them as `{run-directory}/.artifacts/{story-key}/rfe-snapshot.md`
+     so the evaluator has criteria to validate against. If the story has
+     no acceptance criteria, Full evaluation cannot run — ask the
+     researcher whether to continue at Standard or add criteria to the
+     story first.
+   In either case, if the consumer project has
    `config/product-overlay.yaml`, copy it to the same path under the run
    directory; do not invent a product overlay if it is absent.
 4. Read the **Skill prototype ID** from
    `.artifacts/ux-design/{issue-key}/03-prototype/prototype-notes.md` and call
    it `{prototype-id}`. Keep this ID separate from the linked `[UX]` story key:
    the evaluator needs the story key for Jira, while prototype refinement
-   needs the prototype ID for its native artifact path.
+   needs the prototype ID for its native artifact path. For an adopted
+   prototype, the ID is `adopted — {source description}` — this is not a
+   valid create-skill ID and must not be used for refinement artifact
+   paths. The evaluator still uses the `{story-key}` for Jira.
 5. Run the evaluator from the run directory with `{story-key}`, prototype URL,
    `--no-fix`, and `--workspace=<path>` when a workspace clone exists:
 
@@ -415,6 +430,7 @@ Omit sections for methods that did not run. Use this structure:
 **Framework:** {heuristic framework}
 **Methods:** {methods run}
 **Full evaluation run:** {run-id from Step 4, or "N/A" if Full did not run}
+**Verified source revision:** {for adopted prototypes: the revision actually observed at evaluation time from the live preview or screenshots; for create-skill prototypes: same as Prototype iteration; "N/A" when no adopted source exists}
 **Researcher review:** {Pending / Confirmed}
 **Authorized fixes:** {ID list, or "None"}
 

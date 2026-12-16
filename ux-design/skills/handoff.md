@@ -32,7 +32,12 @@ Verify these artifacts exist and apply to the current context before generating:
   with outstanding authorized repairs, stale Confirmed evaluations, and
   reports missing the review or context-revision field without provable
   assessed-current context and matching explicit confirmation do not
-  satisfy this prerequisite; missing or unknown fields are not `None`)
+  satisfy this prerequisite; missing or unknown fields are not `None`).
+  For adopted prototypes, also check `Verified source revision` against
+  the current `Adopted revision` in `prototype-notes.md` — if the live
+  source has moved past what the evaluation verified, the evaluation is
+  stale and handoff cannot proceed until `/evaluate` reassesses the
+  current revision
 
 The discovery brief's context revision must match `00-context.md`. The current
 prototype must be recorded as reviewed against that revision, and the

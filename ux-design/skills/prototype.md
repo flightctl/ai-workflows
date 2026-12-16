@@ -111,7 +111,13 @@ the researcher can populate these manually.
 
 **If refining:** use the existing files as the starting input for
 `uxd-prototype-create` in Step 2 rather than generating from
-discovery alone.
+discovery alone. Refinement is not available for adopted prototypes —
+it requires create-skill native artifacts (`metadata.json`, page
+context, source example baseline) that adoption bypasses. If the
+researcher wants to iterate on an adopted prototype, the options are:
+generate a new prototype from discovery (which can reference the
+adopted work as direction), or update the external prototype at its
+source and re-adopt.
 
 **If the existing work is a design file or written flow** rather than
 a runnable prototype, use it to frame the design direction and agree

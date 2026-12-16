@@ -156,7 +156,14 @@ enrichment only when it adds a newly available PRD, design document, or linked
 `[UX]` story. A PRD-path invocation adds only the supplied PRD; it does not
 implicitly ingest co-located clarifications, design, or story files.
 Read `00-context.md` and the current discovery, research,
-prototype, and evaluation artifacts before writing. If the same sources are
+prototype, and evaluation artifacts before writing. When enriching via a
+`[UX]` story, the resolution path fetches the story and its parent epic
+but not necessarily the Feature issue itself. If `00-context.md` already
+records an `Existing UX basis` and `Existing UX version`, preserve them
+unless a newer reference is explicitly provided by the researcher or
+discovered in the newly loaded inputs. Do not discard a recorded UX
+basis simply because the enrichment path did not re-fetch the Feature
+description where it was originally found. If the same sources are
 already recorded and their contents are unchanged, resume the current context
 without incrementing its revision. Compare document content and available
 version or last-updated metadata, not only paths. A change to the existing UX
