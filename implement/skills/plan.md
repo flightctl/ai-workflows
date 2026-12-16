@@ -27,7 +27,7 @@ review checkpoint before any code is written.
 ## Process
 
 Carry applicable qualification gates from story context into the plan.
-Preserve their IDs and record the required evidence and owner.
+Preserve their IDs, required evidence, acceptance criteria, and owners.
 
 ### Step 1: Read Source Material
 

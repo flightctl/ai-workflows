@@ -69,16 +69,19 @@ section is unchanged, or because every identifier still exists.
    and stories using the existing mapping rules: test cases (TCs) mapped
    by IC, cross-cutting TCs (`Interface Change: —`) mapped by requirement,
    any TC whose steps or expected results assert the changed behavior or
-   criterion, stories by IC overlap or requirement fallback
+   criterion, qualification gate rows (`QG-NN`) referencing the changed
+   requirement or IC, stories by IC overlap or requirement fallback
    (`Interface Changes`, `Validated by`), and affected `[DOCS]` stories by
    the `decompose.md` criteria. A TC that still names the requirement or
    IC but asserts the old behavior is a stale dependent, not coverage.
 5. **Result:**
    - `no-impact` — every change is `wording`, or every `semantic` change
-     leaves every TC, story `Interface Changes` and `Validated by` line,
+     leaves every TC, qualification gate row, story `Interface Changes`
+     and `Validated by` line,
      `[DOCS]` story, and requirement/IC coverage summary unchanged.
    - `reconcile` — every change is classified and at least one dependent
-     edit is needed: a TC update, addition, or removal; a story
+     edit is needed: a TC or qualification gate update, addition, or
+     removal; a story
      `Interface Changes` or `Validated by` change; a `[DOCS]` update; or
      a coverage summary or Gaps change with no mapped dependent (for
      example, a new IC that no TC covers yet). When neither a testplan
@@ -95,7 +98,13 @@ running the existing rule bodies once against staging copies (in
 approval) — in `/respond`,
 Step 4 "Applying testplan changes" items 1–4 (item 2 applies the story
 `Interface Changes` rules of `revise.md` Step 4); in `/revise`, the Step 4
-testplan, IC, story, and `[DOCS]` cascades. Present the rendered
+testplan, IC, story, and `[DOCS]` cascades. For affected qualification
+gates, reconcile the rows in the staged testplan against the proposed
+requirements and interfaces. Update references and any evidence or
+acceptance criteria affected by the change. Keep the ID for a continuing
+obligation, and remove a row only when its obligation is retired. Update
+the Validation Index if the Qualification Gates section is added or
+removed. Defer when the correct gate edit is unclear. Present the rendered
 testplan and story edits next to the design edits that caused them and
 ask for one approval of that bundle. Approval covers only the exact
 rendered text shown. If the driver declines or edits any part, re-render
@@ -112,6 +121,8 @@ stories agree:
   reassigned.
 - Every TC that asserts a changed behavior or criterion asserts the new
   one; Overview counts, Summary, Test Case Index, and Gaps are recomputed.
+- Affected qualification gate rows reflect the staged requirements and
+  interfaces, and the Validation Index links to the section when present.
 - Each affected story's `Validated by` equals the recomputed TC set;
   `[DOCS]` stories keep their own fields and criteria.
 - Shared dependents, unrelated cases, retired IDs, reserved TC

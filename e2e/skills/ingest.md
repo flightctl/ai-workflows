@@ -279,8 +279,9 @@ table for traceability back to the feature-level testplan.
 Read the published **Qualification Gates** section when present.
 Carry gates matching the story's requirements or interface changes
 into the story context, even when no test cases match. Preserve the
-gate ID, references, evidence criterion, and owner. Recompute this
-section on re-ingest and report missing source evidence as pending.
+gate ID, references, required evidence, acceptance criterion, and
+owner. Recompute this section on re-ingest and report missing source
+evidence as pending.
 Legacy plans without this section contribute no gates.
 
 ### Step 6: Explore E2E Test Infrastructure
