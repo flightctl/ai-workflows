@@ -192,15 +192,22 @@ each run:
 
 6. Read the resulting report and evidence from
    `{run-directory}/.artifacts/{story-key}/eval/`. The cross-key files are
-   isolated under `{run-directory}/.artifacts/eval/`. Keep those files at
-   their current path if `{prototype-id}` equals `{story-key}`. Otherwise,
-   copy `evaluation-report.csv` and `refinement-suggestions.json` into
-   `{run-directory}/.artifacts/{prototype-id}/eval/`, preserving the original
-   reports. Use the ID recorded in `prototype-notes.md`; do not substitute the
-   story key. If either refinement file is absent, leave it absent and let
-   `/prototype` follow its no-input path. Keep the run directory for review;
-   do not copy evaluator files to `.artifacts/{issue-key}/` at the repository
-   root.
+   isolated under `{run-directory}/.artifacts/eval/`.
+   - **For adopted prototypes:** keep all reports in the run directory
+     under their story-key paths. Do not copy them into a
+     `{prototype-id}` path — the adopted ID is not a valid artifact
+     path and there are no create-skill native artifacts to co-locate
+     with. Refinement is unavailable for adopted prototypes, so the
+     refinement-input copy serves no purpose.
+   - **For create-skill prototypes:** keep those files at their current
+     path if `{prototype-id}` equals `{story-key}`. Otherwise, copy
+     `evaluation-report.csv` and `refinement-suggestions.json` into
+     `{run-directory}/.artifacts/{prototype-id}/eval/`, preserving the
+     original reports. Use the ID recorded in `prototype-notes.md`; do
+     not substitute the story key. If either refinement file is absent,
+     leave it absent and let `/prototype` follow its no-input path.
+   Keep the run directory for review; do not copy evaluator files to
+   `.artifacts/{issue-key}/` at the repository root.
 
 Use a fresh run directory for each evaluation. If the skill's required Jira
 access, product configuration, URL, or browser runtime is unavailable, Full is

@@ -34,10 +34,16 @@ Verify these artifacts exist and apply to the current context before generating:
   assessed-current context and matching explicit confirmation do not
   satisfy this prerequisite; missing or unknown fields are not `None`).
   For adopted prototypes, also check `Verified source revision` against
-  the current `Adopted revision` in `prototype-notes.md` — if the live
-  source has moved past what the evaluation verified, the evaluation is
-  stale and handoff cannot proceed until `/evaluate` reassesses the
-  current revision
+  the current `Adopted revision` in `prototype-notes.md` — if they
+  differ, the evaluation is stale and handoff cannot proceed until
+  `/evaluate` reassesses the current revision. Additionally, when the
+  adopted prototype has a preview URL, re-verify the live preview's
+  served revision before proceeding. If the preview now serves a
+  different revision than `Verified source revision` in the evaluation
+  report, the evaluation is stale even though the recorded fields
+  match — stop and recommend `/evaluate`. This catches redeployments
+  that happen after both `prototype-notes.md` and `04-evaluation.md`
+  were written
 
 The discovery brief's context revision must match `00-context.md`. The current
 prototype must be recorded as reviewed against that revision, and the
@@ -322,6 +328,7 @@ technical design supports the full design."}
 - **Prototype:** `03-prototype/` (iteration {N}{, adopted from {source} at {revision} — when prototype mode is adopted})
 - **Evaluation:** `04-evaluation.md` (context revision {revision})
 - **UX source evaluated:** {source and pinned revision from the evaluated prototype, or "N/A" — so `ui-design` can identify the exact design that was evaluated}
+- **Evidence basis:** {for adopted prototypes: "Evaluation-captured screenshots and reports at verified revision {rev}, stored in `04-eval-raw/`" — the handoff references this captured evidence, not the current live preview, which may have changed since evaluation}
 ```
 
 ## When This Phase Is Done
