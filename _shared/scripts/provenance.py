@@ -70,6 +70,10 @@ PROVENANCE_COMMENT_RE = re.compile(
 # substring "---" anywhere also matches Markdown table separators such as
 # |--------|--------|, which truncated documents at the last table.
 FOOTER_RULE_RE = re.compile(r"^---[ \t]*$", re.MULTILINE)
+# An exact heading line, so inline mentions such as "Discuss `## Provenance`
+# here." are not mistaken for the footer heading.
+FOOTER_HEADING_RE = re.compile(rf"^{re.escape(PROVENANCE_HEADING)}[ \t]*$", re.MULTILINE)
+HEADING_LINE_RE = re.compile(r"^#{1,6}[ \t]+\S", re.MULTILINE)
 LEGACY_FOOTER_RE = re.compile(
     r"\n?---\s*\n+## Provenance\s*\n[\s\S]*?(?=\n---\s*\n|\Z)",
     re.MULTILINE,
@@ -471,15 +475,25 @@ def strip_provenance_section(content: str) -> str:
         for rule in reversed(
             list(FOOTER_RULE_RE.finditer(content, 0, comment_match.start()))
         ):
-            if content[rule.end() : comment_match.start()].lstrip().startswith(
-                PROVENANCE_HEADING
-            ):
+            after = content[rule.end() : comment_match.start()]
+            heading = re.match(
+                rf"\s*{re.escape(PROVENANCE_HEADING)}[ \t]*$", after, re.MULTILINE
+            )
+            if heading and not HEADING_LINE_RE.search(after, heading.end()):
                 return content[: rule.start()].rstrip() + "\n"
-        # No delimiter: strip from a heading directly before the comment, if
-        # one exists, so a hand-edited footer leaves no stray text behind.
-        heading_start = content.rfind(PROVENANCE_HEADING, 0, comment_match.start())
-        if heading_start != -1:
-            return content[:heading_start].rstrip() + "\n"
+        # No delimiter: strip from an exact footer heading line directly before
+        # the comment, so a hand-edited footer leaves no stray text behind.
+        # Only accept a heading whose section has no further heading before the
+        # comment, and keep any hand-added content that follows the comment.
+        heading_match = None
+        for candidate in FOOTER_HEADING_RE.finditer(content, 0, comment_match.start()):
+            heading_match = candidate
+        if heading_match and not HEADING_LINE_RE.search(
+            content, heading_match.end(), comment_match.start()
+        ):
+            head = content[: heading_match.start()].rstrip()
+            tail = content[comment_match.end() :].strip()
+            return head + "\n" + ("\n" + tail + "\n" if tail else "")
         stripped = (
             content[: comment_match.start()] + content[comment_match.end() :]
         )

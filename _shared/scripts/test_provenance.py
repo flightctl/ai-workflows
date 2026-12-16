@@ -708,6 +708,28 @@ class ProvenanceTests(unittest.TestCase):
             "# PRD\n\n| Metric | Target |\n|--------|--------|\n",
         )
 
+    def test_strip_provenance_ignores_inline_heading_mention(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "Discuss `## Provenance` here.\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertIn("Discuss `## Provenance` here.", stripped)
+
+    def test_strip_provenance_keeps_content_after_hand_edited_footer(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "## Provenance\n\n"
+            "Authored: draft\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+            "\n## Appendix\n\nExtra notes.\n"
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertIn("## Appendix", stripped)
+        self.assertIn("Extra notes.", stripped)
+        self.assertNotIn("Authored: draft", stripped)
+
     def test_render_refreshes_commit_only_log(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
