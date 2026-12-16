@@ -187,6 +187,27 @@ Verify the checkout matches the bound live source: `git branch
 HEAD is detached, on the wrong branch, or either value disagrees — a
 mismatch means the wrong branch or unapproved local commits.
 
+**Before editing or staging anything, inspect the whole checkout and
+index** so no pre-existing change can later be swept into the commit.
+Keep this read-only — `GIT_OPTIONAL_LOCKS=0` stops `git status` from
+refreshing and writing the index — and cover the whole working tree by
+resolving the repository root first, so a subdirectory invocation still
+sees everything:
+
+```bash
+root="$(git rev-parse --show-toplevel)" || exit 1
+GIT_OPTIONAL_LOCKS=0 git -C "$root" status --porcelain --untracked-files=normal
+```
+
+Require a zero exit **and** empty output — nothing staged, unstaged, or
+non-ignored untracked. A non-zero exit is a status failure: treat it as
+*not* clean, not as clean. If the command fails or anything is reported,
+pause and ask the user how to proceed; do not stash, clean, reset,
+checkout, or commit their work, and do not otherwise touch the index or
+working tree. Resume only after the user has explicitly established a
+clean state, then recheck identity (branch equals `{branch-name}`,
+`git rev-parse HEAD` equals `{live-head-sha}`) before continuing.
+
 Then, for comments requiring code changes:
 
 1. Read the affected test file(s)
@@ -195,22 +216,65 @@ Then, for comments requiring code changes:
    existing scenarios
 4. Run lint and format checks on the changed files (same approach as
    the lint-and-format step of `/code`). Fix any issues before committing.
-5. Commit the approved files using the project's commit format:
+5. Stage only the explicit approved paths — never `git add -A`, `git add
+   .`, or a directory — using literal pathspecs so no glob or rename
+   sweeps in extra files:
 
 ```bash
-git add {specific files}
+GIT_LITERAL_PATHSPECS=1 git add -- {approved paths}
 ```
+
+   **Pin the tree before reviewing it.** Snapshot the staged index to an
+   immutable tree object *first*, so the review and every later check read
+   that one fixed SHA — not the mutable index, which could change between
+   review and capture:
 
 ```bash
-git commit -m "{issue-key}: Address review feedback — {brief description}"
+git write-tree
 ```
 
-Record `git rev-parse HEAD` as `{candidate-sha}` and verify its sole
-parent equals `{live-head-sha}` (`git rev-list --parents -n 1
-{candidate-sha}` returns exactly two SHAs, the second being
-`{live-head-sha}`), so no unrelated commit is carried along. After the
-commit, re-run the affected tests and lint/format checks on the committed
-tree; only then treat `{candidate-sha}` as the verified review-fix commit.
+   Record the result as `{approved-tree}`.
+
+   Then confirm the **complete delta from the bound live head to that
+   immutable tree** is exactly the approved change(s) — the content of
+   every hunk, plus every mode change, addition, and deletion:
+
+```bash
+git diff --name-status --find-renames "{live-head-sha}" "{approved-tree}" --
+git diff --find-renames "{live-head-sha}" "{approved-tree}" --
+```
+
+   Every listed path and every hunk must be an approved change. If any
+   extra or unproven change appears — including an unapproved hunk inside
+   an otherwise approved file — stop and route it back through the
+   approval path above; do not sweep it into the commit and do not stage
+   the rest of the file to make the listing "match". Scope is the actual
+   edits, not just the filenames. If a correction is needed, re-stage and
+   pin a **new** `{approved-tree}`, then review that new immutable delta
+   from scratch (and get user approval again for anything out of scope) —
+   a later edit never inherits the earlier tree's approval.
+
+**Commit only the approved paths** (never the whole index), using the
+project's commit format:
+
+```bash
+GIT_LITERAL_PATHSPECS=1 git commit --only -m "{issue-key}: Address review feedback — {brief description}" -- {approved paths}
+```
+
+Record `git rev-parse HEAD` as `{candidate-sha}`. Verify both its lineage
+and its contents — lineage alone does not prove the committed change:
+
+- Sole parent equals `{live-head-sha}` (`git rev-list --parents -n 1
+  {candidate-sha}` returns exactly two SHAs, the second being
+  `{live-head-sha}`), so no unrelated commit is carried along.
+- Its tree equals the reviewed `{approved-tree}` (`git rev-parse
+  {candidate-sha}^{tree}`), so a commit hook or late edit cannot change
+  what is committed without detection.
+
+If either check fails, **stop** — no push and no applied-change reply —
+and do not run any destructive cleanup. After the commit, re-run the
+affected tests and lint/format checks on the committed tree; only then
+treat `{candidate-sha}` as the verified review-fix commit.
 
 **Push the fix.** Push exactly that verified commit to the one live
 source branch — not `HEAD` by name and not a default upstream.
@@ -222,6 +286,21 @@ same PR (same command and field checks as the bind above) and require
 `{live-head-sha}`. Verify `git branch --show-current` equals
 `{branch-name}` and `git rev-parse HEAD` equals `{candidate-sha}`. Stop
 if any value changed — another push may have moved the branch.
+
+Re-verify the **whole candidate delta** one last time: its tree still
+equals the reviewed `{approved-tree}` (`git rev-parse
+{candidate-sha}^{tree}`) and its full change set relative to the parent
+is exactly what was approved before commit — content and every mode
+change, add, and delete:
+
+```bash
+git diff --name-status --find-renames "{live-head-sha}" "{candidate-sha}" --
+```
+
+Approval is bound to that reviewed content, never rebound to whatever the
+commit happens to contain; if the tree or the change set differs
+(including an extra edit to an already-approved file), **stop** with no
+push and no applied-change reply, and do not run any destructive cleanup.
 
 Resolve the one approved push endpoint for `{head-repo}`. The `/publish`
 contract uses the `origin` remote (the fork for fork-based workflows, or
