@@ -66,6 +66,10 @@ PROVENANCE_COMMENT_RE = re.compile(
     rf"<!--\s*{re.escape(PROVENANCE_COMMENT_TAG)}:(?P<payload>\{{.*?\}})\s*-->",
     re.DOTALL,
 )
+# A footer delimiter is a horizontal rule on its own line. Matching the
+# substring "---" anywhere also matches Markdown table separators such as
+# |--------|--------|, which truncated documents at the last table.
+FOOTER_RULE_RE = re.compile(r"^---[ \t]*$", re.MULTILINE)
 LEGACY_FOOTER_RE = re.compile(
     r"\n?---\s*\n+## Provenance\s*\n[\s\S]*?(?=\n---\s*\n|\Z)",
     re.MULTILINE,
@@ -460,9 +464,22 @@ def build_footer(data: dict[str, Any]) -> str:
 def strip_provenance_section(content: str) -> str:
     comment_match = PROVENANCE_COMMENT_RE.search(content)
     if comment_match:
-        start = content.rfind("---", 0, comment_match.start())
-        if start != -1 and "## Provenance" in content[start:comment_match.end()]:
-            return content[:start].rstrip() + "\n"
+        # The delimiter is a standalone "---" line immediately followed by the
+        # heading. Using rfind("---") also matched Markdown table separators
+        # (|--------|--------|), so a document without a delimiter before its
+        # footer was truncated at the last table.
+        for rule in reversed(
+            list(FOOTER_RULE_RE.finditer(content, 0, comment_match.start()))
+        ):
+            if content[rule.end() : comment_match.start()].lstrip().startswith(
+                PROVENANCE_HEADING
+            ):
+                return content[: rule.start()].rstrip() + "\n"
+        # No delimiter: strip from a heading directly before the comment, if
+        # one exists, so a hand-edited footer leaves no stray text behind.
+        heading_start = content.rfind(PROVENANCE_HEADING, 0, comment_match.start())
+        if heading_start != -1:
+            return content[:heading_start].rstrip() + "\n"
         stripped = (
             content[: comment_match.start()] + content[comment_match.end() :]
         )

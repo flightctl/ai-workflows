@@ -679,6 +679,35 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(stripped, "# PRD\n\nBody.\n")
         self.assertNotIn("stale", stripped)
 
+    def test_strip_provenance_does_not_match_table_separator(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "| Metric | Target |\n"
+            "|--------|--------|\n"
+            "\n## Provenance\n\n"
+            "Authored: draft\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertIn("| Metric | Target |", stripped)
+        self.assertIn("|--------|--------|", stripped)
+        self.assertNotIn("Provenance", stripped)
+
+    def test_strip_provenance_keeps_table_before_delimiter(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "| Metric | Target |\n"
+            "|--------|--------|\n"
+            "\n---\n\n## Provenance\n\n"
+            "Authored: draft\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(
+            stripped,
+            "# PRD\n\n| Metric | Target |\n|--------|--------|\n",
+        )
+
     def test_render_refreshes_commit_only_log(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
