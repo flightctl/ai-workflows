@@ -328,7 +328,7 @@ technical design supports the full design."}
 - **Prototype:** `03-prototype/` (iteration {N}{, adopted from {source} at {revision} — when prototype mode is adopted})
 - **Evaluation:** `04-evaluation.md` (context revision {revision})
 - **UX source evaluated:** {source and pinned revision from the evaluated prototype, or "N/A" — so `ui-design` can identify the exact design that was evaluated}
-- **Evidence basis:** {for adopted prototypes: "Evaluation-captured screenshots and reports at verified revision {rev}, stored in `04-eval-raw/`" — the handoff references this captured evidence, not the current live preview, which may have changed since evaluation}
+- **Evidence basis:** {for adopted prototypes: "Evaluation-captured artifacts at verified revision {rev}, stored in `04-eval-raw/`" followed by the specific evidence types the evaluation recorded (e.g., screenshots, heuristic reports, acceptance-criteria results) — the handoff references this captured evidence, not the current live preview, which may have changed since evaluation}
 ```
 
 ## When This Phase Is Done
