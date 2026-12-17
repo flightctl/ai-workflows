@@ -121,13 +121,14 @@ exactly once, be non-empty, and resolve to exactly the stored full canonical
 commit ID using the same `rev-parse` check as the `Done` route. Require a
 clean implementation worktree, the matching task still `Pending`, the same
 planned and checkpoint branch, and current HEAD exactly equal to that ID.
-Validate the original task, branch, parent and tree fields and any saved
-selection's Step 4h schema; duplicates, malformed fields, command errors, or
-any mismatch stop with the checkpoint intact. Do not use the `Done` ancestry
-rule here. Skip branch setup, Steps 4a–4g and the sync operation: recover
-the selection and resume at Step 4h's **Post-sync test gate** without
-committing or syncing again. If interrupted before `sync_commit` was safely
-recorded, do not infer it from a similar commit.
+Require exactly one valid `test_selection` under Step 4h. A legacy
+`Pending` record without it cannot prove the original selection: stop and
+preserve the checkpoint; do not guess or manufacture one. Duplicates,
+malformed fields, command errors, or any mismatch also stop. Do not use
+the `Done` ancestry rule here. Skip branch setup, Steps 4a–4g and the sync
+operation: resume at Step 4h's **Post-sync test gate** without committing
+or syncing again. If interrupted before `sync_commit` was safely recorded,
+do not infer it from a similar commit.
 
 For a `Pending` checkpoint without `sync_commit`, retain the pre-sync
 recovery below. A saved selection without `sync_commit` is incomplete proof:
@@ -635,21 +636,6 @@ intact. Staging the changes does not satisfy this step.
 After committing, rebase onto the latest base branch to keep subsequent
 tasks building against head-of-line.
 
-**Establish pre-sync selection.** For every task, including either Step 4g
-or Step 4h resume, inspect the verified checkpoint `parent` and `tree`
-task delta (`git diff {parent} {tree}`), relevant snapshot files, task
-plan, validation profile, and applicable project guidance and targets. Use
-the Step 4d selection rule; do not use the aggregate base-sync diff. Retain
-each selected command, working directory and its non-empty test scope with
-evidence from the original snapshots sufficient to identify the selected
-tests. Record exact test identities or repository-declared selectors with
-evidence establishing the non-empty set they select. Also retain whether
-integration was selected, deferred, or not applicable. If selection, scope
-or applicability cannot be established, stop with the task `Pending` and
-the checkpoint intact. Do not invent an empty selection or silently drop a
-target. Integration genuinely deferred under Step 4d remains pending
-`/validate`, not passed.
-
 Check the **Repository Topology** section of `01-context.md`. Read
 `{owner}/{repo}` from the **Origin** field (this is the fork, not the
 upstream). If the repo is a fork, sync the fork with upstream first:
@@ -659,8 +645,9 @@ gh repo sync {owner}/{repo} --branch {pr-target}
 ```
 
 `gh repo sync` is called on the **origin** (fork) repo — it syncs the
-fork's branch with the upstream parent. If it fails, stop and report the
-error; leave the task `Pending` and retain the checkpoint.
+fork's branch with the upstream parent. If `gh repo sync` fails, warn
+the user that fork sync failed and continue — this is best-effort
+during development. Staleness will be caught during `/validate`.
 
 Then, regardless of topology:
 
@@ -668,8 +655,9 @@ Then, regardless of topology:
 git fetch origin
 ```
 
-If the fetch fails, stop and report the error; leave the task `Pending`
-and retain the checkpoint.
+If the fetch fails (network issues), warn the user and continue — the
+sync is best-effort during development. Staleness will be caught during
+`/validate`.
 
 Check whether new commits exist on the base branch:
 
@@ -681,19 +669,38 @@ If the count command fails, report the error and stop with the task
 `Pending` and checkpoint intact. Do not infer the base is current from
 missing output. If updates are needed, run `git rev-parse --verify
 origin/{local-base}^{commit}` to capture a full `sync_base` SHA and stop on
-error; use that SHA for the update and verify it is an ancestor afterward.
+error; verify that SHA is an ancestor after the update.
 
-If the count is 0, skip the base update and proceed to **Record post-sync
-proof** below. Both fresh and resumed tasks must pass the post-sync test gate.
+If the count is 0, skip the base update. A task not resumed from a
+checkpoint proceeds directly to Step 4i's **No-retest completion proof**;
+do not collect a new test inventory or run another test here. For a resumed
+task, establish the selection below, then proceed to **Record post-sync
+proof** and the test gate without updating the base.
 
-If new commits exist, sync the branch with the base. Check whether a
+**Establish pre-sync selection.** When a retest is required, including
+either Step 4g or Step 4h resume, inspect the verified checkpoint `parent`
+and `tree` task delta (`git diff {parent} {tree}`), relevant snapshot
+files, task plan, validation profile, and applicable project guidance and
+targets. Use the Step 4d selection rule; do not use the aggregate base-sync
+diff. Retain each selected command, working directory and its non-empty
+test scope with evidence from the original snapshots sufficient to identify
+the selected tests. Record exact test identities or repository-declared
+selectors with evidence establishing the non-empty set they select. Also
+retain whether integration was selected, deferred, or not applicable. If
+selection, scope or applicability cannot be established, stop with the task
+`Pending` and the checkpoint intact. Do not invent an empty selection or
+silently drop a target. Integration genuinely deferred under Step 4d remains
+pending `/validate`, not passed.
+
+If new commits exist, establish that selection before updating the base,
+then sync the branch with the base. Check whether a
 PR has already been created by looking for
 `.artifacts/implement/{issue-key}/publish-metadata.json`.
 
 **If no PR exists yet** (pre-publish), rebase:
 
 ```bash
-git rebase {sync_base}
+git rebase origin/{local-base}
 ```
 
 **If a PR already exists** (post-publish), merge instead — rebasing a
@@ -701,7 +708,7 @@ branch with an open PR requires a force-push, which orphans review
 comments and disrupts reviewers:
 
 ```bash
-git merge {sync_base}
+git merge origin/{local-base}
 ```
 
 If the operation applies cleanly, proceed to **Record post-sync proof**.
@@ -759,12 +766,8 @@ written, Step 3 must not infer a post-sync commit.
 **Post-sync test gate.** On a fresh or recovered path, validate the unique
 canonical `sync_commit`, original proof fields and saved `test_selection`;
 verify the task is still `Pending`, branch and clean worktree match, and HEAD
-is exactly `sync_commit`. For a legacy `Pending` checkpoint with a valid
-`sync_commit` but no `test_selection`, re-derive the original selection from
-the checkpoint snapshots as above. Only if it is unambiguous, atomically add
-and re-read `test_selection` while preserving every existing field and the
-same clean HEAD; otherwise stop. A present but malformed or duplicate
-selection is not a legacy record.
+is exactly `sync_commit`. Missing, malformed or duplicate selection stops
+with the checkpoint intact; do not infer a legacy selection.
 
 Run every selected test on that current HEAD, never against the historical
 snapshot. Prove each command still selects the saved scope. If a command is
@@ -784,12 +787,29 @@ Step 4i.
 
 #### 4i: Update Plan
 
-**Verify post-sync proof.** Before changing the task status, re-read the
+Follow exactly one completion-proof branch: use **No-retest completion
+proof** only when routed there from Step 4h; otherwise use **Retest
+completion proof**. After that branch succeeds, mark the task `Done` below.
+
+**No-retest completion proof.** Only a fresh task routed directly here by
+Step 4h's zero-count path may use this branch. Verify the original task,
+branch, parent and tree fields, `Pending` status, clean worktree, planned
+branch and HEAD equal to the task commit verified in Step 4g. Capture the
+full canonical HEAD as `sync_commit`. If `test_selection` is present, stop
+and preserve the checkpoint. If `sync_commit` is absent, add it by
+atomically replacing the checkpoint without changing the original fields;
+if it occurs exactly once and equals HEAD, reuse it. Stop on invalid,
+duplicate or different values. Re-read and verify the fields, exact HEAD
+and branch before marking `Done`. No `test_selection` is required here.
+An interrupted `Pending` checkpoint with only `sync_commit` follows Step
+3's fail-closed legacy handling, not this in-memory route.
+
+**Retest completion proof.** After the Step 4h test gate, re-read the
 checkpoint and verify the original task, branch, parent and tree fields,
 exactly one valid `sync_commit` and `test_selection`, the unchanged branch
 and clean HEAD equal to `sync_commit`, and successful Step 4h test results
-for that selection and commit. On any failed check, report and keep the
-task `Pending` and checkpoint intact.
+for that selection and commit. On any failed check in either branch, report
+and keep the task `Pending` and checkpoint intact.
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
