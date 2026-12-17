@@ -66,6 +66,21 @@ PROVENANCE_COMMENT_RE = re.compile(
     rf"<!--\s*{re.escape(PROVENANCE_COMMENT_TAG)}:(?P<payload>\{{.*?\}})\s*-->",
     re.DOTALL,
 )
+# A footer delimiter is a horizontal rule on its own line. Matching the
+# substring "---" anywhere also matches Markdown table separators such as
+# |--------|--------|, which truncated documents at the last table.
+FOOTER_RULE_RE = re.compile(r"^---[ \t]*$", re.MULTILINE)
+# An exact heading line (ATX headings may be indented up to three spaces), so
+# inline mentions such as "Discuss `## Provenance` here." are not mistaken for
+# the footer heading.
+FOOTER_HEADING_RE = re.compile(
+    rf"^ {{0,3}}{re.escape(PROVENANCE_HEADING)}[ \t]*$", re.MULTILINE
+)
+HEADING_LINE_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+\S", re.MULTILINE)
+# Setext headings underline a paragraph line with "=" or "-"; they also mark a
+# section boundary and must prevent footer stripping.
+SETEXT_UNDERLINE_RE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$", re.MULTILINE)
+FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}|~{3,})")
 LEGACY_FOOTER_RE = re.compile(
     r"\n?---\s*\n+## Provenance\s*\n[\s\S]*?(?=\n---\s*\n|\Z)",
     re.MULTILINE,
@@ -457,12 +472,106 @@ def build_footer(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def fenced_code_ranges(content: str) -> list[tuple[int, int]]:
+    """Return the (start, end) offsets of fenced code blocks."""
+    ranges: list[tuple[int, int]] = []
+    fence: str | None = None
+    start = 0
+    offset = 0
+    for line in content.splitlines(keepends=True):
+        text = line.rstrip("\r\n")
+        if fence is None:
+            match = FENCE_OPEN_RE.match(text)
+            if match:
+                fence = match.group("fence")
+                start = offset
+        else:
+            close = re.match(
+                rf"^ {{0,3}}{re.escape(fence[0])}{{{len(fence)},}}[ \t]*$", text
+            )
+            if close:
+                ranges.append((start, offset + len(line)))
+                fence = None
+        offset += len(line)
+    if fence is not None:
+        ranges.append((start, offset))
+    return ranges
+
+
+def _inside_ranges(position: int, ranges: list[tuple[int, int]]) -> bool:
+    return any(start <= position < end for start, end in ranges)
+
+
+def _has_intervening_heading(
+    content: str,
+    start: int,
+    end: int,
+    fenced: list[tuple[int, int]],
+) -> bool:
+    """Return True when a heading (ATX or Setext) separates the footer parts."""
+    for pattern in (HEADING_LINE_RE, SETEXT_UNDERLINE_RE):
+        for match in pattern.finditer(content, start, end):
+            if not _inside_ranges(match.start(), fenced):
+                return True
+    return False
+
+
 def strip_provenance_section(content: str) -> str:
     comment_match = PROVENANCE_COMMENT_RE.search(content)
     if comment_match:
-        start = content.rfind("---", 0, comment_match.start())
-        if start != -1 and "## Provenance" in content[start:comment_match.end()]:
-            return content[:start].rstrip() + "\n"
+        payload: dict[str, Any] = {}
+        try:
+            parsed = json.loads(comment_match.group("payload"))
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            payload = parsed
+        if payload.get("provenance_kind") == "declined":
+            # A declined marker only records the decision; remove the comment
+            # without looking for a footer, or a fenced "## Provenance" example
+            # in the body would be mistaken for the footer.
+            stripped = (
+                content[: comment_match.start()] + content[comment_match.end() :]
+            )
+            return stripped.rstrip() + "\n"
+        # The delimiter is a standalone "---" line immediately followed by the
+        # heading. Using rfind("---") also matched Markdown table separators
+        # (|--------|--------|), so a document without a delimiter before its
+        # footer was truncated at the last table. Rules and headings inside
+        # fenced code blocks are examples, not footer boundaries.
+        fenced = fenced_code_ranges(content)
+        for rule in reversed(
+            [
+                candidate
+                for candidate in FOOTER_RULE_RE.finditer(
+                    content, 0, comment_match.start()
+                )
+                if not _inside_ranges(candidate.start(), fenced)
+            ]
+        ):
+            after = content[rule.end() : comment_match.start()]
+            heading = re.match(
+                rf"\s*{re.escape(PROVENANCE_HEADING)}[ \t]*$", after, re.MULTILINE
+            )
+            if heading and not _has_intervening_heading(
+                after, heading.end(), len(after), fenced_code_ranges(after)
+            ):
+                return content[: rule.start()].rstrip() + "\n"
+        # No delimiter: strip from an exact footer heading line directly before
+        # the comment, so a hand-edited footer leaves no stray text behind.
+        # Only accept an unfenced heading whose section has no further heading
+        # before the comment, and keep any hand-added content that follows the
+        # comment.
+        heading_match = None
+        for candidate in FOOTER_HEADING_RE.finditer(content, 0, comment_match.start()):
+            if not _inside_ranges(candidate.start(), fenced):
+                heading_match = candidate
+        if heading_match and not _has_intervening_heading(
+            content, heading_match.end(), comment_match.start(), fenced
+        ):
+            head = content[: heading_match.start()].rstrip()
+            tail = content[comment_match.end() :].strip()
+            return head + "\n" + ("\n" + tail + "\n" if tail else "")
         stripped = (
             content[: comment_match.start()] + content[comment_match.end() :]
         )

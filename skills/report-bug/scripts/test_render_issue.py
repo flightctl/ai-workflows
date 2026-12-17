@@ -19,6 +19,11 @@ sys.modules["render_issue"] = render_issue
 _SPEC.loader.exec_module(render_issue)
 
 
+def skill_metadata() -> dict[str, str]:
+    """Return the shipped skill metadata so tests follow version bumps."""
+    return render_issue.load_skill_metadata(SCRIPT.parents[1] / "SKILL.md")
+
+
 class RenderIssueTests(unittest.TestCase):
     def raw_model(self) -> dict:
         """Return input containing characters that commonly break serialization."""
@@ -188,11 +193,12 @@ class RenderIssueTests(unittest.TestCase):
         self.assertIn(r"\---", output)
 
     def test_provenance_uses_skill_and_authoritative_assistant_identity(self):
-        skill = render_issue.load_skill_metadata(SCRIPT.parents[1] / "SKILL.md")
+        skill = skill_metadata()
         provenance = render_issue.build_provenance(self.model(), skill)
         self.assertEqual(
             provenance,
-            "Reported with AI assistance using report-bug v0.1.2. Review for accuracy.",
+            f"Reported with AI assistance using {skill['name']} "
+            f"v{skill['version']}. Review for accuracy.",
         )
 
         raw = self.raw_model()
@@ -204,7 +210,10 @@ class RenderIssueTests(unittest.TestCase):
         self.assertIn("(Codex using gpt-5.6-sol)", identified)
 
     def test_adf_provenance_is_emphasized_after_rule(self):
-        provenance = "Reported with AI assistance using report-bug v0.1.2."
+        provenance = (
+            f"Reported with AI assistance using report-bug "
+            f"v{skill_metadata()['version']}."
+        )
         adf = render_issue.render_adf(self.blocks(), self.model(), provenance)
         self.assertEqual(adf["content"][-2], {"type": "rule"})
         self.assertEqual(
@@ -265,7 +274,10 @@ class RenderIssueCliTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         adf = json.loads(result.stdout)
         self.assertEqual(adf["type"], "doc")
-        self.assertIn("report-bug v0.1.2", adf["content"][-1]["content"][0]["text"])
+        self.assertIn(
+            f"report-bug v{skill_metadata()['version']}",
+            adf["content"][-1]["content"][0]["text"],
+        )
 
     def test_cli_emits_markdown_preview(self):
         result = self.run_cli(
@@ -274,7 +286,7 @@ class RenderIssueCliTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("## Description of the problem\n"))
-        self.assertIn("report-bug v0.1.2", result.stdout)
+        self.assertIn(f"report-bug v{skill_metadata()['version']}", result.stdout)
 
     def test_cli_can_disable_provenance_by_policy(self):
         result = self.run_cli(

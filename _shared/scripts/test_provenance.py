@@ -679,6 +679,126 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(stripped, "# PRD\n\nBody.\n")
         self.assertNotIn("stale", stripped)
 
+    def test_strip_provenance_does_not_match_table_separator(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "| Metric | Target |\n"
+            "|--------|--------|\n"
+            "\n## Provenance\n\n"
+            "Authored: draft\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertIn("| Metric | Target |", stripped)
+        self.assertIn("|--------|--------|", stripped)
+        self.assertNotIn("Provenance", stripped)
+
+    def test_strip_provenance_keeps_table_before_delimiter(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "| Metric | Target |\n"
+            "|--------|--------|\n"
+            "\n---\n\n## Provenance\n\n"
+            "Authored: draft\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(
+            stripped,
+            "# PRD\n\n| Metric | Target |\n|--------|--------|\n",
+        )
+
+    def test_strip_provenance_ignores_inline_heading_mention(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "Discuss `## Provenance` here.\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertIn("Discuss `## Provenance` here.", stripped)
+
+    def test_strip_provenance_keeps_content_after_hand_edited_footer(self) -> None:
+        content = (
+            "# PRD\n\n"
+            "## Provenance\n\n"
+            "Authored: draft\n\n"
+            '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+            "\n## Appendix\n\nExtra notes.\n"
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertIn("## Appendix", stripped)
+        self.assertIn("Extra notes.", stripped)
+        self.assertNotIn("Authored: draft", stripped)
+
+    def test_strip_provenance_declined_marker_removes_only_comment(self) -> None:
+        body = (
+            "# PRD\n\n"
+            "Example footer:\n\n"
+            "```markdown\n"
+            "---\n"
+            "## Provenance\n"
+            "```\n\n"
+            "More prose.\n"
+        )
+        content = (
+            body
+            + "\n"
+            + '<!-- ai-workflow-provenance:{"schema_version":1,'
+            '"provenance_kind":"declined"} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(stripped, body)
+
+    def test_strip_provenance_keeps_indented_heading_section(self) -> None:
+        body = (
+            "# PRD\n\n"
+            "## Provenance\n\n"
+            "Authored: draft\n\n"
+            "  ## Notes\n\n"
+            "keep me\n"
+        )
+        content = (
+            body
+            + "\n"
+            + '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(stripped, body)
+
+    def test_strip_provenance_keeps_setext_heading_section(self) -> None:
+        body = (
+            "# PRD\n\n"
+            "## Provenance\n\n"
+            "Authored: draft\n\n"
+            "Appendix\n"
+            "========\n\n"
+            "keep me\n"
+        )
+        content = (
+            body
+            + "\n"
+            + '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(stripped, body)
+
+    def test_strip_provenance_ignores_fenced_example(self) -> None:
+        body = (
+            "# PRD\n\n"
+            "```markdown\n"
+            "---\n"
+            "## Provenance\n"
+            "```\n\n"
+            "More prose.\n"
+        )
+        content = (
+            body
+            + "\n"
+            + '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(stripped, body)
+
     def test_render_refreshes_commit_only_log(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
