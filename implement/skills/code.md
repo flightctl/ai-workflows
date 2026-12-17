@@ -383,7 +383,28 @@ whether an applicable focused target exists, stop and report the uncertainty;
 do not treat it as an empty selection or silently omit a target. A known
 absence of an applicable target defers integration to `/validate` as above.
 Run each selected command as a separate invocation — do not chain commands.
-Fix any failures before proceeding.
+On failure or interruption, leave the task `Pending` and preserve user
+changes; fix failures before proceeding.
+
+**Test outputs and tested inputs.** For a test here or in Step 4h that emits
+reports, use a repository-declared, supported report-output option to direct
+them to a newly allocated private scratch directory outside the worktree only
+when test selection, inputs and working directory remain equivalent. Do not
+invent flags or environment settings. If no such option is available, run
+normally.
+Compare the worktree before and after each command, including untracked and
+pre-existing dirty paths. If a command leaves unexpected dirty state or its
+origin is uncertain, stop with the task `Pending` and report the paths. Do
+not use ignore rules to hide output, change those rules, or delete or move
+user files.
+
+For each passing selected test, retain evidence of the task inputs and
+selection actually tested, including file presence, bytes and modes for
+relevant source, tests and configuration. Include staged, unstaged and
+untracked task inputs; HEAD or the index alone is not sufficient. Compare
+before and after the command. If a test changes its inputs, re-run affected
+selected tests on the final inputs; stop if a stable tested state cannot be
+established. Keep secret values out of the evidence.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -397,6 +418,14 @@ similar).
 Run them scoped to the affected files or packages where possible. Fix
 any issues before committing — formatting and lint errors should be
 part of the task's commit, not a separate cleanup commit later.
+
+After these checks, compare the actual task inputs with the last passing
+Step 4d evidence. If inputs changed, re-run the affected selected tests on
+the final inputs before review; apply the same selection rule and do not
+silently narrow it. If inputs are unchanged, including a no-op formatter,
+do not add a test run. Apply this comparison after any later check that
+changes task inputs too; stop `Pending` if the tested state or selection
+cannot be established.
 
 If the lint tool reports errors and all error locations are in files
 you did not modify in this task, the errors are from pre-existing code
@@ -427,6 +456,12 @@ git branch --show-current   # must match plan branch
 ```
 
 Stop on any capture or command error; report and preserve staged work.
+Before review, verify the intended staged task bytes and other relevant
+task inputs match the passing Step 4d evidence. If they changed, re-run
+affected selected tests, stage the intended final inputs, and pin the new
+snapshot before review, provided HEAD and branch remain unchanged. If
+equivalence cannot be established or either changes, stop with the task
+`Pending`; do not review or commit an untested snapshot.
 Verify the branch matches the plan and the task matches the current
 task number. The review below uses the frozen diff
 `git diff {reviewed_parent} {reviewed_tree}` so its acceptance
@@ -460,8 +495,8 @@ If the gate made code fixes, its internal re-review of the original
 frozen diff cannot certify the new state. Regardless of the gate's
 re-review result when fixes were made: re-run the task-scoped tests
 (Step 4d) and fast quality checks (Step 4e) to verify the fixes; if
-any check modified files (e.g. a formatter), re-run the task-scoped
-tests to confirm the final state passes. Once the required checks pass
+any check actually changed task inputs since the last passing evidence,
+re-run the affected selected tests. Once the required checks pass
 and all mutating operations finish, stage only the intended final task
 edits — including any formatter
 changes to those files — and verify the staged bytes are the tested
@@ -520,9 +555,9 @@ does, verify each mapped TC ID before proceeding to commit:
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
    sufficient assertion depth, write the missing test (Step 4b), run
-   it (Step 4d), run the fast quality checks (Step 4e); if any check
-   modified files, re-run Step 4d (same sequencing as the gate-fix
-   path above). Once the required checks pass and all mutating
+   it (Step 4d), run the fast quality checks (Step 4e); if a check
+   actually changed task inputs since the last passing evidence, re-run
+   the affected selected tests. Once the required checks pass and all mutating
    operations finish, stage only the intended final task edits — new
    tests and any formatter changes to
    already-staged task files — and verify the staged bytes match the
@@ -549,8 +584,10 @@ references a testplan that the code phase cannot use.
 verify that the pinned pair has not drifted: `git rev-parse HEAD` must
 equal `reviewed_parent`, `git write-tree` must equal `reviewed_tree`,
 and `git branch --show-current` must equal the captured active branch.
+Also verify the reviewed task inputs still match the passing test evidence.
 On mismatch or command error, stop, report, and preserve staged work;
-require re-review of the new state. The
+require any affected Step 4d tests on the final inputs and re-review of the
+new state before committing. The
 `reviewed_parent`, `reviewed_tree`, and verified branch are passed to
 Step 4g as the accepted proof for this task.
 
@@ -568,12 +605,12 @@ pending, stop and leave the task `Pending`.
 After approval, verify the state has not changed: run
 `git rev-parse HEAD` and `git write-tree` and confirm they equal
 `reviewed_parent` and `reviewed_tree` respectively; confirm the current
-branch matches the plan. If any value differs, the staged content is
-not the content that was reviewed: stop, leave the task `Pending`,
-preserve the user's working-tree changes, and require the new staged
-diff to go through Step 4f review (and renewed approval when required)
-before retrying. Do not silently re-stage, unstage, substitute a
-different snapshot, or create a checkpoint for the unreviewed state.
+branch matches the plan and the task inputs still match the passing test
+evidence. If any value differs, the reviewed or tested state no longer
+matches: stop, leave the task `Pending`, preserve the user's work, and
+require the needed Step 4d reruns and Step 4f review (and renewed approval
+when required) before retrying. Do not silently re-stage, unstage, substitute
+a different snapshot, or create a checkpoint for the unreviewed state.
 
 Atomically write a checkpoint to
 `.artifacts/implement/{issue-key}/.task-checkpoint` with these fields,
@@ -604,15 +641,19 @@ changes, and require the new staged diff to go through Step 4f review
 and renewed approval; do not auto-stage, replace the checkpoint, or
 restart without asking. If the existing checkpoint differs from the
 expected state, stop and ask the user before any restart.
+If passing tests for the checkpoint's exact task inputs cannot be
+established, stop `Pending` with the checkpoint intact; do not infer test
+coverage from the recorded tree alone.
 
 **Both paths — final pre-commit check.**
 
 Immediately before attempting the commit, verify that
 `git rev-parse HEAD` equals the checkpoint `parent`, `git write-tree`
 equals the checkpoint `tree`, and the current branch matches the
-checkpoint `branch`. This check applies on every attempt, including
-each retry. On mismatch, leave the task `Pending`, preserve the
-checkpoint and user changes, and require the new staged diff to go
+checkpoint `branch`; also verify the task inputs match passing test
+evidence. This check applies on every attempt, including each retry. On
+mismatch or unavailable test evidence, leave the task `Pending`, preserve
+the checkpoint and user changes, and require the new staged diff to go
 through Step 4f review and renewed approval before retrying. No commit
 on errors or mismatch; no auto-restaging or replacing an existing
 checkpoint; no lost user changes. A changed snapshot requires
@@ -797,7 +838,9 @@ checkpoint intact. For each command, verify branch, clean worktree and exact
 HEAD before and after execution; require success and evidence that the
 intended non-empty test scope actually ran. If any check fails, is
 interrupted, runs no tests, or cannot prove its scope, stop and keep the
-checkpoint; diagnose failures using Step 5. Do not repeat sync or commit on
+checkpoint; diagnose failures using Step 5. Apply Step 4d's test-output
+isolation rule; an unexpected dirty worktree remains `Pending` and is
+reported, even after a passing command. Do not repeat sync or commit on
 recovery. Only after all selected tests pass on the verified HEAD proceed to
 Step 4i.
 
@@ -810,9 +853,12 @@ completion proof**. After that branch succeeds, mark the task `Done` below.
 **No-retest completion proof.** Only a fresh task routed directly here by
 Step 4h's zero-count path may use this branch. Verify the original task,
 branch, parent and tree fields, `Pending` status, clean worktree, planned
-branch and HEAD equal to the task commit verified in Step 4g. Capture the
-full canonical HEAD as `sync_commit`. If `test_selection` is present, stop
-and preserve the checkpoint. If `sync_commit` is absent, add it by
+branch and HEAD equal to the task commit verified in Step 4g. Verify the
+task inputs and test selection still match the passing Step 4d evidence;
+if they changed or cannot be verified, stop `Pending` and require affected
+tests on the final inputs before completion. Capture the full canonical
+HEAD as `sync_commit`. If `test_selection` is present, stop and preserve
+the checkpoint. If `sync_commit` is absent, add it by
 atomically replacing the checkpoint without changing the original fields;
 if it occurs exactly once and equals HEAD, reuse it. Stop on invalid,
 duplicate or different values. Re-read and verify the fields, exact HEAD
