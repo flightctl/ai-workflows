@@ -81,12 +81,16 @@ Edit the plan:
 - For specific edits: apply them directly
 - For directional feedback: propose concrete changes and confirm before applying
 - For new requirements: add scenarios and tasks to the appropriate sections
+- Preserve any Step 3g drift checkpoint: keep a task `Done` against its verified
+  surviving commit for unchanged verified scope, and keep drift-affected or
+  new/changed requirements `Pending` — do not overwrite a verified `Done` to
+  `Pending` (or vice versa) merely because a base/history change occurred.
 
 ### Step 4: Consistency Check
 
 After applying changes, verify:
 - Does every acceptance criterion still have at least one test scenario?
-- Does the task ordering still respect dependencies (suite file first)?
+- Does the task ordering still respect dependencies (suite foundation first when creating a suite; existing hooks reused when extending — see the plan's Suite Placement)?
 - Do the test scenarios still match the project's test grouping structure?
 - Do test infrastructure methods referenced actually exist in the project?
 - Are labels consistent with the project's conventions?

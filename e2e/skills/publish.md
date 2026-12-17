@@ -53,10 +53,24 @@ commands.
 
 Verify readiness:
 
-1. Read `.artifacts/e2e/{issue-key}/05-validation-report.md`. Check
-   that the `## Result` section contains `PASS`. If the file doesn't exist,
-   the `## Result` section is missing, or it contains `FAIL`, tell the user
-   that `/validate` should be run (or re-run) first.
+1. **Validation freshness gate (fail closed).** Read
+   `.artifacts/e2e/{issue-key}/05-validation-report.md` and require **all** of:
+   - a single `## Result` section whose verdict is unambiguously `PASS` — treat a
+     missing file, a missing or empty `## Result`, a `FAIL`, a duplicated
+     `## Result` heading, or more than one/conflicting verdict value as a failure;
+   - a single `## Revision Checked` section containing **exactly one** full
+     40-character commit SHA — treat a missing, abbreviated, multiple, duplicated,
+     conflicting, or otherwise malformed value as a failure. Accept an
+     already-existing report format only if it is unambiguous and equivalent;
+     otherwise request a full `/validate`.
+   - that SHA resolves here (`git rev-parse --verify "<sha>^{commit}"`) and equals
+     the current tip of the planned source branch (the `## Branch` branch from
+     `02-plan.md`; `git rev-parse HEAD`).
+
+   On any failure — missing, failed, malformed, ambiguous, or **stale** (the
+   Revision Checked SHA does not equal HEAD) — stop and tell the user to run or
+   re-run a full `/validate`; never publish on a partial or stale report. Record the
+   verified SHA as the **publish candidate** used in Steps 3–4.
 
 2. Verify the feature branch exists and has commits:
 
@@ -106,8 +120,7 @@ If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user. Do not proceed until the user decides
 how to handle them.
 
-If the gate made code fixes, re-run the validation profile's required
-checks to verify the post-fix state. Once checks pass, commit:
+If the gate makes any code fix, commit it first:
 
 ```bash
 git add {fixed files}
@@ -117,29 +130,75 @@ git add {fixed files}
 git commit -m "{issue-key}: address cross-cutting review findings"
 ```
 
+That commit advances HEAD past the validated report, so the Step 1 freshness gate
+no longer holds. A **fresh full `/validate`** is then required — a subset of the
+validation profile's checks is not sufficient. Stop, tell the user to re-run
+`/validate` so a new `05-validation-report.md` records the new HEAD as its single
+`## Revision Checked` SHA, and restart `/publish`. Do not continue to push on the
+superseded report.
+
 ### Step 3: Confirm Details
 
-Present the PR details to the user for confirmation:
-
-- **Branch:** `{branch-name}` (from the plan)
-- **Local Base:** `{local-base}` (branch this story is stacked on — from `## Branch` in `02-plan.md`)
-- **PR Target:** `{pr-target}` (upstream branch the PR will target — from `## Branch` in `02-plan.md`)
-- **Commits:** List the commits that will be included (only this story's commits)
+Bind the **publish candidate** to the exact SHA verified in Step 1 and show it in
+full; derive the commit list and PR evidence from that candidate, not a moving
+HEAD:
 
 ```bash
-git log --oneline {local-base}..HEAD
+candidate_sha="<the full ## Revision Checked SHA verified in Step 1>"
+git rev-parse --verify "${candidate_sha}^{commit}"
+```
+
+Present the PR details for confirmation:
+
+- **Candidate commit:** `{candidate_sha}` (full SHA — the only commit that will be published)
+- **Branch:** `{branch-name}` (planned source/story branch from the plan)
+- **Local Base:** `{local-base}` (branch this story is stacked on — from `## Branch` in `02-plan.md`)
+- **PR Target:** `{pr-target}` (upstream branch the PR will target — from `## Branch` in `02-plan.md`)
+- **Commits:** the commits reached from the candidate (only this story's commits)
+
+```bash
+git log --oneline {local-base}..${candidate_sha}
 ```
 
 - **PR title:** Use the title format from the **PR Conventions** section of
   `01-context.md` (typically `{issue-key}: {story title}`)
 
+Before asking, confirm the planned named branch and candidate agree:
+`git rev-parse HEAD` equals `${candidate_sha}` and `git branch --show-current`
+equals `{branch-name}`. If either disagrees, stop and restart confirmation.
 Confirm with the user before proceeding.
 
 ### Step 4: Push Branch
 
+**Re-run the freshness gate immediately before pushing — always, even if nothing
+changed since Step 1.** Unconditionally re-run the Step 1 gate on the current state
+and confirm: the report is `PASS`, its single `## Revision Checked` SHA equals
+`git rev-parse HEAD`, equals the **publish candidate** confirmed in Step 3, and
+`git branch --show-current` is the planned source branch. (A publish-time commit or
+fix in Step 2 additionally requires a fresh full `/validate` first.) If the approved
+SHA, the report SHA, the checked-out HEAD, or the source branch/ref disagree,
+**stop and restart confirmation** — do not quietly re-confirm or push a different
+commit.
+
+Only when the gate passes, push **the approved candidate SHA itself** — an
+immutable commit operand, not a mutable branch name — to exactly one fully
+qualified story-branch ref, as a normal (non-force) fast-forward. This replaces
+`publish.py push` (whose `git push -u origin {branch}` sends whatever the branch
+tip currently is); it keeps the same fork remote `origin` (topology and existing
+permissions/confirmation unchanged):
+
 ```bash
-python3 "$PUBLISH_SCRIPT" push --remote origin --branch {branch-name}
+git push --no-follow-tags -- origin "${candidate_sha}:refs/heads/{branch-name}"
 ```
+
+The outgoing refspec's source is the literal `${candidate_sha}`, so a later branch
+movement cannot change what is sent. Upstream tracking is not relied upon: Step 6
+creates the PR with an explicit `--head {branch-name}`, which addresses the fork
+branch by name regardless of local tracking. After the push, confirm the updated
+remote ref equals `${candidate_sha}`
+(`git ls-remote origin refs/heads/{branch-name}`); on any non-fast-forward
+rejection or a different reported value, **stop and report** without re-pushing or
+forcing, preserving authorization.
 
 ### Step 5: Create PR Description
 
