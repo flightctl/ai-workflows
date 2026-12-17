@@ -70,10 +70,13 @@ PROVENANCE_COMMENT_RE = re.compile(
 # substring "---" anywhere also matches Markdown table separators such as
 # |--------|--------|, which truncated documents at the last table.
 FOOTER_RULE_RE = re.compile(r"^---[ \t]*$", re.MULTILINE)
-# An exact heading line, so inline mentions such as "Discuss `## Provenance`
-# here." are not mistaken for the footer heading.
-FOOTER_HEADING_RE = re.compile(rf"^{re.escape(PROVENANCE_HEADING)}[ \t]*$", re.MULTILINE)
-HEADING_LINE_RE = re.compile(r"^#{1,6}[ \t]+\S", re.MULTILINE)
+# An exact heading line (ATX headings may be indented up to three spaces), so
+# inline mentions such as "Discuss `## Provenance` here." are not mistaken for
+# the footer heading.
+FOOTER_HEADING_RE = re.compile(
+    rf"^ {{0,3}}{re.escape(PROVENANCE_HEADING)}[ \t]*$", re.MULTILINE
+)
+HEADING_LINE_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+\S", re.MULTILINE)
 LEGACY_FOOTER_RE = re.compile(
     r"\n?---\s*\n+## Provenance\s*\n[\s\S]*?(?=\n---\s*\n|\Z)",
     re.MULTILINE,
@@ -468,6 +471,21 @@ def build_footer(data: dict[str, Any]) -> str:
 def strip_provenance_section(content: str) -> str:
     comment_match = PROVENANCE_COMMENT_RE.search(content)
     if comment_match:
+        payload: dict[str, Any] = {}
+        try:
+            parsed = json.loads(comment_match.group("payload"))
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            payload = parsed
+        if payload.get("provenance_kind") == "declined":
+            # A declined marker only records the decision; remove the comment
+            # without looking for a footer, or a fenced "## Provenance" example
+            # in the body would be mistaken for the footer.
+            stripped = (
+                content[: comment_match.start()] + content[comment_match.end() :]
+            )
+            return stripped.rstrip() + "\n"
         # The delimiter is a standalone "---" line immediately followed by the
         # heading. Using rfind("---") also matched Markdown table separators
         # (|--------|--------|), so a document without a delimiter before its

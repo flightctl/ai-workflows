@@ -730,6 +730,41 @@ class ProvenanceTests(unittest.TestCase):
         self.assertIn("Extra notes.", stripped)
         self.assertNotIn("Authored: draft", stripped)
 
+    def test_strip_provenance_declined_marker_removes_only_comment(self) -> None:
+        body = (
+            "# PRD\n\n"
+            "Example footer:\n\n"
+            "```markdown\n"
+            "---\n"
+            "## Provenance\n"
+            "```\n\n"
+            "More prose.\n"
+        )
+        content = (
+            body
+            + "\n"
+            + '<!-- ai-workflow-provenance:{"schema_version":1,'
+            '"provenance_kind":"declined"} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(stripped, body)
+
+    def test_strip_provenance_keeps_indented_heading_section(self) -> None:
+        body = (
+            "# PRD\n\n"
+            "## Provenance\n\n"
+            "Authored: draft\n\n"
+            "  ## Notes\n\n"
+            "keep me\n"
+        )
+        content = (
+            body
+            + "\n"
+            + '<!-- ai-workflow-provenance:{"schema_version":1} -->\n'
+        )
+        stripped = provenance.strip_provenance_section(content)
+        self.assertEqual(stripped, body)
+
     def test_render_refreshes_commit_only_log(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
