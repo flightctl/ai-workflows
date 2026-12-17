@@ -153,7 +153,8 @@ stop and preserve it. Use the checkpoint to distinguish two cases:
   is still staged, and that there are no unstaged or untracked changes
   outside `.artifacts/`. If so, skip the remaining branch setup below
   and Steps 4a–4f; resume at Step 4g using the existing checkpoint. Do
-  not rerun earlier task steps or rewrite the checkpoint.
+  not redo implementation or rewrite the checkpoint. Step 4g may re-run
+  selected tests solely to recover missing test evidence.
 - **HEAD has changed:** Verify that the implementation worktree is clean
   and HEAD is a single-parent commit with the recorded parent and tree.
   Inspect only the commit headers from `git cat-file -p HEAD` to count
@@ -393,10 +394,15 @@ when test selection, inputs and working directory remain equivalent. Do not
 invent flags or environment settings. If no such option is available, run
 normally.
 Compare the worktree before and after each command, including untracked and
-pre-existing dirty paths. If a command leaves unexpected dirty state or its
-origin is uncertain, stop with the task `Pending` and report the paths. Do
-not use ignore rules to hide output, change those rules, or delete or move
-user files.
+pre-existing dirty paths. In Step 4d, an attributable, in-scope change to
+an intended task input is handled by the retest rule below; any other
+unexpected write or uncertain origin stops the task `Pending` and is
+reported. In Step 4h and staged checkpoint recovery, any change to the
+verified snapshot or unexpected dirty state stops with the checkpoint intact.
+Do not use ignore rules to hide output, change those rules, or delete or move
+user files. Inspect known output paths even if ignored; the `.artifacts/`
+exception is for workflow state, not arbitrary test reports. Absence from
+Git status alone does not prove that a command wrote nothing there.
 
 For each passing selected test, retain evidence of the task inputs and
 selection actually tested, including file presence, bytes and modes for
@@ -422,10 +428,14 @@ part of the task's commit, not a separate cleanup commit later.
 After these checks, compare the actual task inputs with the last passing
 Step 4d evidence. If inputs changed, re-run the affected selected tests on
 the final inputs before review; apply the same selection rule and do not
-silently narrow it. If inputs are unchanged, including a no-op formatter,
-do not add a test run. Apply this comparison after any later check that
-changes task inputs too; stop `Pending` if the tested state or selection
-cannot be established.
+silently narrow it, including when test configuration changes. If no
+selected tests are affected and that can be established, do not invent
+tests or run deferred integration. An empty overall selection cannot satisfy
+the required unit test; stop `Pending` if that selection is missing or
+uncertain. If inputs are unchanged, including a no-op formatter, do not add
+a test run. Apply this comparison after any later check that changes task
+inputs too; stop `Pending` if the tested state or selection cannot be
+established.
 
 If the lint tool reports errors and all error locations are in files
 you did not modify in this task, the errors are from pre-existing code
@@ -642,8 +652,16 @@ and renewed approval; do not auto-stage, replace the checkpoint, or
 restart without asking. If the existing checkpoint differs from the
 expected state, stop and ask the user before any restart.
 If passing tests for the checkpoint's exact task inputs cannot be
-established, stop `Pending` with the checkpoint intact; do not infer test
-coverage from the recorded tree alone.
+established, re-derive the Step 4d selection from the verified checkpoint
+parent/tree task delta and applicable project guidance. Run those selected
+tests on the staged worktree to re-establish evidence, using Step 4d's
+output rule. Before and after each test, require the checkpoint fields,
+branch, HEAD and index tree to remain unchanged, with no unstaged or
+untracked changes outside `.artifacts/`. If selection, test results or the
+unchanged state cannot be established, stop `Pending` and keep the original
+checkpoint; do not infer coverage from the recorded tree, auto-stage, or
+replace the checkpoint. The existing review still applies only to that
+unchanged tree; any change requires re-review and renewed approval as above.
 
 **Both paths — final pre-commit check.**
 
