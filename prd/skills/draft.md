@@ -61,13 +61,6 @@ Generate the PRD following the template structure. For each section:
 4. If source material includes design details (API fields, internal architecture, code-level mechanisms), elevate them to the user-facing capability they support rather than transcribing the design detail into the PRD. Constraints that users directly encounter (input validation rules, length limits, allowed values, format restrictions) are user-facing requirements, not design details — preserve them.
 5. Tag each requirement with its source marker(s) (`[Jira: EDM-2324]`, `[Clarify: R1.Q3]`, or `[User]`), following the consolidation guidance in the section guidance General Rules
 6. Flag any assumptions or judgment calls with an inline note: `[Assumption: ...]`
-7. When source material contains UX context (user flows, wireframes,
-   prototype references, interaction decisions) and the resolved template
-   includes a UX Context section, populate it with pointers to that work.
-   When source material has no UX content, omit the section per the
-   existing optional-section convention and renumber accordingly. When
-   the resolved template does not include a UX Context section (e.g., a
-   project template override), do not add one.
 
 **Incorporating clarifications:** When a clarification changed the scope
 or corrected an assumption from the source material, write the

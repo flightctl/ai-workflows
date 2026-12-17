@@ -176,46 +176,22 @@ current artifact. Never overwrite a history snapshot.
 
 ### Step 1a: Resolve Existing UX Artifacts
 
-Existing UX work can arrive from three sources. Resolve all available
-sources before proceeding, then reconcile them into a single reference.
-
-**Researcher-supplied path.** When the researcher supplies a path to
-existing UX artifacts alongside the primary input, read them and
-extract: user flows, design decisions, component choices, interaction
-patterns, and any research or rationale documented alongside them.
-Record the source path and version (commit or tag when available).
-
-**PRD reference.** After loading the PRD in Step 2, check for a UX
-Context section (match by title regardless of section numbering — the
-PRD uses numbered headings and the number varies when optional sections
-are omitted). If found, resolve the source link or path:
+When the researcher supplies a path or URL to existing UX artifacts
+alongside the primary input (Step 1), read them and extract: user
+flows, design decisions, component choices, interaction patterns, and
+any research or rationale documented alongside them. The source can be
+a prototype directory, Figma export, design spec, user flow document,
+or similar. Record the source path and version (commit or tag when
+available).
 
 1. If the source is a local path, verify it exists and read it.
 2. If the source is a URL the workspace can access, fetch it.
-3. If the source cannot be accessed, record the access issue and use
-   whatever notes the PRD's UX Context section provides — scope,
-   decisions, and open questions recorded inline are still usable
-   evidence.
+3. If the source cannot be accessed, record the access issue and
+   continue without it.
 
-A written flow in the PRD (decisions and questions described inline
-rather than linked) is valid input. Extract the same elements as for
-any other source.
-
-**Jira Feature reference.** When Jira is available and the Feature
-issue description contains a UX reference (a link to a prototype,
-merge request, or design spec), resolve and read it using the same
-access rules as above.
-
-**Reconciliation.** When multiple sources provide UX references:
-- If they point to the same source, use the researcher-supplied version
-  when present, otherwise the most recent version.
-- If they point to different sources, ask the researcher which applies.
-- If the PRD and Jira point to different versions of the same source,
-  ask which version to use.
-
-If no existing UX artifacts are supplied and no UX reference is found
-in the PRD or Jira, record that no existing UX basis is available and
-continue. The workflow proceeds as it does today.
+If no existing UX artifacts are supplied, record that no existing UX
+basis is available and continue. The workflow proceeds as it does
+today.
 
 ### Step 2: Load the PRD and Design Document
 

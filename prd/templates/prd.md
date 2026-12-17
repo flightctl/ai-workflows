@@ -51,34 +51,20 @@
 
 - {Teams, systems, or work that must coordinate with this effort.}
 
-## 7. UX Context
-<!-- Optional: omit if no UX work has been done alongside this PRD -->
-
-References to UX work completed or in progress during PRD development.
-These inform the technical design and prevent re-work during the UX
-design phase.
-
-- **Source:** {link to prototype route, merge request, Figma frame, flow
-  document, or local path — with commit, tag, or version when available}
-- **Scope:** {which flow and release this covers; demo steps if needed
-  to find the right screen or state}
-- **Decisions:** {what UX has agreed and what is still open — link to
-  existing notes when they already explain this}
-
-## 8. Risks
+## 7. Risks
 <!-- Optional: omit if no product risks were identified -->
 
-### 8.1 {Risk description}
+### 7.1 {Risk description}
 
 - **Owner:** {person or team}
 - **Mitigation:** {strategy, if known}
 
-## 9. Open Questions
+## 8. Open Questions
 <!-- Optional: omit if no open questions remain after clarification -->
 
 Questions for reviewers to resolve during PR review. Once answered, the resolution will be incorporated into the relevant section above and the entry removed.
 
-### 9.1 {Clear, answerable question directed at reviewers}
+### 8.1 {Clear, answerable question directed at reviewers}
 
 - **Owner:** {person or team who should answer}
 - **Impact:** {which section or decision this answer affects}

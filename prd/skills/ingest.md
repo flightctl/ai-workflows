@@ -177,15 +177,6 @@ If this is a first invocation, write
 {List attachment names and descriptions. Note any that appear to be
  requirements documents, design docs, or mockups.}
 
-## UX References
-
-{If the Feature description, comments, or linked issues contain
- references to UX work — prototype links, merge requests, Figma
- frames, flow documents, or written user flows — list them with
- whatever version or scope information is available. These feed
- into /clarify and /draft. If none: "None identified in the source
- material."}
-
 ## Initial Observations
 
 {2-3 sentences noting what appears well-defined vs. what looks
