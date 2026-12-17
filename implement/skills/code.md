@@ -121,14 +121,28 @@ exactly once, be non-empty, and resolve to exactly the stored full canonical
 commit ID using the same `rev-parse` check as the `Done` route. Require a
 clean implementation worktree, the matching task still `Pending`, the same
 planned and checkpoint branch, and current HEAD exactly equal to that ID.
-Require exactly one valid `test_selection` under Step 4h. A legacy
-`Pending` record without it cannot prove the original selection: stop and
-preserve the checkpoint; do not guess or manufacture one. Duplicates,
-malformed fields, command errors, or any mismatch also stop. Do not use
-the `Done` ancestry rule here. Skip branch setup, Steps 4a–4g and the sync
-operation: resume at Step 4h's **Post-sync test gate** without committing
-or syncing again. If interrupted before `sync_commit` was safely recorded,
-do not infer it from a similar commit.
+If `test_selection` is present, require exactly one valid selection under
+Step 4h. If it is absent, recover only if HEAD is the exact original task
+commit: inspect its headers to require exactly one parent, then verify
+`git rev-parse HEAD^ HEAD^{tree}` equals the recorded parent and tree. On
+any command error or mismatch, stop and preserve the checkpoint; matching
+`sync_commit` alone does not prove a post-update legacy record.
+
+For that exact original commit, establish the Step 4h pre-sync selection
+from the verified task delta and original guidance without running tests.
+If the selection or its scope cannot be proven, stop. Re-read the checkpoint
+and confirm the record is unchanged, the task is still `Pending`, and the
+branch, clean worktree and HEAD still match. Only then atomically add
+`test_selection`, using a same-directory temporary file and rename without
+changing any existing field; re-read and verify the complete record and
+state before proceeding. On any failed check or write, preserve the
+original proof and stop.
+
+Duplicates, malformed fields, command errors, or any mismatch also stop.
+Do not use the `Done` ancestry rule here. Skip branch setup, Steps 4a–4g
+and the sync operation: resume at Step 4h's **Post-sync test gate** without
+committing or syncing again. If interrupted before `sync_commit` was safely
+recorded, do not infer it from a similar commit.
 
 For a `Pending` checkpoint without `sync_commit`, retain the pre-sync
 recovery below. A saved selection without `sync_commit` is incomplete proof:
@@ -686,11 +700,12 @@ diff. Retain each selected command, working directory and its non-empty
 test scope with evidence from the original snapshots sufficient to identify
 the selected tests. Record exact test identities or repository-declared
 selectors with evidence establishing the non-empty set they select. Also
-retain whether integration was selected, deferred, or not applicable. If
-selection, scope or applicability cannot be established, stop with the task
-`Pending` and the checkpoint intact. Do not invent an empty selection or
-silently drop a target. Integration genuinely deferred under Step 4d remains
-pending `/validate`, not passed.
+retain whether integration was selected, deferred, or not applicable. This
+selection step does not execute tests. If selection, scope or applicability
+cannot be established, stop with the task `Pending` and the checkpoint
+intact. Do not invent an empty selection or silently drop a target.
+Integration genuinely deferred under Step 4d remains pending `/validate`,
+not passed.
 
 If new commits exist, establish that selection before updating the base,
 then sync the branch with the base. Check whether a
@@ -767,7 +782,8 @@ written, Step 3 must not infer a post-sync commit.
 canonical `sync_commit`, original proof fields and saved `test_selection`;
 verify the task is still `Pending`, branch and clean worktree match, and HEAD
 is exactly `sync_commit`. Missing, malformed or duplicate selection stops
-with the checkpoint intact; do not infer a legacy selection.
+at this gate; only Step 3's exact-original-commit path may reconstruct a
+missing selection before reaching it.
 
 Run every selected test on that current HEAD, never against the historical
 snapshot. Prove each command still selects the saved scope. If a command is
@@ -802,7 +818,8 @@ if it occurs exactly once and equals HEAD, reuse it. Stop on invalid,
 duplicate or different values. Re-read and verify the fields, exact HEAD
 and branch before marking `Done`. No `test_selection` is required here.
 An interrupted `Pending` checkpoint with only `sync_commit` follows Step
-3's fail-closed legacy handling, not this in-memory route.
+3's exact-original-commit check; if verified, it retests rather than using
+this in-memory route. Otherwise it stops with the checkpoint intact.
 
 **Retest completion proof.** After the Step 4h test gate, re-read the
 checkpoint and verify the original task, branch, parent and tree fields,
