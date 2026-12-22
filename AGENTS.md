@@ -16,6 +16,7 @@ This repository contains reusable AI coding workflows and focused skills that ca
 - **bugfix** — Systematic bug resolution (assess, reproduce, diagnose, fix, test, review, document, pr)
 - **code-review** — AI-driven code review with human-in-the-loop decisions (start, continue, clean)
 - **cve-fix** — Automated CVE remediation from Jira tickets (start, scan, patch, validate, pr, backport, close | standalone: report)
+- **demo-video** — Narrated demo videos of web UIs (setup, plan, rehearse, narrate, record, mix, review)
 - **design** — Design-and-decompose workflow (ingest, research, draft, decompose, revise, publish, respond, sync)
 - **docs-writer** — Documentation creation workflow (gather, plan, draft, validate, apply, mr)
 - **e2e** — Story-to-tests workflow for [QE] stories (ingest, plan, revise, code, validate, publish, respond)
@@ -278,6 +279,7 @@ ai-workflows/
 ├── bugfix/
 ├── code-review/
 ├── cve-fix/
+├── demo-video/
 ├── design/
 ├── docs-writer/
 ├── e2e/

@@ -62,6 +62,9 @@ Reusable AI coding workflows and focused skills a team member can install global
 - **CVE Fix** -- Automated CVE remediation: read vulnerability details from Jira, apply multi-strategy dependency fixes, validate, create pull requests, backport to release branches, and close Jira tickets. Language-agnostic.
   See [cve-fix/README.md](cve-fix/README.md).
 
+- **Demo Video** -- Narrated demo videos of a product's web UI: agree on access, plan and verify the script, rehearse it in a real browser, generate or adopt a voice, film one clip per shot, and mix the final video. The user approves or flags each shot on a local review page.
+  See [demo-video/README.md](demo-video/README.md).
+
 - **AI-Ready** -- Scans a codebase and creates or updates AGENTS.md with project-specific build commands, test patterns, and coding standards.
   See [ai-ready/README.md](ai-ready/README.md).
 
@@ -215,6 +218,7 @@ Each workflow or skill is intended for a specific project or use case:
 - **ui-implement** -- teams implementing [UI] stories for front-end/React projects produced by the design workflow with a ui-design document
 - **e2e** -- teams writing e2e tests for [QE] stories produced by the design workflow
 - **cve-fix** -- teams patching CVEs and updating vulnerable dependencies from Jira vulnerability tickets
+- **demo-video** -- recording narrated demo or walkthrough videos of any product with a web UI
 - **ai-ready** -- onboarding any project for AI agents by generating AGENTS.md
 - **kcs** -- teams writing KCS Solution articles for known issues with workarounds
 - **triage** -- teams that want bulk Jira triage, categorization, and HTML reports from this repo or a clone
