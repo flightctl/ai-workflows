@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Demo review</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#16181c);--card:light-dark(#fff,#1f2227);--fg:light-dark(#1b1e23,#e6e8eb);--dim:light-dark(#5d6673,#9aa3af);--line:light-dark(#d9dde3,#343941);--hi:light-dark(#0b5fd0,#6ea8fe);--on:light-dark(#fff,#10151d);--soft:light-dark(#e7f0fd,#223249);--mix:light-dark(#1d7a3e,#63c987);--clip:light-dark(#8a5a00,#e2b04a);--take:light-dark(#b3261e,#f28b82)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--card)}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:16px 0 8px}#sum{color:var(--dim);margin-left:auto}
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:18px;padding:16px 18px;height:calc(100vh - 55px)}
+main>div{overflow:auto;min-height:0}video,#pic{width:100%;background:#000;border-radius:6px;display:block;max-height:50vh;object-fit:contain}
+button,input,textarea{font:inherit;color:inherit}button{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:var(--hi)}button:disabled{opacity:.5;cursor:default}.pri{background:var(--hi);color:var(--on);border-color:var(--hi)}
+:focus-visible{outline:2px solid var(--hi);outline-offset:1px}
+#bar{position:relative;height:26px;margin:8px 0;display:flex;gap:2px}#bar i{background:var(--line);border-radius:3px;height:14px;cursor:pointer;min-width:2px}#bar i.ok{background:var(--mix)}#bar i.bad{background:var(--clip)}#bar i.on{background:var(--hi)}#bar i.on.ok,#bar i.on.bad{outline:2px solid var(--hi);outline-offset:1px}p.doubt,#doubt{color:var(--clip);font-weight:600;margin:6px 0}[hidden]{display:none!important}
+#bar b{position:absolute;top:15px;width:9px;height:9px;margin-left:-4px;border-radius:50%;pointer-events:none}
+#tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}#tags span{color:var(--dim);width:52px}
+.flag,.shot{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin-bottom:7px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row .x{margin-left:auto}.flag input{width:100%;margin-top:7px;padding:5px 8px;background:var(--bg);border:1px solid var(--line);border-radius:5px}
+.cost{font-size:12.5px;font-weight:600}.mix{color:var(--mix)}.clip{color:var(--clip)}.take{color:var(--take)}.ask{color:var(--dim)}b.mix{background:var(--mix)}b.clip{background:var(--clip)}b.take{background:var(--take)}b.ask{background:var(--dim)}
+.shot{cursor:pointer}.shot.on{border-color:var(--hi);background:var(--soft)}.shot p{margin:4px 0 0}.shot small,.dim{color:var(--dim)}
+textarea{width:100%;min-height:110px;margin-top:6px;padding:7px;background:var(--bg);border:1px solid var(--line);border-radius:5px}
+.link{border:0;background:none;color:var(--hi);padding:0;text-decoration:underline}.warn{color:var(--take)}
+@media(max-width:900px){main{grid-template-columns:1fr;height:auto}}
+</style>
+<header><h1 id="name"></h1><span class="dim" id="what"></span><span id="sum" role="status"></span><button id="all" hidden></button><button class="pri" id="send"></button></header>
+<main><div><div id="stage"></div><div id="bar"></div><div class="row"><strong id="now"></strong><span class="dim" id="keys"></span></div>
+<div id="doubt" class="doubt" hidden></div><div class="row" id="go"></div><div id="tags"></div><h2>Your flags</h2><div id="flags"></div><div id="old"></div></div><div id="shots"></div></main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const COST = { mix: 'quick edit', clip: 'new voice clip', take: 'reshoot this shot', dry: 'before filming, cheap', ask: 'cost depends on the note' };
+const VIDEO_TAGS = [
+  ['Voice', ['mispronounced', 'Mispronounced'], ['too-fast', 'Too fast'], ['too-slow', 'Too slow']],
+  ['Timing', ['pause-too-long', 'Pause too long'], ['pause-too-short', 'Pause too short'], ['out-of-sync', 'Voice and screen out of sync'], ['cut', 'Cut this part']],
+  ['Screen', ['wrong-screen', 'Wrong screen or action'], ['cursor-unclear', 'Cursor unclear'], ['private-data', 'Private data visible']],
+  ['Other', ['other', 'Something else']]];
+const PLAN_TAGS = [
+  ['Screen', ['wrong-screen', 'Wrong screen or action'], ['wrong-data', 'Wrong names or data'], ['cursor-unclear', 'Cursor unclear'], ['private-data', 'Private data visible']],
+  ['Story', ['missing-before', 'Something missing before this'], ['remove-shot', 'Drop this shot'], ['move-shot', 'Wrong place in the story']],
+  ['Other', ['other', 'Something else']]];
+const LABEL = { narration: 'Narration edited' };
+let D, flags, good, bulk = [], video, cur = 0, showAll = false;
+
+// In the shots stage every shot is its own file; otherwise one video holds them all.
+const single = () => D.stage === 'shots';
+const flagged = s => flags.some(f => f.shot === s.id);
+const ok = s => !flagged(s) && (s.approved || s.id in good);
+const shown = s => showAll || !s.approved || flagged(s);
+const at = t => single() ? cur : atTime(t);
+const atTime = t => { let i = D.shots.findIndex(s => t < s.end); return i < 0 ? D.shots.length - 1 : i; };
+const shot = id => D.shots.find(s => s.id === id);
+// Which part of the shot a moment is in decides whether a remix can fix it.
+const where = (s, t) => t < s.narrationStart - .05 ? 'before-narration' : t <= s.narrationEnd + .05 ? 'during-narration' : 'after-narration';
+// Time on this page to seconds in the shot's own clip, for edits.json.
+const clipOffset = (s, t) => { let x = t - s.start; for (const [a, b, v] of s.parts) { if (x <= (b - a) / v) return a + x * v; x -= (b - a) / v; } return s.parts.at(-1)[1]; };
+function cost(tag, s, t) {
+  if (D.stage === 'rehearsal') return 'dry';
+  if (tag === 'other') return 'ask';
+  if (['wrong-screen', 'cursor-unclear', 'private-data'].includes(tag)) return 'take';
+  if (['cut', 'out-of-sync'].includes(tag) || !D.voiced) return 'mix';
+  if (tag.startsWith('pause')) return where(s, t) === 'during-narration' ? 'clip' : 'mix';
+  return 'clip';
+}
+const round = x => Math.round(x * 1000) / 1000;
+function add(tag, extra = {}, i = video ? at(video.currentTime) : cur) {
+  const s = D.shots[i], f = { shot: s.id, tag, note: '', ...extra };
+  if (video) {
+    video.pause();
+    const t = tag === 'narration' ? s.narrationStart : Math.min(video.currentTime, s.end);
+    Object.assign(f, { time: round(t), clipOffset: round(clipOffset(s, t)), where: where(s, t), film: s.film });
+  }
+  f.cost = cost(tag, s, f.time);
+  delete good[s.id];
+  flags.push(f); changed();
+  if (tag === 'other') document.querySelector('#flags .flag:first-child input')?.focus();
+}
+function changed() { save(); drawFlags(); drawBar(); drawShots(); drawNext(); }
+let timer, unsaved = false, sending = false, writing = Promise.resolve();
+function save() { unsaved = true; clearTimeout(timer); timer = setTimeout(flush, 250); }
+// Writes one after the other, so an older draft never lands on a newer one or after sending.
+function flush() {
+  clearTimeout(timer);
+  return writing = writing.then(async () => {
+    if (!unsaved) return;
+    unsaved = false;
+    try { if (!(await fetch('draft', { method: 'POST', body: JSON.stringify({ items: flags, approved: good }) })).ok) throw 0; }
+    catch { unsaved = true; $('sum').textContent = 'Not saved: the review server has stopped'; }
+  });
+}
+
+const problem = f => f.tag === 'cut' && f.end === undefined ? 'Go to the end of the part, then press "Ends here".' : f.tag === 'other' && !f.note.trim() ? 'Add a note.' : '';
+function drawFlags() {
+  $('flags').replaceChildren(...flags.map((f, i) => {
+    const row = el('div', { className: 'row' },
+      el('button', { className: 'link', textContent: video ? `${fmt(f.time)}${f.end !== undefined ? ' to ' + fmt(f.end) : ''}, shot ${f.shot}` : `Shot ${f.shot}`, onclick: () => go(f) }),
+      el('strong', { textContent: LABEL[f.tag] }), el('span', { className: `cost ${f.cost}`, textContent: COST[f.cost] }));
+    if (f.tag === 'cut') row.append(el('button', { textContent: 'Ends here', onclick: () => {
+      if (single() && D.shots[cur].id !== f.shot) { go(f); warn.textContent = `Back in shot ${f.shot}, where the cut starts. ${problem(f)}`; return; }
+      const s = shot(f.shot), t = Math.min(video.currentTime, s.end), clipEnd = round(clipOffset(s, t));
+      if (t <= f.time) return;
+      if (clipEnd <= f.clipOffset) { warn.textContent = 'The clip has ended here and its last picture is held, so there is nothing to cut. Remove this and use "Pause too long".'; return; }
+      f.end = round(t); f.clipEnd = clipEnd; changed(); } }));
+    row.append(el('button', { className: 'x', textContent: 'Remove', onclick: () => { flags.splice(i, 1); changed(); } }));
+    const box = el('div', { className: 'flag' }, row);
+    const warn = el('div', { className: 'warn', textContent: problem(f) });
+    if (f.tag !== 'narration') box.append(el('input', { value: f.note, placeholder: f.tag === 'other' ? 'What should change?' : 'Note (optional)', ariaLabel: 'Note',
+      oninput: e => { f.note = e.target.value; warn.textContent = problem(f); save(); summary(); } }));
+    box.append(warn);
+    return box;
+  }).reverse()); // newest first, next to the video
+  if (!flags.length) $('flags').append(el('p', { className: 'dim', textContent: 'None yet. Pause where something is off and pick a tag above, or edit a shot\'s narration on the right.' }));
+  $('flags').append(...D.dropped.map(f => el('div', { className: 'warn', textContent: `Shot ${f.shot} was filmed again, so your cut there was dropped${f.note ? ` ("${f.note}")` : ''}. Choose it again if it is still needed.` })));
+  summary();
+}
+function summary() {
+  const n = c => flags.filter(f => f.cost === c).length, parts = [];
+  for (const c of ['mix', 'clip', 'take', 'ask']) if (n(c)) parts.push(`${n(c)}: ${COST[c]}`);
+  const n1 = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`, left = D.shots.filter(s => !ok(s) && !flagged(s)).length, fresh = Object.keys(good).length;
+  if (single()) parts.unshift(left ? `${n1(left, 'shot')} left to review` : 'All shots reviewed');
+  $('sum').textContent = D.stage === 'rehearsal' ? '' : parts.join(' · ');
+  $('send').textContent = !single() ? (flags.length ? `Send ${n1(flags.length, 'flag')}` : 'Approve, no changes')
+    : flags.length ? `Send ${n1(flags.length, 'flag')}${fresh ? ` and ${n1(fresh, 'approval')}` : ''}` : fresh ? `Send ${n1(fresh, 'approval')}` : left ? 'Nothing to send yet' : 'Finish, all approved';
+  $('send').disabled = flags.some(problem) || single() && !flags.length && !fresh && left > 0;
+  bulk = bulk.filter(id => id in good);
+  $('all').hidden = !single() || !left && !bulk.length;
+  $('all').textContent = !left ? 'Undo approve all' : left === D.shots.length ? 'Approve all shots' : `Approve all ${left} left`;
+}
+// Approve every shot still waiting, leaving flagged ones flagged. Pressed again, take back just those.
+function approveAll() {
+  const left = D.shots.filter(s => !ok(s) && !flagged(s));
+  if (left.length) for (const s of left) { good[s.id] = s.key; bulk.push(s.id); }
+  else { for (const id of bulk) delete good[id]; bulk = []; }
+  changed();
+}
+// Approve the current shot unless it has flags, then open the next one nobody has looked at.
+function next() {
+  const s = D.shots[cur];
+  if (!flagged(s) && !s.approved) { good[s.id] = s.key; changed(); }
+  const n = D.shots.length, i = [...Array(n).keys()].map(k => (cur + 1 + k) % n).find(k => !ok(D.shots[k]) && !flagged(D.shots[k]));
+  if (i === undefined) { video.pause(); drawNext(); } else select(i);
+}
+function drawNext() {
+  if (!single()) return;
+  const s = D.shots[cur];
+  $('next').textContent = flagged(s) ? 'Next shot' : ok(s) ? 'Approved, next shot' : 'Looks good, next shot';
+  $('undo').hidden = !(s.id in good);
+}
+function drawBar() {
+  if (!video) return;
+  const total = D.shots.at(-1).end;
+  $('bar').replaceChildren(...D.shots.map((s, i) => el('i', { title: `${s.id} ${s.title}`, className: (i === cur ? 'on' : '') + (single() && flagged(s) ? ' bad' : single() && ok(s) ? ' ok' : ''), style: `flex:${s.end - s.start} 1 0`, onclick: () => select(i) })),
+    ...(single() ? [] : flags).map(f => el('b', { className: f.cost, style: `left:${f.time / total * 100}%` })));
+}
+let editing = null;
+function drawShots() {
+  $('shots').replaceChildren(...D.shots.map((s, i) => {
+    const edit = flags.find(f => f.tag === 'narration' && f.shot === s.id);
+    const box = el('div', { className: 'shot' + (i === cur ? ' on' : ''), hidden: !shown(s), onclick: e => { if (!e.target.closest('button,textarea') && !getSelection().toString()) select(i); } },
+      el('div', { className: 'row' }, el('button', { className: 'link', textContent: s.id, ariaLabel: `Go to shot ${s.id}`, onclick: () => select(i) }), el('strong', { textContent: s.title }), el('small', { className: 'x', textContent: !video ? '' : single() ? (flagged(s) ? 'Flagged' : ok(s) ? 'Approved' : 'To review') : fmt(s.start) })));
+    if (s.action) box.append(el('small', { textContent: s.action }));
+    if (s.doubt) box.append(el('p', { className: 'doubt', textContent: `Agent's note: ${s.doubt}` }));
+    if (editing === s.id) {
+      const ta = el('textarea', { value: edit ? edit.to : s.tts, ariaLabel: 'Narration' });
+      box.append(ta, el('div', { className: 'row' },
+        el('button', { className: 'pri', textContent: 'Keep edit', onclick: () => {
+          const to = ta.value.replace(/\s+/g, ' ').trim();
+          flags = flags.filter(f => f !== edit); editing = null;
+          if (to !== s.tts) add('narration', { from: s.tts, to }, i); else changed(); } }),
+        el('button', { textContent: 'Cancel', onclick: () => { editing = null; drawShots(); } }),
+        el('small', { textContent: '[pause 0.4] is silence in seconds' })));
+      setTimeout(() => ta.focus());
+    } else box.append(el('p', { textContent: edit ? edit.to : s.tts || 'No narration' }),
+      el('button', { className: 'link', textContent: edit ? 'Edited, change again' : 'Edit narration', onclick: () => { video?.pause(); editing = s.id; drawShots(); } }));
+    return box;
+  }));
+}
+function mark(i) {
+  cur = i; const s = D.shots[i];
+  $('now').textContent = `Shot ${s.id}, ${s.title}${s.note ? ` (${s.note})` : ''}`; drawNext();
+  $('doubt').hidden = !s.doubt; $('doubt').textContent = `Agent's note: ${s.doubt}`;
+  [...$('shots').children].forEach((e, k) => e.classList.toggle('on', k === i));
+  $('shots').children[i].scrollIntoView({ block: 'nearest' });
+  if (video) [...$('bar').querySelectorAll('i')].forEach((e, k) => e.classList.toggle('on', k === i));
+  else { $('pic').src = s.media; $('pic').alt = `Rehearsal screenshot of shot ${s.id}`; }
+}
+function load(i, t, play) {
+  const src = D.shots[i].media, start = () => { video.currentTime = t; if (play) video.play().catch(() => {}); };
+  if (video.getAttribute('src') === src) return start();
+  video.src = src; video.onloadedmetadata = () => { video.onloadedmetadata = null; start(); };
+}
+function select(i, play = single()) { mark(i); if (video) load(i, single() ? 0 : D.shots[i].start + .05, play); }
+function go(f) { const i = D.shots.findIndex(s => s.id === f.shot); if (i < 0) return; mark(i); if (video) load(i, f.time, false); }
+function move(by) { for (let i = cur + by; D.shots[i]; i += by) if (shown(D.shots[i])) return select(i); }
+
+(async () => {
+  D = await (await fetch('data')).json(); flags = D.draft.items; good = D.draft.approved;
+  const waiting = D.shots.findIndex(s => !ok(s) && !flagged(s)), before = D.shots.filter(s => s.approved).length;
+  showAll = !single() || before === D.shots.length;
+  const tags = D.stage !== 'rehearsal' ? VIDEO_TAGS.filter(g => D.voiced || g[0] !== 'Voice') : PLAN_TAGS;
+  for (const g of [...VIDEO_TAGS, ...PLAN_TAGS]) for (const [k, v] of g.slice(1)) LABEL[k] = v;
+  $('name').textContent = `Review: ${D.demo}`; $('what').textContent = { rehearsal: 'rehearsal screenshots', shots: 'one shot at a time', video: 'the whole video' }[D.stage];
+  if (D.stage !== 'rehearsal') {
+    video = el('video', { controls: true, preload: 'auto' }); $('stage').append(video);
+    video.ontimeupdate = () => { const i = at(video.currentTime); if (i !== cur) mark(i); };
+  } else { $('stage').append(el('img', { id: 'pic' })); $('bar').remove(); }
+  if (single()) {
+    $('go').append(el('button', { id: 'next', className: 'pri', onclick: next }), el('button', { id: 'undo', className: 'link', textContent: 'Undo approval', onclick: () => { delete good[D.shots[cur].id]; changed(); } }));
+    if (before && !showAll) $('go').append(el('button', { className: 'link', textContent: `Show ${before} approved earlier`, onclick: e => { showAll = true; drawShots(); e.target.remove(); } }));
+  }
+  $('keys').textContent = single() ? 'Enter: looks good, next. Space: play or pause. Left and right: 2 seconds. Up and down: other shots.' : video ? 'Space: play or pause. Left and right: 2 seconds. Up and down: previous or next shot.' : 'Up and down: previous or next shot.';
+  for (const [name, ...list] of tags) $('tags').append(el('div', { className: 'row' }, el('span', { textContent: name }), ...list.map(([k, v]) => el('button', { textContent: v, onclick: e => { add(k); if (e.detail && k !== 'other') e.target.blur(); } }))));
+  $('tags').style.cssText = 'flex-direction:column;align-items:flex-start';
+  if (D.earlier.length) $('old').append(el('h2', { textContent: 'Earlier flags' }), ...D.earlier.map(f => el('div', { className: 'flag row' },
+    el('button', { className: 'link', textContent: `Shot ${f.shot}`, onclick: () => { const i = D.shots.findIndex(s => s.id === f.shot); if (i >= 0) select(i); } }),
+    el('strong', { textContent: LABEL[f.tag] || f.tag }), el('span', { textContent: f.status }), el('span', { className: 'dim', textContent: f.reply || f.note || '' }))));
+  drawShots(); drawFlags(); drawBar(); select(waiting < 0 ? 0 : waiting, false);
+  addEventListener('keydown', e => {
+    if (sending || e.target.closest('input,textarea,button,video') && !(e.key.startsWith('Arrow') && e.target.closest('button')) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (single() && e.key === 'Enter') e.repeat || next();
+    else if (video && e.key === ' ') video.paused ? video.play() : video.pause();
+    else if (video && e.key === 'ArrowLeft') video.currentTime -= 2;
+    else if (video && e.key === 'ArrowRight') video.currentTime += 2;
+    else if (e.key === 'ArrowUp') move(-1);
+    else if (e.key === 'ArrowDown') move(1);
+    else return;
+    e.preventDefault();
+  });
+  $('all').onclick = e => { approveAll(); if (e.detail) e.target.blur(); };
+  $('send').onclick = async () => {
+    // Nothing can be changed while sending, so no draft is written after the round is saved.
+    sending = document.querySelector('main').inert = $('send').disabled = $('all').disabled = true;
+    await flush(); // if sending fails, the draft has every mark
+    $('sum').textContent = 'Saving...';
+    try {
+      const r = await fetch('send', { method: 'POST', body: JSON.stringify({ items: flags, approved: Object.keys(good) }) });
+      if (!r.ok) throw 0;
+      video?.pause(); document.querySelector('main').replaceChildren(el('p', { textContent: 'Sent. You can close this page and go back to the chat.' }));
+      document.querySelector('main').inert = false; // so that a screen reader finds the message
+      $('sum').textContent = ''; $('send').remove(); $('all').remove();
+    } catch { $('sum').textContent = 'Not sent: the review server has stopped. Ask the agent to open the review again; ' + (unsaved ? 'your marks are kept, except the last changes, so note those first.' : 'your marks are kept.'); sending = document.querySelector('main').inert = $('send').disabled = $('all').disabled = false; }
+  };
+})();
+</script></html>

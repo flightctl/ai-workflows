@@ -58,6 +58,19 @@ jobs:
       - run: bash .github/scripts/test-aiw-update.sh
       - run: bash .github/scripts/test-update-check.sh
 
+  demo-video-tests:
+    name: Demo Video Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python3 -m unittest discover -s demo-video/tests -p 'test_*.py' -v
+
   editorial-scan-tests:
     name: Editorial Scan Tests
     runs-on: ubuntu-24.04

@@ -1,0 +1,19 @@
+{
+  "baseUrl": "",
+  "startPath": "/",
+  "ignoreHTTPSErrors": false,
+  "credentialsFile": "",
+  "viewport": { "width": 1920, "height": 1080 },
+  "wordsPerMinute": 145,
+  "terminal": { "title": "Terminal", "cwd": "." },
+  "voice": {
+    "source": "",
+    "api": "http://127.0.0.1:17493",
+    "profile": "",
+    "engine": "",
+    "modelSize": "",
+    "language": "en",
+    "seed": 42,
+    "spoken": {}
+  }
+}
