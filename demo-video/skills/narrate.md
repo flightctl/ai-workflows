@@ -51,8 +51,9 @@ too. For adopted
 clips without Voicebox, skip the check. Redo a clip that is really wrong: change
 the text or the spoken form, or change `voice.seed` and use `--force <shot>`. The
 previous one stays as `<shot>.prev.wav`. To go back to it, copy it over
-`<shot>.wav` and run `voice.py "{ws}" adopt <shot>`, but only if it is in the
-current voice: adopting records it as such. Without that, `mix.py` stops at the
+`<shot>.wav` and run `voice.py "{ws}" adopt <shot>`, but only if it says the
+current text in the current voice: adopting records it as such. To get old words
+back, restore them in `script.md` and run `build_script.py` first. Without adopting, `mix.py` stops at the
 replaced file and `generate` redoes it.
 
 If shots are filmed already, run `python3 "{skill}/scripts/mix.py" "{ws}" shots` once

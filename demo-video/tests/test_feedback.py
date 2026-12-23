@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover demo-video/tests"""
-import json, os, subprocess, sys, unittest
+import json, os, resource, subprocess, sys, unittest
 
 from demo import SCRIPTS, Demo
 
@@ -51,6 +51,21 @@ class FeedbackThatNeedsNoJudgementIsAppliedByScript(unittest.TestCase):
         self.assertIn("1.0: not a number of seconds: [pause .]", self.d.run("feedback.py", "apply", "1", "2", ok=False))
         self.assertEqual([f.read_text() for f in files], before)
         self.assertFalse((self.d.ws / "edits.json").exists())
+
+    def test_after_a_failed_write_the_same_command_finishes_the_job(self):
+        self.d.feedback({"shot": "1.1", "tag": "cut", "film": self.d.films["1.1"]["run"], "clipOffset": 2, "clipEnd": 4},
+                        {"shot": "1.0", "tag": "narration", "to": "New words."})
+        script = self.d.ws / "script.md"
+        before = script.read_text()
+        p = subprocess.run([sys.executable, "-B", str(SCRIPTS / "feedback.py"), str(self.d.ws), "apply", "1", "2"], capture_output=True,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100)))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(script.read_text(), before)
+        self.assertTrue((self.d.ws / "edits.json").exists())
+        self.d.run("feedback.py", "apply", "1", "2")
+        self.assertEqual(json.loads((self.d.ws / "edits.json").read_text()), {"1.1": {"cut": [[2, 4]]}})
+        self.assertEqual(json.loads((self.d.ws / "build/shots.json").read_text())["1.0"]["tts"], "New words.")
+        self.assertIn("no open flags", self.d.run("feedback.py"))
 
     def test_a_flag_that_needs_judgement_is_refused_and_nothing_is_changed(self):
         self.d.feedback({"shot": "1.0", "tag": "cut", "film": self.d.films["1.0"]["run"], "clipOffset": 2, "clipEnd": 4}, {"shot": "1.1", "tag": "wrong-screen"})

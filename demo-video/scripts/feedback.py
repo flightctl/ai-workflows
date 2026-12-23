@@ -8,14 +8,15 @@ Usage: feedback.py <workspace>                 list the open flags
 apply takes only flags that need no decision, and changes nothing if one does. A
 cut chosen on a clip that was filmed again since needs one: its times are off.
 Exit code: 0 = listed, applied or closed; 1 = refused with a one-line
-reason, nothing was changed. A traceback also gives 1: writing failed halfway, so
-some files may have changed while the flags are still open. Run the same command
-again once the cause is fixed; nothing is applied twice.
+reason, nothing was changed. A traceback also gives 1. If it is about
+writing a file, that file is still the old one, but files before it may be new while
+the flags are open: run the same command again once the cause is fixed. Nothing is
+applied twice. If it is about reading a file, restore that file first.
 """
 import json, re, sys
 from pathlib import Path
 
-from build_script import build, write
+from build_script import build, replace, write
 
 
 def set_narration(script, sid, words):
@@ -81,12 +82,12 @@ def main():
         if reworded:
             files, summary = build(ws, script)  # exits on a bad script, with nothing changed yet
         if any(items[n]["tag"] == "cut" for n in chosen):
-            edits_file.write_text(json.dumps(edits, indent=1))
+            replace(edits_file, json.dumps(edits, indent=1))
         if reworded:
-            (ws / "script.md").write_text(script)
+            replace(ws / "script.md", script)
             write(ws, files)
             print(summary)
-    rounds[-1].write_text(json.dumps(data, indent=1))
+    replace(rounds[-1], json.dumps(data, indent=1))
 
 
 if __name__ == "__main__":

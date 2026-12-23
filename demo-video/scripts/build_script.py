@@ -17,7 +17,7 @@ the sentences about it. It holds:
 Exit code: 0 = written, also when it suggests splitting long shots; 1 = script.md
 has problems, which are listed, and nothing was written.
 """
-import hashlib, json, math, re, sys
+import hashlib, json, math, os, re, sys
 from pathlib import Path
 
 PAUSE = re.compile(r"\s*\[pause(?:\s+([\d.]+))?\]")
@@ -103,10 +103,17 @@ def build(ws, script):
     return {"shots.json": json.dumps(holds, indent=1), "demo-script.md": readable, "script.sha1": digest(script)}, summary
 
 
+def replace(path, text):
+    """Write a file whole or not at all: if writing fails, the old one is still there."""
+    new = path.with_name(path.name + ".part")
+    new.write_text(text)
+    os.replace(new, path)
+
+
 def write(ws, files):
     (ws / "build").mkdir(exist_ok=True)
     for name, text in files.items():
-        (ws / "build" / name).write_text(text)
+        replace(ws / "build" / name, text)
 
 
 def main():

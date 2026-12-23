@@ -79,7 +79,7 @@ class DryRun(unittest.TestCase):
     def test_waiting_is_reported_apart_from_action_and_nested_waits_count_once(self):
         action, waited = map(float, re.search(r"1\.1 ok \(action (\S+) s, waited (\S+) s", self.dry()).groups())
         self.assertLess(action, 0.5)
-        self.assertTrue(1 <= waited < 1.5, waited)
+        self.assertTrue(0.99 <= waited < 1.5, waited)
 
     def test_a_shot_that_did_not_reach_its_result_fails_the_run(self):
         self.assertIn("1.2 FAILED: not on screen", self.dry(ok=False, LOOK_FOR="missing"))

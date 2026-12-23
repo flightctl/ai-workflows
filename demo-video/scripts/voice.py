@@ -253,7 +253,7 @@ def adopt(v, shots):
             dur = w.getnframes() / w.getframerate()
         sha1, now = digest(v.wav(sid)), settings(v.cfg)
         # Without Voicebox, the same recording under the same settings keeps the voice it was adopted with.
-        known = {"voice": m["voice"]} if m.get("voice") and m.get("sha1") == sha1 and m.get("settings") == now else {}
+        known = {"voice": m["voice"]} if m.get("voice") and not replaced(v.wav(sid), m) and m.get("settings") == now else {}
         v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user", settings=now, sha1=sha1, **(among or known))
         print(f"{sid} {dur:.1f} s (planned {v.holds[sid]['speak']} s)")
     problems = [f"no clip for: {' '.join(missing)}"] * bool(missing) + [f"still the generated clip, not adopted: {' '.join(generated)}"] * bool(generated)

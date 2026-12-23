@@ -69,7 +69,7 @@ class ProgressLog(unittest.TestCase):
         steps = "exports.shots = { '1.0': async d => { await d.waitFor('slow'); }, '1.1': async d => {} };"
         self.assertEqual(self.rehearse(steps).wait(), 0)
         self.assertRegex(self.log(), r"rehearse    starting the browser.*\n.*\[1/2\] 1\.0\n(.*waiting for slow, [01] s of at most 120 s\n)+(.*still working\n)*.*\[2/2\] 1\.1, under a minute left\n(.*still working\n)*.*done in \d s\n$")
-        self.assertGreaterEqual(json.loads((self.ws / "out/shot-times.json").read_text())["1.0"]["waited"], 1)
+        self.assertGreaterEqual(json.loads((self.ws / "out/shot-times.json").read_text())["1.0"]["waited"], 0.99)  # timers may fire a millisecond early
 
     def test_a_failed_and_a_stopped_rehearsal_say_so(self):
         self.assertEqual(self.rehearse("exports.shots = { '1.0': async d => { await d.check('missing'); }, '1.1': async d => {} };").wait(), 1)

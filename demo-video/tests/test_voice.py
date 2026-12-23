@@ -123,15 +123,22 @@ class EveryClipIsInTheChosenVoice(unittest.TestCase):
         self.d.voice("1.0", 2)
         self.d.voice("1.1", 2)
         manifest = self.d.ws / "out/voice/manifest.json"
-        voice = lambda: {s: "voice" in m for s, m in json.loads(manifest.read_text()).items()}
+        voice = lambda: {s: m.get("voice") for s, m in json.loads(manifest.read_text()).items()}
+        ann = {"profile": "Ann", "profileId": "a", "engine": "qwen", "modelSize": "1B", "language": "en"}
+        self.assertEqual(voice(), {"1.0": ann, "1.1": ann})
         self.server.broken = True
         self.d.run("voice.py", "adopt")
-        self.assertEqual(voice(), {"1.0": True, "1.1": True})
+        self.assertEqual(voice(), {"1.0": ann, "1.1": ann})
         self.d.voice("1.0", 3)  # a new recording
-        self.assertEqual(voice(), {"1.0": False, "1.1": True})
+        self.assertEqual(voice(), {"1.0": None, "1.1": ann})
+        entries = json.loads(manifest.read_text())
+        del entries["1.1"]["sha1"]  # as adopted by an older version
+        manifest.write_text(json.dumps(entries))
+        self.d.run("voice.py", "adopt", "1.1")
+        self.assertEqual(voice(), {"1.0": None, "1.1": ann})
         self.choose(profile="Bob")
         self.d.run("voice.py", "adopt", "1.1")
-        self.assertEqual(voice(), {"1.0": False, "1.1": False})
+        self.assertEqual(voice(), {"1.0": None, "1.1": None})
 
     def test_checking_reports_a_missing_clip_after_the_other_ones(self):
         self.made("1.1")
