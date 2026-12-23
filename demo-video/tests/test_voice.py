@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover demo-video/tests"""
-import io, json, resource, subprocess, sys, threading, unittest, wave
+import io, json, resource, shutil, subprocess, sys, threading, unittest, wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from demo import SCRIPTS, Demo
@@ -21,11 +21,12 @@ class Voicebox(BaseHTTPRequestHandler):
         buf = io.BytesIO()
         with wave.open(buf, "wb") as w:
             w.setparams((1, 2, 8000, 0, "NONE", ""))
-            w.writeframes(b"\x00\x20" * 8000)
+            w.writeframes(self.server.sample * 8000)
         self.reply(buf.getvalue())
 
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.sample = b"\x00\x30" if b'"profile_id": "b"' in body else b"\x00\x20"  # Bob is louder than Ann
         self.reply({"id": 1, "status": "completed", "text": "Hello there."})
 
     def log_message(self, *_):
@@ -62,6 +63,27 @@ class EveryClipIsInTheChosenVoice(unittest.TestCase):
         self.assertEqual((self.d.ws / "out/final.mp4").stat().st_mtime_ns, before)
         self.assertEqual({i: s["note"] for i, s in self.d.review_page("shots").items()}, {"1.0": "", "1.1": "not in the chosen voice yet"})
         self.assertEqual(self.made(), ["1.1"])
+        self.d.run("mix.py")
+
+    def test_a_restored_clip_in_the_old_voice_is_named_and_redone(self):
+        self.made()
+        self.choose(profile="Bob")
+        self.made()
+        self.d.run("mix.py")
+        final, voice = self.d.ws / "out/final.mp4", self.d.ws / "out/voice"
+        before = final.read_bytes()
+        shutil.copy(voice / "1.1.prev.wav", voice / "1.1.wav")
+        self.assertRegex(self.d.run("mix.py", ok=False), r"file replaced .*: 1\.1\n")
+        self.assertEqual(final.read_bytes(), before)
+        self.assertEqual({i: s["note"] for i, s in self.d.review_page("shots").items()}, {"1.0": "", "1.1": "voice file replaced, not confirmed yet"})
+        self.assertEqual(self.made(), ["1.1"])
+        self.d.run("mix.py")
+
+    def test_a_restored_clip_is_kept_once_adopted(self):
+        self.made()
+        self.d.voice("1.1", 2)
+        self.d.voice("1.1", 3)
+        self.assertEqual(self.made(), [])
         self.d.run("mix.py")
 
     def test_naming_the_engine_already_in_use_or_a_new_seed_keeps_the_clips(self):

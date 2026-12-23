@@ -27,7 +27,7 @@ from pathlib import Path
 
 from build_script import load_plan
 from progress import Progress
-from voice import other_voice, trim
+from voice import other_voice, replaced, trim
 
 FPS, RATE = 30, 48000
 LEAD, GAP, SCENE_GAP, LAST_GAP, MAX_SPEED = 0.2, 0.35, 0.7, 1.5, 3
@@ -36,6 +36,7 @@ TAGS = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709
 # Clips filmed before 0.6.0 hold full-range colours without saying so.
 UNTAGGED = "scale=in_range=full:in_color_matrix=bt601:out_range=limited:out_color_matrix=bt709,"
 SET_TAGS = "setparams=range=limited:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+REPLACED = "voice clip file replaced since it was made (voice.py generate redoes it, adopt keeps it)"
 
 
 def load(p, default=None):
@@ -87,7 +88,8 @@ def layout(ws):
     muted = cfg.get("source") == "none"
     other = set() if muted else other_voice(cfg, voice, load(ws / "out/voice/chosen.json"))
     edits, ids = read_edits(ws / "edits.json", plan), list(plan)
-    shots, problems = [], {"not filmed": [], "no current voice clip": [], "voice clip made with another voice": []}
+    shots, problems = [], {"not filmed": [], "no current voice clip": [], "voice clip made with another voice": [],
+                           REPLACED: []}
     for i, sid in enumerate(ids):
         p, film, ed = plan[sid], films.get(sid), edits.get(sid, {})
         if not film or not (ws / f"out/shots/{sid}.mp4").exists():
@@ -96,7 +98,10 @@ def layout(ws):
         wav, audio, note = ws / f"out/voice/{sid}.wav", b"", ""
         if p["text"] and not muted:
             fresh = wav.exists() and voice.get(sid, {}).get("tts") == p["tts"]
-            if fresh and sid in other:
+            if fresh and replaced(wav, voice[sid]):
+                problems[REPLACED].append(sid)
+                note = "voice file replaced, not confirmed yet"
+            elif fresh and sid in other:
                 problems["voice clip made with another voice"].append(sid)
                 note = "not in the chosen voice yet"
             elif fresh:

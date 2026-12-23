@@ -8,10 +8,11 @@ Usage: voice.py <workspace> preflight           is the chosen voice usable?
 
 generate talks to a local Voicebox server ("voice" in demo.config.json). Clips
 whose text and voice (profile, engine, model size, language) are unchanged are
-skipped, so an interrupted run resumes. A new seed or spoken form needs --force. A replaced
-clip is kept as <shot>.prev.wav. [pause N] markers become exact silence: the
-text is split there, and the parts are generated separately and joined. Silence
-the engine adds at the edges of a part is trimmed.
+skipped, so an interrupted run resumes. A new seed or spoken form needs --force.
+A replaced clip is kept as <shot>.prev.wav. A file changed by hand since it was
+made or adopted is redone, unless it is adopted first. [pause N] markers become
+exact silence: the text is split there, and the parts are generated separately
+and joined. Silence the engine adds at the edges of a part is trimmed.
 Exit code: 0 = done, also when check flags clips to listen to; 1 = the voice isn't
 usable, a clip is missing or failed, or the command is wrong, with the reason.
 """
@@ -73,6 +74,11 @@ def digest(path):
     return hashlib.sha1(path.read_bytes()).hexdigest()
 
 
+def replaced(wav, entry):
+    """Is the file another one than its manifest entry describes, such as a restored .prev.wav?"""
+    return "sha1" in entry and entry["sha1"] != digest(wav)  # clips adopted by older versions have none
+
+
 class Voice:
     def __init__(self, ws):
         self.cfg = json.loads((ws / "demo.config.json").read_text()).get("voice", {})
@@ -93,7 +99,7 @@ class Voice:
     def current(self, sid, identity):
         m = self.manifest.get(sid, {})
         same = m["voice"] == identity if m.get("voice") else m.get("source") == "user" and m.get("settings") == settings(self.cfg)
-        return self.wav(sid).exists() and m.get("tts") == self.holds[sid]["tts"] and same
+        return self.wav(sid).exists() and m.get("tts") == self.holds[sid]["tts"] and same and not replaced(self.wav(sid), m)
 
     def spoken(self, text):
         for pat, rep in self.cfg.get("spoken", {}).items():
