@@ -17,6 +17,9 @@ edits.json adjusts single shots without filming again:
   lead   seconds before the narration starts (default 0.2)
   speed  playback speed of the clip
   cut    parts of the clip to drop, in seconds of out/shots/<shot>.mp4
+
+Exit code: 0 = made; previews also with clips missing or shots to reshoot, which are
+listed. 1 = not made, with the reason; the previous video is untouched.
 """
 import hashlib, json, subprocess, sys, wave
 from concurrent.futures import ThreadPoolExecutor

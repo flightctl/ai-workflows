@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover demo-video/tests"""
-import hashlib, json, os, re, shutil, subprocess, tempfile, unittest
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 RUN = Path(__file__).resolve().parent.parent / "scripts/run.js"
@@ -63,6 +63,13 @@ class DryRun(unittest.TestCase):
     def test_a_resumed_run_starts_where_the_previous_shot_ended(self):
         self.dry("--to", "1.1")
         self.assertIn("at http://shop.test/orders with A7", self.dry("--from", "1.2"))
+
+    def test_a_script_with_windows_line_endings_is_the_one_it_was_built_from(self):
+        script = self.ws / "script.md"
+        script.write_bytes(b"".join(b"### %s Shot\r\n<!--sys=1-->\r\n" % i for i in (b"1.0", b"1.1", b"1.2")))
+        self.assertIn("not built from this script.md", self.dry(ok=False))
+        subprocess.run([sys.executable, "-B", str(RUN.parent / "build_script.py"), str(self.ws)], check=True, capture_output=True)
+        self.dry()
 
     def test_a_new_full_run_forgets_where_the_old_one_ended(self):
         self.dry()

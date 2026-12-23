@@ -12,6 +12,8 @@ skipped, so an interrupted run resumes. A new seed or spoken form needs --force.
 clip is kept as <shot>.prev.wav. [pause N] markers become exact silence: the
 text is split there, and the parts are generated separately and joined. Silence
 the engine adds at the edges of a part is trimmed.
+Exit code: 0 = done, also when check flags clips to listen to; 1 = the voice isn't
+usable, a clip is missing or failed, or the command is wrong, with the reason.
 """
 import array, difflib, hashlib, io, json, os, re, sys, time, urllib.error, urllib.request, uuid, wave
 from pathlib import Path
@@ -231,8 +233,8 @@ def adopt(v, shots):
     if v.cfg.get("source") == "voicebox":
         try:  # which voice these clips go with, so that naming its engine later changes nothing
             among = {"voice": v.identity(v.resolve())}
-        except SystemExit:
-            pass  # Voicebox isn't running: the settings alone have to do
+        except (SystemExit, RuntimeError):
+            pass  # Voicebox isn't running or answers with an error: the settings alone have to do
     for sid in shots:
         if not v.wav(sid).exists():
             missing.append(sid)

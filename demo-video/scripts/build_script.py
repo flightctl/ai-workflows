@@ -13,6 +13,9 @@ the sentences about it. It holds:
      ;fast       speed the action up to fit the narration (at most 3x)
      ;live       the screen keeps moving, so film it instead of freezing it
   > narration    blockquote; [pause 0.4] adds silence to the voice only
+
+Exit code: 0 = written, also when it suggests splitting long shots; 1 = script.md
+has problems, which are listed, and nothing was written.
 """
 import hashlib, json, math, re, sys
 from pathlib import Path

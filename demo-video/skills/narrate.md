@@ -39,9 +39,6 @@ clip and wait for their verdict on voice, pace and pauses.
 real time, and leave the machine otherwise idle. Interrupted runs resume.
 After a change of voice (profile, engine, model size or language) it redoes every
 clip made with another one, and `mix.py` stops until that is done.
-If shots are filmed already, run `python3 "{skill}/scripts/mix.py" "{ws}" shots` after
-any new clips: it names `;live` shots whose footage is now shorter than the voice.
-Those need a reshoot, so tell the user.
 
 **Done when** `generate` exits without naming a failed shot.
 
@@ -55,9 +52,13 @@ clips without Voicebox, skip the check. Redo a clip that is really wrong: change
 the text or the spoken form, or change `voice.seed` and use `--force <shot>`. The
 previous one stays as `<shot>.prev.wav`.
 
+If shots are filmed already, run `python3 "{skill}/scripts/mix.py" "{ws}" shots` once
+the clips are final, generated or adopted: it names `;live` shots whose footage is
+now shorter than the voice. Those need a reshoot, so tell the user.
+
 The user judges the voice together with the picture, in `/review`, so don't ask
 for a separate approval here.
 
 **Done when** every shot with narration has a clip and each flag is fixed or
-explained. Recommend `/record`. If the shots are filmed already, do "Check picture
+explained, and the user knows which filmed shots need a reshoot. Recommend `/record`. If the shots are filmed already, do "Check picture
 against voice" in `record.md` for the changed ones, then recommend `/review`.

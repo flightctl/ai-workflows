@@ -9,6 +9,8 @@ picture as each sentence starts and ends and one at the shot's end (more if the
 screen moves), two per row, left to right.
 A picture that hasn't changed is on the sheet once. Prints which picture is on
 screen at each time, and the words that start there.
+Exit code: 0 = sheets written or the check noted, whatever the pictures show; 1 = it
+could not be done, with the reason.
 """
 import json, math, re, subprocess, sys
 from pathlib import Path

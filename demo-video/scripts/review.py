@@ -11,6 +11,9 @@ video      the whole video, out/final.mp4
 Approved shots are kept in feedback/approved.json, each with a fingerprint of
 what was seen, so an approval lapses when the shot changes.
 The link holds a random key. --host is needed only to open it from another machine.
+Exit code: 0 = the review was saved, with or without flags, or the page was stopped
+without one (the last line says which); anything else = the page could not be
+opened, with the reason.
 """
 import argparse, json, mimetypes, re, secrets, shutil, subprocess, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

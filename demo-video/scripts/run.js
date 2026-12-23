@@ -130,7 +130,9 @@ function toolkit({ page, config, url }) {
 (async () => {
   const plan = readJson(at('build/shots.json'), 'run build_script.py first');
   const built = fs.existsSync(at('build/script.sha1')) && fs.readFileSync(at('build/script.sha1'), 'utf8');
-  if (built !== createHash('sha1').update(fs.readFileSync(at('script.md'))).digest('hex')) fail('build/shots.json was not built from this script.md: run build_script.py');
+  // Line endings as Python reads them, so that the digest is the one build_script.py wrote.
+  const script = fs.readFileSync(at('script.md'), 'utf8').replace(/\r\n?/g, '\n');
+  if (built !== createHash('sha1').update(script).digest('hex')) fail('build/shots.json was not built from this script.md: run build_script.py');
   const fns = require(at('steps.js')).shots;
   const ids = Object.keys(plan); // the script decides the order
   const only = opt('--only')?.split(',');

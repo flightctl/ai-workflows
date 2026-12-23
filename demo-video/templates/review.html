@@ -235,6 +235,7 @@ function move(by) { for (let i = cur + by; D.shots[i]; i += by) if (shown(D.shot
       const r = await fetch('send', { method: 'POST', body: JSON.stringify({ items: flags, approved: Object.keys(good) }) });
       if (!r.ok) throw 0;
       video?.pause(); document.querySelector('main').replaceChildren(el('p', { textContent: 'Sent. You can close this page and go back to the chat.' }));
+      document.querySelector('main').inert = false; // so that a screen reader finds the message
       $('sum').textContent = ''; $('send').remove(); $('all').remove();
     } catch { $('sum').textContent = 'Not sent: the review server has stopped. Ask the agent to open the review again; ' + (unsaved ? 'your marks are kept, except the last changes, so note those first.' : 'your marks are kept.'); sending = document.querySelector('main').inert = $('send').disabled = $('all').disabled = false; }
   };

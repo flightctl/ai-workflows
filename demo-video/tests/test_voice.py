@@ -12,6 +12,8 @@ class Voicebox(BaseHTTPRequestHandler):
         self.wfile.write(data if isinstance(data, bytes) else json.dumps(data).encode())
 
     def do_GET(self):
+        if self.server.broken:
+            return self.send_error(503)
         if self.path == "/profiles":
             return self.reply([{"id": "a", "name": "Ann"}, {"id": "b", "name": "Bob"}])
         if "export" not in self.path:
@@ -33,6 +35,7 @@ class Voicebox(BaseHTTPRequestHandler):
 class EveryClipIsInTheChosenVoice(unittest.TestCase):
     def setUp(self):
         server = HTTPServer(("127.0.0.1", 0), Voicebox)
+        server.broken, self.server = False, server
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -88,6 +91,11 @@ class EveryClipIsInTheChosenVoice(unittest.TestCase):
         self.choose(profile="Ann", engine="qwen", modelSize="1B")
         self.d.run("mix.py")
         self.assertEqual(self.made(), [])
+
+    def test_clips_can_be_adopted_while_voicebox_answers_with_errors(self):
+        self.d.voice("1.0", 2)
+        self.server.broken = True
+        self.assertIn("1.0 2.0 s", self.d.run("voice.py", "adopt", "1.0"))
 
     def test_a_new_default_engine_is_noticed_once_voicebox_was_asked(self):
         self.made()
