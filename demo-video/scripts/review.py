@@ -70,9 +70,7 @@ class Review:
         # The times of a cut are those of the clip it was chosen on.
         stale = lambda i: i["tag"] == "cut" and i.get("film") != self.shots[i["shot"]].get("film")
         items = [i for i in draft["items"] if i["shot"] in self.shots]
-        for i in filter(stale, items):
-            print(f"dropped the draft cut on {i['shot']}: the shot was filmed again, so it has to be chosen anew", flush=True)
-        return {**self.state, "draft": {"items": [i for i in items if not stale(i)], "approved": good}}
+        return {**self.state, "dropped": [i for i in items if stale(i)], "draft": {"items": [i for i in items if not stale(i)], "approved": good}}
 
     def send(self, body):
         nums = [int(p.stem.split("-")[1]) for p in self.dir.glob("round-*.json")]

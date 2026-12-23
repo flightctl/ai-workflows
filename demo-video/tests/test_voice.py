@@ -82,6 +82,19 @@ class EveryClipIsInTheChosenVoice(unittest.TestCase):
         self.choose(profile="Bob")
         self.assertIn("made with another voice: 1.0 1.1", self.d.run("mix.py", ok=False))
 
+    def test_an_adopted_clip_stays_when_the_engine_in_use_is_named(self):
+        self.made()
+        self.d.voice("1.1", 2)
+        self.choose(profile="Ann", engine="qwen", modelSize="1B")
+        self.d.run("mix.py")
+        self.assertEqual(self.made(), [])
+
+    def test_a_new_default_engine_is_noticed_once_voicebox_was_asked(self):
+        self.made()
+        chosen = self.d.ws / "out/voice/chosen.json"
+        chosen.write_text(json.dumps({**json.loads(chosen.read_text()), "engine": "other"}))
+        self.assertIn("made with another voice: 1.0 1.1", self.d.run("mix.py", ok=False))
+
     def test_a_clip_that_could_not_be_written_leaves_the_current_one(self):
         self.made()
         wav, manifest = self.d.ws / "out/voice/1.0.wav", self.d.ws / "out/voice/manifest.json"

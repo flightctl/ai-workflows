@@ -82,7 +82,7 @@ def layout(ws):
     plan, films = load_plan(ws), load(ws / "out/shots/manifest.json", {})
     voice, cfg = load(ws / "out/voice/manifest.json", {}), load(ws / "demo.config.json").get("voice", {})
     muted = cfg.get("source") == "none"
-    other = set() if muted else other_voice(cfg, voice)
+    other = set() if muted else other_voice(cfg, voice, load(ws / "out/voice/chosen.json"))
     edits, ids = read_edits(ws / "edits.json", plan), list(plan)
     shots, problems = [], {"not filmed": [], "no current voice clip": [], "voice clip made with another voice": []}
     for i, sid in enumerate(ids):
@@ -122,7 +122,7 @@ def layout(ws):
         look = json.dumps([film, p["text"], stat and [stat.st_mtime_ns, stat.st_size], ed, p["after"], p["fast"], p["live"],
                            parts, round(say, 3), round(said, 3), frames])
         shots.append({"id": sid, "text": p["text"], "audio": audio, "parts": parts, "speed": speed, "film": film["run"], "frames": frames,
-                      "say": say, "said": said, "hold": max(0.0, frames / FPS - play), "note": note,
+                      "say": say, "said": said, "hold": max(0.0, frames / FPS - play), "note": note, "short": bool(audio) and p["live"] and play < say + said - 0.1,
                       "key": hashlib.sha1(look.encode()).hexdigest()[:12]})
     return shots, problems
 
@@ -182,6 +182,9 @@ def main():
 def mix(ws, previews, p):
     shots, problems = layout(ws)
     out, work = ws / "out", ws / "out/mix"
+    short = [s["id"] for s in shots if s["short"]]
+    if short:
+        print(f"live shots that stop moving before the voice ends, reshoot them: {' '.join(short)}")
     listed = "\n".join(f"{k}: {' '.join(v)}" for k, v in problems.items() if v)
     if listed and not previews:
         sys.exit(listed)
@@ -228,9 +231,10 @@ def mix(ws, previews, p):
     p.stage("joining the shots")
     # One audio track over exact frame counts, so sound and picture can't drift.
     write_wav(work / "voice.wav", pos / FPS, placed)
+    mux(["-f", "concat", "-safe", "0", "-i", str(work / "list.txt")], work / "voice.wav", work / "final.mp4")
     if (out / "final.mp4").exists():
         (out / "final.mp4").replace(out / "final.prev.mp4")
-    mux(["-f", "concat", "-safe", "0", "-i", str(work / "list.txt")], work / "voice.wav", out / "final.mp4")
+    (work / "final.mp4").replace(out / "final.mp4")
     (out / "final.srt").write_text("\n".join(srt))
     (out / "final-timeline.json").write_text(json.dumps(timeline, indent=1))
     approved = load(ws / "feedback/approved.json", {})

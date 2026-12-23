@@ -2,8 +2,9 @@
 """Check script.md, the single source for the demo, and compute shot lengths.
 
 Usage: build_script.py <workspace>
-Writes build/shots.json (read by the other scripts) and build/demo-script.md
-(the readable script with a length per shot and timing tables).
+Writes build/shots.json (read by the other scripts), build/demo-script.md
+(the readable script with a length per shot and timing tables) and
+build/script.sha1 (which script.md they were built from).
 
 Every shot is a "### <scene>.<number> <title>" section: one thing on screen and
 the sentences about it. It holds:
@@ -13,7 +14,7 @@ the sentences about it. It holds:
      ;live       the screen keeps moving, so film it instead of freezing it
   > narration    blockquote; [pause 0.4] adds silence to the voice only
 """
-import json, math, re, sys
+import hashlib, json, math, re, sys
 from pathlib import Path
 
 PAUSE = re.compile(r"\s*\[pause(?:\s+([\d.]+))?\]")
@@ -22,13 +23,17 @@ GAP = 0.5  # rough air after each narration; mix.py has the exact values
 MANY_WORDS = 50
 
 
+def digest(text):
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
 def load_plan(ws):
-    """build/shots.json, refused when script.md was edited after it was built."""
-    plan, script = ws / "build/shots.json", ws / "script.md"
+    """build/shots.json, refused when script.md isn't the one it was built from."""
+    plan, script, built = ws / "build/shots.json", ws / "script.md", ws / "build/script.sha1"
     if not plan.exists():
         sys.exit("run build_script.py first")
-    if script.exists() and script.stat().st_mtime_ns > plan.stat().st_mtime_ns:
-        sys.exit("script.md is newer than build/shots.json: run build_script.py")
+    if script.exists() and (not built.exists() or built.read_text() != digest(script.read_text())):
+        sys.exit("build/shots.json was not built from this script.md: run build_script.py")
     return json.loads(plan.read_text())
 
 
@@ -36,13 +41,11 @@ def mmss(s):
     return f"{s // 60}:{s % 60:02d}"
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    ws = Path(sys.argv[1])
+def build(ws, script):
+    """Check the script and work out its timings. Exits on a problem, before anything is written."""
     wpm = json.loads((ws / "demo.config.json").read_text()).get("wordsPerMinute", 145)
     out, rows, holds, scenes, errors, long = [], [], {}, {}, [], []
-    for block in re.split(r"(?m)^(?=#{1,3} )", (ws / "script.md").read_text()):
+    for block in re.split(r"(?m)^(?=#{1,3} )", script):
         head = re.match(r"### (\d+)\.(\d+) (.*)", block)
         if not head:
             if block.startswith("### "):
@@ -60,6 +63,10 @@ def main():
         after = "after" in modes
         tts = " ".join(l.strip()[1:].strip() for l in block.splitlines() if l.strip().startswith(">")).strip()
         text = PAUSE.sub("", tts).strip()
+        bad = [p for p in PAUSE.findall(tts) if p and not re.fullmatch(r"\d+\.?\d*|\.\d+", p)]
+        if bad:
+            errors.append(f"{sid}: not a number of seconds: [pause {bad[0]}]")
+            continue
         words = len(text.split())
         speak = math.ceil(words * 60 / wpm + sum(float(p or 0.5) for p in PAUSE.findall(tts)))
         played = max(sysw / 3, min(sysw, speak or sysw / 2)) if "fast" in modes else sysw
@@ -85,13 +92,27 @@ def main():
     for k, v in scenes.items():
         t.append(f"| {k} | {mmss(acc)} | {v} |")
         acc += v
-    build = ws / "build"
-    build.mkdir(exist_ok=True)
-    (build / "shots.json").write_text(json.dumps(holds, indent=1))
-    (build / "demo-script.md").write_text("".join(out).rstrip() + "\n\n" + "\n".join(t) + f"\n\nPlanned length: {mmss(total)}\n")
-    print(f"{len(holds)} shots, planned length {mmss(total)}")
+    summary = f"{len(holds)} shots, planned length {mmss(total)}"
     if long:
-        print(f"long, probably more than one thing on screen, consider splitting: {', '.join(long)}")
+        summary += f"\nlong, probably more than one thing on screen, consider splitting: {', '.join(long)}"
+    readable = "".join(out).rstrip() + "\n\n" + "\n".join(t) + f"\n\nPlanned length: {mmss(total)}\n"
+    # The fingerprint goes last: until it is there, the other scripts refuse the rest.
+    return {"shots.json": json.dumps(holds, indent=1), "demo-script.md": readable, "script.sha1": digest(script)}, summary
+
+
+def write(ws, files):
+    (ws / "build").mkdir(exist_ok=True)
+    for name, text in files.items():
+        (ws / "build" / name).write_text(text)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    ws = Path(sys.argv[1])
+    files, summary = build(ws, (ws / "script.md").read_text())
+    write(ws, files)
+    print(summary)
 
 
 if __name__ == "__main__":

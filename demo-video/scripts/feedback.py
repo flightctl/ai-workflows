@@ -8,10 +8,10 @@ Usage: feedback.py <workspace>                 list the open flags
 apply takes only flags that need no decision, and changes nothing if one does. A
 cut chosen on a clip that was filmed again since needs one: its times are off.
 """
-import json, re, subprocess, sys
+import json, re, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+from build_script import build, write
 
 
 def set_narration(script, sid, words):
@@ -69,13 +69,19 @@ def main():
             if i["tag"] == "narration":
                 script = set_narration(script, i["shot"], i["to"])
             else:
-                edits.setdefault(i["shot"], {}).setdefault("cut", []).append([i["clipOffset"], i["clipEnd"]])
+                cuts, cut = edits.setdefault(i["shot"], {}).setdefault("cut", []), [i["clipOffset"], i["clipEnd"]]
+                if cut not in cuts:  # already there if an earlier try was interrupted
+                    cuts.append(cut)
             i.update(status="fixed", reply="Text replaced." if i["tag"] == "narration" else "Cut.")
+        reworded = any(items[n]["tag"] == "narration" for n in chosen)
+        if reworded:
+            files, summary = build(ws, script)  # exits on a bad script, with nothing changed yet
         if any(items[n]["tag"] == "cut" for n in chosen):
             edits_file.write_text(json.dumps(edits, indent=1))
-        if any(items[n]["tag"] == "narration" for n in chosen):
+        if reworded:
             (ws / "script.md").write_text(script)
-            subprocess.run([sys.executable, str(HERE / "build_script.py"), str(ws)], check=True)
+            write(ws, files)
+            print(summary)
     rounds[-1].write_text(json.dumps(data, indent=1))
 
 

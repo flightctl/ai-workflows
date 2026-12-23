@@ -11,6 +11,7 @@
 //   --ring                    ring pointed-at elements while filming
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('crypto');
 const { exec, execFileSync } = require('child_process');
 const { openSession, fail, readJson } = require('./lib/session');
 const { moveTo } = require('./lib/cursor');
@@ -128,7 +129,8 @@ function toolkit({ page, config, url }) {
 
 (async () => {
   const plan = readJson(at('build/shots.json'), 'run build_script.py first');
-  if (fs.statSync(at('script.md')).mtimeMs > fs.statSync(at('build/shots.json')).mtimeMs) fail('script.md is newer than build/shots.json: run build_script.py');
+  const built = fs.existsSync(at('build/script.sha1')) && fs.readFileSync(at('build/script.sha1'), 'utf8');
+  if (built !== createHash('sha1').update(fs.readFileSync(at('script.md'))).digest('hex')) fail('build/shots.json was not built from this script.md: run build_script.py');
   const fns = require(at('steps.js')).shots;
   const ids = Object.keys(plan); // the script decides the order
   const only = opt('--only')?.split(',');

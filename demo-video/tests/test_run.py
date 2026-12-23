@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover demo-video/tests"""
-import json, os, re, shutil, subprocess, tempfile, unittest
+import hashlib, json, os, re, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 RUN = Path(__file__).resolve().parent.parent / "scripts/run.js"
@@ -47,7 +47,7 @@ class DryRun(unittest.TestCase):
         self.ws = Path(tmp.name)
         for d in ("build", "shots", "node_modules/playwright-core"):
             (self.ws / d).mkdir(parents=True)
-        for name, text in {"node_modules/playwright-core/index.js": BROWSER, "steps.js": STEPS, "script.md": "", "package.json": "{}",
+        for name, text in {"node_modules/playwright-core/index.js": BROWSER, "steps.js": STEPS, "script.md": "", "build/script.sha1": hashlib.sha1(b"").hexdigest(), "package.json": "{}",
                            "demo.config.json": json.dumps({"baseUrl": "http://shop.test"}),
                            "build/shots.json": json.dumps({i: {"sys": 1} for i in ("1.0", "1.1", "1.2")})}.items():
             (self.ws / name).write_text(text)

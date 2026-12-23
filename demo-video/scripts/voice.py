@@ -44,24 +44,27 @@ def settings(cfg):
             **{k: (cfg.get(k) or "").lower() for k in ("profile", "engine", "modelSize")}}
 
 
-def other_voice(cfg, manifest):
+def other_voice(cfg, manifest, chosen=None):
     """The shots whose clip was not made with the configured voice, without asking Voicebox.
 
-    An empty engine or model size follows the profile, so among the clips that fit
-    the settings the newest one tells what they resolve to.
+    An empty engine or model size follows the profile. What they resolve to is in
+    chosen, from the last time Voicebox was asked, or else in the newest clip that fits.
     """
     want = settings(cfg)
 
-    def fits(m):
-        if m.get("source") == "user":
-            return m.get("settings", {"source": "user"}) == want
-        v = m.get("voice")
+    def fits(v):
         return bool(v) and want["source"] == "voicebox" and v["language"] == want["language"] and v["profile"].lower() == want["profile"] \
             and all(want[k] in ("", (v[k] or "").lower()) for k in ("engine", "modelSize"))
 
-    made = [m for m in manifest.values() if m.get("source") != "user" and fits(m)]
-    newest = max(made, key=lambda m: m["made"])["voice"] if made else None
-    return {s for s, m in manifest.items() if not fits(m) or m.get("source") != "user" and m["voice"] != newest}
+    made = [m for m in manifest.values() if m.get("source") != "user" and fits(m.get("voice"))]
+    now = chosen if fits(chosen) else max(made, key=lambda m: m["made"])["voice"] if made else None
+
+    def right(m):
+        if m.get("source") == "user" and (want["source"] == "user" or not m.get("voice")):
+            return want["source"] == "user" or m.get("settings") == want
+        return fits(m.get("voice")) and (now is None or m["voice"] == now)
+
+    return {s for s, m in manifest.items() if not right(m)}
 
 
 def digest(path):
@@ -87,7 +90,7 @@ class Voice:
 
     def current(self, sid, identity):
         m = self.manifest.get(sid, {})
-        same = m.get("settings") == settings(self.cfg) if m.get("source") == "user" else m.get("voice") == identity
+        same = m["voice"] == identity if m.get("voice") else m.get("source") == "user" and m.get("settings") == settings(self.cfg)
         return self.wav(sid).exists() and m.get("tts") == self.holds[sid]["tts"] and same
 
     def spoken(self, text):
@@ -129,6 +132,13 @@ class Voice:
                      f"Download one in Voicebox: {', '.join(m['display_name'] for m in models) or 'no match'}")
         found = re.search(r"-([\d.]+B)$", ready[0]["model_name"], re.I)
         return p, engine, size or (found[1] if found else None)
+
+    def identity(self, voice):
+        """What tells this voice from another. Kept in chosen.json for the mix, which works without Voicebox."""
+        profile, engine, size = voice
+        found = {"profile": profile["name"], "profileId": profile["id"], "engine": engine, "modelSize": size, "language": self.cfg.get("language") or "en"}
+        (self.out / "chosen.json").write_text(json.dumps(found))
+        return found
 
     def synth(self, voice, text):
         profile, engine, size = voice
@@ -173,7 +183,8 @@ def preflight(v):
     if source != "voicebox":
         sys.exit('VOICE NOT READY: set voice.source to "voicebox", "user" or "none"')
     health = v.call("GET", "/health")
-    p, engine, size = v.resolve()
+    p, engine, size = voice = v.resolve()
+    v.identity(voice)
     device = health.get("gpu_type") or health.get("backend_variant") or "?"
     print(f"VOICE READY: {v.api}, profile {p['name']} ({p.get('voice_type')}), engine {engine} {size or ''}, on {device}")
     fix = (health.get("accelerator") or {}).get("suggested_fix")
@@ -185,8 +196,7 @@ def generate(v, shots, force, p):
     if v.cfg.get("source") in ("user", "none"):
         sys.exit(f'voice.source is "{v.cfg["source"]}": set it to "voicebox" to generate clips')
     voice, failed = v.resolve(), []
-    profile, engine, size = voice
-    identity = {"profile": profile["name"], "profileId": profile["id"], "engine": engine, "modelSize": size, "language": v.cfg.get("language") or "en"}
+    identity = v.identity(voice)
     todo = [s for s in shots if force or not v.current(s, identity)]
     # Seconds of work per planned second of speech, from the clips made before.
     made = [m for m in v.manifest.values() if m.get("took")]
@@ -217,7 +227,12 @@ def generate(v, shots, force, p):
 
 
 def adopt(v, shots):
-    missing, generated = [], []
+    missing, generated, among = [], [], {}
+    if v.cfg.get("source") == "voicebox":
+        try:  # which voice these clips go with, so that naming its engine later changes nothing
+            among = {"voice": v.identity(v.resolve())}
+        except SystemExit:
+            pass  # Voicebox isn't running: the settings alone have to do
     for sid in shots:
         if not v.wav(sid).exists():
             missing.append(sid)
@@ -228,7 +243,7 @@ def adopt(v, shots):
             continue
         with wave.open(str(v.wav(sid))) as w:
             dur = w.getnframes() / w.getframerate()
-        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user", settings=settings(v.cfg))
+        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user", settings=settings(v.cfg), **among)
         print(f"{sid} {dur:.1f} s (planned {v.holds[sid]['speak']} s)")
     problems = [f"no clip for: {' '.join(missing)}"] * bool(missing) + [f"still the generated clip, not adopted: {' '.join(generated)}"] * bool(generated)
     if problems:

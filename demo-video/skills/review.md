@@ -21,9 +21,10 @@ page shows only the shots that need another look.
 
 ## 1. Open the page
 
-Pick the stage: `rehearsal` if nothing is filmed yet or the user asks about the dry
-run, `video` if they ask about the whole or final video or a mix was just made,
-otherwise `shots`. Then, in the background:
+Use the stage the user asked for: `rehearsal` for the dry run, `shots` for single
+shots, `video` for the whole video. If they named none, use `rehearsal` when nothing is
+filmed yet, `video` when a mix was just made, and otherwise `shots`. Then, in the
+background:
 
 ```bash
 python3 "{skill}/scripts/review.py" "{ws}" --stage <stage>

@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover demo-video/tests"""
-import json, os, unittest
+import json, os, shutil, unittest, unittest.mock
 
 from demo import Demo
 
@@ -35,12 +35,32 @@ class Mix(unittest.TestCase):
         self.d.run("build_script.py")
         self.assertNotEqual(self.timeline()[0]["key"], key)
 
-    def test_timings_older_than_the_script_are_refused(self):
+    def test_a_live_shot_too_short_for_its_new_voice_is_named(self):
+        self.d.shot("1.0", "One two three four.", [("red", 5)], voice=2, marker="sys=1;live")
+        self.assertNotIn("stop moving", self.d.run("mix.py", "shots"))
+        self.d.voice("1.0", 8)
+        self.assertIn("stop moving before the voice ends, reshoot them: 1.0", self.d.run("mix.py", "shots"))
+
+    def test_a_failed_mix_leaves_the_finished_video(self):
         self.d.shot("1.0", "One two.", [("red", 1)], voice=1)
-        built = (self.d.ws / "build/shots.json").stat().st_mtime
-        os.utime(self.d.ws / "script.md", (built + 5, built + 5))
+        self.d.run("mix.py")
+        final, before = self.d.ws / "out/final.mp4", (self.d.ws / "out/final.mp4").read_bytes()
+        fake = self.d.ws / "bin"
+        fake.mkdir()
+        (fake / "ffmpeg").write_text(f'#!/bin/bash\n[[ "$*" == *"-f concat"* ]] && exit 1\nexec {shutil.which("ffmpeg")} "$@"\n')
+        (fake / "ffmpeg").chmod(0o755)
+        with unittest.mock.patch.dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}"):
+            self.d.run("mix.py", ok=False)
+        self.assertEqual(final.read_bytes(), before)
+        self.assertFalse((self.d.ws / "out/final.prev.mp4").exists())
+
+    def test_timings_of_another_script_are_refused_whatever_its_date(self):
+        self.d.shot("1.0", "One two.", [("red", 1)], voice=1)
+        script = self.d.ws / "script.md"
+        script.write_text(script.read_text().replace("One two.", "One three."))
+        os.utime(script, (1, 1))
         for command in (["mix.py"], ["voice.py", "generate"], ["review.py", "--stage", "shots"], ["check.py"]):
-            self.assertIn("script.md is newer", self.d.run(*command, ok=False))
+            self.assertIn("not built from this script.md", self.d.run(*command, ok=False))
 
 
 if __name__ == "__main__":

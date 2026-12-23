@@ -39,8 +39,18 @@ class FeedbackThatNeedsNoJudgementIsAppliedByScript(unittest.TestCase):
         self.assertIn("1.0 was filmed again", self.d.run("feedback.py", "apply", "1", ok=False))
         self.assertFalse((self.d.ws / "edits.json").exists())
         code = "import sys; from pathlib import Path; from review import Review; print([i['shot'] for i in Review(Path(sys.argv[1]), 'shots').page_data()['draft']['items']])"
+        code += "; print([i['shot'] for i in Review(Path(sys.argv[1]), 'shots').page_data()['dropped']])"
         out = subprocess.run([sys.executable, "-B", "-c", code, str(self.d.ws)], env={**os.environ, "PYTHONPATH": str(SCRIPTS)}, capture_output=True, text=True, check=True).stdout
-        self.assertIn("['1.1']", out)
+        self.assertEqual(out.splitlines()[-2:], ["['1.1']", "['1.0']"])
+
+    def test_words_that_do_not_build_leave_everything_as_it_was(self):
+        cut = {"shot": "1.1", "tag": "cut", "film": self.d.films["1.1"]["run"], "clipOffset": 2, "clipEnd": 4}
+        self.d.feedback(cut, {"shot": "1.0", "tag": "narration", "to": "New. [pause .] Words."})
+        files = [self.d.ws / f for f in ("script.md", "build/shots.json", "feedback/round-001.json")]
+        before = [f.read_text() for f in files]
+        self.assertIn("1.0: not a number of seconds: [pause .]", self.d.run("feedback.py", "apply", "1", "2", ok=False))
+        self.assertEqual([f.read_text() for f in files], before)
+        self.assertFalse((self.d.ws / "edits.json").exists())
 
     def test_a_flag_that_needs_judgement_is_refused_and_nothing_is_changed(self):
         self.d.feedback({"shot": "1.0", "tag": "cut", "film": self.d.films["1.0"]["run"], "clipOffset": 2, "clipEnd": 4}, {"shot": "1.1", "tag": "wrong-screen"})

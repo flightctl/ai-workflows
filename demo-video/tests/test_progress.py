@@ -1,5 +1,5 @@
 """Run with: python3 -m unittest discover demo-video/tests"""
-import io, json, os, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, wave
+import hashlib, io, json, os, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -60,7 +60,7 @@ class ProgressLog(unittest.TestCase):
         for d in ("build", "shots", "node_modules/playwright-core"):
             (self.ws / d).mkdir(parents=True, exist_ok=True)
         for name, text in {"node_modules/playwright-core/index.js": BROWSER.replace("waitFor: async () => {", "toString: () => l, waitFor: async () => {").replace("waitFor: async () => {", "waitFor: async () => { if (l === 'slow') await new Promise(r => setTimeout(r, 1000));"),
-                           "steps.js": steps, "script.md": "", "package.json": "{}", "demo.config.json": '{"baseUrl": "http://shop.test"}',
+                           "steps.js": steps, "script.md": "", "build/script.sha1": hashlib.sha1(b"").hexdigest(), "package.json": "{}", "demo.config.json": '{"baseUrl": "http://shop.test"}',
                            "build/shots.json": json.dumps({"1.0": {"sys": 1}, "1.1": {"sys": 1}})}.items():
             (self.ws / name).write_text(text)
         return subprocess.Popen(["node", str(SCRIPTS / "run.js"), str(self.ws), "--dry"], env=FAST, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

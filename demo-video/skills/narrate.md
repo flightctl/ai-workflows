@@ -39,6 +39,9 @@ clip and wait for their verdict on voice, pace and pauses.
 real time, and leave the machine otherwise idle. Interrupted runs resume.
 After a change of voice (profile, engine, model size or language) it redoes every
 clip made with another one, and `mix.py` stops until that is done.
+If shots are filmed already, run `python3 "{skill}/scripts/mix.py" "{ws}" shots` after
+any new clips: it names `;live` shots whose footage is now shorter than the voice.
+Those need a reshoot, so tell the user.
 
 **Done when** `generate` exits without naming a failed shot.
 

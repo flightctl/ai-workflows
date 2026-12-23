@@ -50,8 +50,8 @@ directory (the parent of this file's). Create or complete it with
 
 After any edit to `script.md`, run
 `python3 "{skill}/scripts/build_script.py" "{ws}"`. If it fails, fix the script and
-build again before any later step: the other scripts refuse to run on timings older
-than `script.md`.
+build again before any later step: the other scripts refuse timings that weren't
+built from the current `script.md`.
 
 ## Executing a phase
 

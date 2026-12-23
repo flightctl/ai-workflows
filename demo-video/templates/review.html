@@ -75,7 +75,7 @@ function add(tag, extra = {}, i = video ? at(video.currentTime) : cur) {
   if (tag === 'other') document.querySelector('#flags .flag:first-child input')?.focus();
 }
 function changed() { save(); drawFlags(); drawBar(); drawShots(); drawNext(); }
-let timer, unsaved = false, writing = Promise.resolve();
+let timer, unsaved = false, sending = false, writing = Promise.resolve();
 function save() { unsaved = true; clearTimeout(timer); timer = setTimeout(flush, 250); }
 // Writes one after the other, so an older draft never lands on a newer one or after sending.
 function flush() {
@@ -109,6 +109,7 @@ function drawFlags() {
     return box;
   }).reverse()); // newest first, next to the video
   if (!flags.length) $('flags').append(el('p', { className: 'dim', textContent: 'None yet. Pause where something is off and pick a tag above, or edit a shot\'s narration on the right.' }));
+  $('flags').append(...D.dropped.map(f => el('div', { className: 'warn', textContent: `Shot ${f.shot} was filmed again, so your cut there was dropped${f.note ? ` ("${f.note}")` : ''}. Choose it again if it is still needed.` })));
   summary();
 }
 function summary() {
@@ -214,7 +215,7 @@ function move(by) { for (let i = cur + by; D.shots[i]; i += by) if (shown(D.shot
     el('strong', { textContent: LABEL[f.tag] || f.tag }), el('span', { textContent: f.status }), el('span', { className: 'dim', textContent: f.reply || f.note || '' }))));
   drawShots(); drawFlags(); drawBar(); select(waiting < 0 ? 0 : waiting, false);
   addEventListener('keydown', e => {
-    if (e.target.closest('input,textarea,button,video') && !(e.key.startsWith('Arrow') && e.target.closest('button')) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (sending || e.target.closest('input,textarea,button,video') && !(e.key.startsWith('Arrow') && e.target.closest('button')) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (single() && e.key === 'Enter') e.repeat || next();
     else if (video && e.key === ' ') video.paused ? video.play() : video.pause();
     else if (video && e.key === 'ArrowLeft') video.currentTime -= 2;
@@ -226,7 +227,8 @@ function move(by) { for (let i = cur + by; D.shots[i]; i += by) if (shown(D.shot
   });
   $('all').onclick = e => { approveAll(); if (e.detail) e.target.blur(); };
   $('send').onclick = async () => {
-    $('send').disabled = $('all').disabled = true;
+    // Nothing can be changed while sending, so no draft is written after the round is saved.
+    sending = document.querySelector('main').inert = $('send').disabled = $('all').disabled = true;
     await flush(); // if sending fails, the draft has every mark
     $('sum').textContent = 'Saving...';
     try {
@@ -234,7 +236,7 @@ function move(by) { for (let i = cur + by; D.shots[i]; i += by) if (shown(D.shot
       if (!r.ok) throw 0;
       video?.pause(); document.querySelector('main').replaceChildren(el('p', { textContent: 'Sent. You can close this page and go back to the chat.' }));
       $('sum').textContent = ''; $('send').remove(); $('all').remove();
-    } catch { $('sum').textContent = 'Not sent: the review server has stopped. Ask the agent to open the review again; ' + (unsaved ? 'your marks are kept, except the last changes, so note those first.' : 'your marks are kept.'); $('send').disabled = $('all').disabled = false; }
+    } catch { $('sum').textContent = 'Not sent: the review server has stopped. Ask the agent to open the review again; ' + (unsaved ? 'your marks are kept, except the last changes, so note those first.' : 'your marks are kept.'); sending = document.querySelector('main').inert = $('send').disabled = $('all').disabled = false; }
   };
 })();
 </script></html>
