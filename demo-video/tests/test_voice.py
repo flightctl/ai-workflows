@@ -26,7 +26,7 @@ class Voicebox(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
-        self.reply({"id": 1, "status": "completed"})
+        self.reply({"id": 1, "status": "completed", "text": "Hello there."})
 
     def log_message(self, *_):
         pass
@@ -96,6 +96,26 @@ class EveryClipIsInTheChosenVoice(unittest.TestCase):
         self.d.voice("1.0", 2)
         self.server.broken = True
         self.assertIn("1.0 2.0 s", self.d.run("voice.py", "adopt", "1.0"))
+
+    def test_adopting_the_same_recording_again_without_voicebox_keeps_its_voice(self):
+        self.d.voice("1.0", 2)
+        self.d.voice("1.1", 2)
+        manifest = self.d.ws / "out/voice/manifest.json"
+        voice = lambda: {s: "voice" in m for s, m in json.loads(manifest.read_text()).items()}
+        self.server.broken = True
+        self.d.run("voice.py", "adopt")
+        self.assertEqual(voice(), {"1.0": True, "1.1": True})
+        self.d.voice("1.0", 3)  # a new recording
+        self.assertEqual(voice(), {"1.0": False, "1.1": True})
+        self.choose(profile="Bob")
+        self.d.run("voice.py", "adopt", "1.1")
+        self.assertEqual(voice(), {"1.0": False, "1.1": False})
+
+    def test_checking_reports_a_missing_clip_after_the_other_ones(self):
+        self.made("1.1")
+        out = self.d.run("voice.py", "check", ok=False)
+        self.assertIn("1.1 match", out)
+        self.assertIn("no clip for: 1.0\n", out)
 
     def test_a_new_default_engine_is_noticed_once_voicebox_was_asked(self):
         self.made()

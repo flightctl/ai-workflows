@@ -7,7 +7,10 @@ Usage: feedback.py <workspace>                 list the open flags
        feedback.py <workspace> close <n> "<reply>" [--not-fixed]
 apply takes only flags that need no decision, and changes nothing if one does. A
 cut chosen on a clip that was filmed again since needs one: its times are off.
-Exit code: 0 = listed, applied or closed; 1 = nothing was changed, with the reason.
+Exit code: 0 = listed, applied or closed; 1 = refused with a one-line
+reason, nothing was changed. A traceback also gives 1: writing failed halfway, so
+some files may have changed while the flags are still open. Run the same command
+again once the cause is fixed; nothing is applied twice.
 """
 import json, re, sys
 from pathlib import Path

@@ -245,7 +245,10 @@ def adopt(v, shots):
             continue
         with wave.open(str(v.wav(sid))) as w:
             dur = w.getnframes() / w.getframerate()
-        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user", settings=settings(v.cfg), **among)
+        sha1, now = digest(v.wav(sid)), settings(v.cfg)
+        # Without Voicebox, the same recording under the same settings keeps the voice it was adopted with.
+        known = {"voice": m["voice"]} if m.get("voice") and m.get("sha1") == sha1 and m.get("settings") == now else {}
+        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user", settings=now, sha1=sha1, **(among or known))
         print(f"{sid} {dur:.1f} s (planned {v.holds[sid]['speak']} s)")
     problems = [f"no clip for: {' '.join(missing)}"] * bool(missing) + [f"still the generated clip, not adopted: {' '.join(generated)}"] * bool(generated)
     if problems:
@@ -261,7 +264,6 @@ def check(v, shots, p):
     p.plan({s: v.manifest.get(s, {}).get("duration", 0) for s in shots if v.wav(s).exists()})
     for sid in shots:
         if not v.wav(sid).exists():
-            print(f"{sid} no clip")
             continue
         p.start(sid)
         b = uuid.uuid4().hex
@@ -276,6 +278,9 @@ def check(v, shots, p):
         # One lost "n't" barely lowers the score but reverses the sentence.
         flag = "NEGATION DIFFERS" if negations(want) != negations(heard) else "LISTEN" if score < 0.9 else ""
         print(f"{sid} match {score:.0%}" + (f"  {flag}\n   text:  {want}\n   heard: {heard}" if flag else ""), flush=True)
+    missing = [s for s in shots if not v.wav(s).exists()]
+    if missing:
+        sys.exit(f"no clip for: {' '.join(missing)}")
 
 
 def main():
