@@ -27,7 +27,7 @@ description: Dispatches the demo-video phases and recommends the next one.
 `.artifacts/demo-video/{demo}/` in the product's repo, where `{demo}` is a short
 slug. In every phase `{ws}` is its absolute path and `{skill}` is this skill's
 directory (the parent of this file's). Create or complete it with
-`{skill}/scripts/init.sh {ws}`, which never overwrites. If git doesn't ignore
+`"{skill}/scripts/init.sh" "{ws}"`, which never overwrites. If git doesn't ignore
 `.artifacts/`, add it to `.git/info/exclude`.
 
 | File | Written by | Purpose |
@@ -49,19 +49,21 @@ directory (the parent of this file's). Create or complete it with
 | `feedback/` | review, record | One file per round of flags, with frames; `approved.json`; `checked.json` from the picture check |
 
 After any edit to `script.md`, run
-`python3 {skill}/scripts/build_script.py {ws}`. The other scripts refuse stale
-timings.
+`python3 "{skill}/scripts/build_script.py" "{ws}"`. If it fails, fix the script and
+build again before any later step: the other scripts refuse to run on timings older
+than `script.md`.
 
 ## Executing a phase
 
-1. Read `{ws}/NOTES.md` if the workspace exists. It carries decisions from
+1. Read `../guidelines.md` if you haven't in this session: its hard limits apply to
+   every phase. Then read `{ws}/NOTES.md` if the workspace exists. It carries decisions from
    earlier sessions; follow them without re-asking.
 2. Locate the phase file: read and follow
    `../../_shared/recipes/phase-override-resolution.md` with
    WORKFLOW=`demo-video`, PHASE_FILE=`{phase}.md`. Then read the resolved file and
    follow it. Before rehearse and record, run
-   `node {skill}/scripts/check-ui.js {ws}`; before narrate, run
-   `python3 {skill}/scripts/voice.py {ws} preflight`. If one fails, fix it
+   `node "{skill}/scripts/check-ui.js" "{ws}"`; before narrate, run
+   `python3 "{skill}/scripts/voice.py" "{ws}" preflight`. If one fails, fix it
    through `setup.md` first.
 3. Update `NOTES.md`: new decisions, lessons, and the status line.
 4. Report the result, recommend a next phase, and **stop for the user**.
@@ -70,7 +72,7 @@ Run anything longer than a couple of minutes (reset, rehearsal, filming, voice
 generation) in the background, and give the user:
 
 - roughly how long it will take, and which step comes last
-- `tail -f {ws}/out/progress.log`, with the real path: every step reports there, also
+- `tail -f "{ws}/out/progress.log"`, with the real path: every step reports there, also
   when you chain them
 
 Leave following the log to the user. Read its last lines when they ask how it's going,

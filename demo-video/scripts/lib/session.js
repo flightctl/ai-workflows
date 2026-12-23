@@ -13,8 +13,10 @@ const readJson = (f, hint) => { try { return JSON.parse(fs.readFileSync(f, 'utf8
 function credentials(config, ws) {
   if (!config.credentialsFile) return process.env;
   const file = config.credentialsFile.replace(/^~(?=\/)/, os.homedir());
-  if (!path.isAbsolute(file) || file.startsWith(ws + path.sep)) fail('credentialsFile must be an absolute or ~/ path outside the workspace');
+  const outside = 'credentialsFile must be an absolute or ~/ path outside the workspace';
+  if (!path.isAbsolute(file)) fail(outside);
   if (!fs.existsSync(file)) fail(`credentials file not found: ${file}`);
+  if (fs.realpathSync(file).startsWith(fs.realpathSync(ws) + path.sep)) fail(outside); // also through a symlink
   if (fs.statSync(file).mode & 0o077) fail(`others can read ${file}: chmod 600 it`);
   const vars = fs.readFileSync(file, 'utf8').split('\n').map(l => l.match(/^\s*(\w+)=(.*?)\s*$/)).filter(Boolean).map(m => [m[1], m[2]]);
   return { ...Object.fromEntries(vars), ...process.env };

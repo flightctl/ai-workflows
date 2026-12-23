@@ -40,7 +40,7 @@ Write `exports.login` and `exports.loggedIn` in `steps.js` for the real login
 page, or delete both if there is no login. Then:
 
 ```bash
-node {skill}/scripts/check-ui.js {ws}
+node "{skill}/scripts/check-ui.js" "{ws}"
 ```
 
 It logs in from scratch and says what is wrong if it can't. Look at its
@@ -63,7 +63,7 @@ It can change later without redoing the script. With `none` or `user`, setup of
 the voice ends here. For Voicebox:
 
 ```bash
-python3 {skill}/scripts/voice.py {ws} preflight
+python3 "{skill}/scripts/voice.py" "{ws}" preflight
 ```
 
 - **Not reachable:** ask where it runs. On this machine, the user starts the

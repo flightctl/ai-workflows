@@ -10,15 +10,16 @@ The voice was chosen in setup (`voice.source` in `demo.config.json`):
 - **`voicebox`**: start at step 1.
 - **`user`**: the user, or another engine, saves `{ws}/out/voice/<shot>.wav`
   (PCM WAV) with the text from `build/demo-script.md`. Run
-  `voice.py {ws} adopt`, then go to step 3.
+  `voice.py "{ws}" adopt`, then go to step 3.
 - **`none`**: skip this phase and recommend `/record`. If the user now wants a
   voice, go to `setup.md`, step 2.
 
-`voice.py` is `python3 {skill}/scripts/voice.py`.
+`voice.py` is `python3 "{skill}/scripts/voice.py"`.
 
 ## 1. One sample first
 
-Generate the first shot only: `voice.py {ws} generate 1.0`. Give the user the
+Generate only the first shot in `{ws}/build/shots.json` whose `tts` isn't empty:
+`voice.py "{ws}" generate <shot>`. Give the user the
 clip and wait for their verdict on voice, pace and pauses.
 
 - Product terms misread: add a regex and its spoken form to `voice.spoken`, such
@@ -34,14 +35,16 @@ clip and wait for their verdict on voice, pace and pauses.
 
 ## 2. Generate the rest
 
-`voice.py {ws} generate`, in the background. On a CPU expect several times
+`voice.py "{ws}" generate`, in the background. On a CPU expect several times
 real time, and leave the machine otherwise idle. Interrupted runs resume.
+After a change of voice (profile, engine, model size or language) it redoes every
+clip made with another one, and `mix.py` stops until that is done.
 
 **Done when** `generate` exits without naming a failed shot.
 
 ## 3. Check
 
-`voice.py {ws} check` transcribes each clip and flags mismatches. You can't
+`voice.py "{ws}" check` transcribes each clip and flags mismatches. You can't
 hear the clips, so say that. A flag can be the transcriber's error, except that
 `NEGATION DIFFERS` always gets reworded: if software misheard it, a viewer may
 too. For adopted

@@ -8,7 +8,8 @@ Usage: mix.py <workspace> shots   one preview per shot, in out/preview/
 A clip plays, then its last frame holds until the narration is done, so the
 voice never runs onto the next screen. Previews are made from whatever exists: a
 shot without a voice clip is silent for its estimated length. The whole video
-needs every shot, and every voice clip unless voice.source is "none".
+needs every shot, and every voice clip, all in the configured voice, unless
+voice.source is "none".
 
 edits.json adjusts single shots without filming again:
   {"4.6": {"gap": 0.8, "lead": 0.5, "speed": 1.5, "cut": [[6.0, 9.5]]}}
@@ -21,8 +22,9 @@ import hashlib, json, subprocess, sys, wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from build_script import load_plan
 from progress import Progress
-from voice import trim
+from voice import other_voice, trim
 
 FPS, RATE = 30, 48000
 LEAD, GAP, SCENE_GAP, LAST_GAP, MAX_SPEED = 0.2, 0.35, 0.7, 1.5, 3
@@ -54,6 +56,17 @@ def kept(length, cuts):
     return [(a, b) for a, b in out if b - a > 0.02]
 
 
+def paced(parts, end, speed, tail):
+    """Give each part its playback speed: one up to the end of the action, one after it."""
+    out = []
+    for a, b in parts:
+        if speed != tail and a + 0.02 < end < b - 0.02:
+            out += [(a, end, speed), (end, b, tail)]
+        else:
+            out.append((a, b, speed if a + 0.02 < end else tail))
+    return out
+
+
 def read_edits(path, ids):
     edits = load(path, {})
     for sid, e in edits.items():
@@ -66,13 +79,12 @@ def read_edits(path, ids):
 
 def layout(ws):
     """Work out every filmed shot's timing. Returns (shots, problems)."""
-    plan, films = load(ws / "build/shots.json"), load(ws / "out/shots/manifest.json", {})
-    if not plan:
-        sys.exit("run build_script.py first")
-    voice = load(ws / "out/voice/manifest.json", {})
-    muted = load(ws / "demo.config.json").get("voice", {}).get("source") == "none"
+    plan, films = load_plan(ws), load(ws / "out/shots/manifest.json", {})
+    voice, cfg = load(ws / "out/voice/manifest.json", {}), load(ws / "demo.config.json").get("voice", {})
+    muted = cfg.get("source") == "none"
+    other = set() if muted else other_voice(cfg, voice)
     edits, ids = read_edits(ws / "edits.json", plan), list(plan)
-    shots, problems = [], {"not filmed": [], "no current voice clip": []}
+    shots, problems = [], {"not filmed": [], "no current voice clip": [], "voice clip made with another voice": []}
     for i, sid in enumerate(ids):
         p, film, ed = plan[sid], films.get(sid), edits.get(sid, {})
         if not film or not (ws / f"out/shots/{sid}.mp4").exists():
@@ -80,7 +92,11 @@ def layout(ws):
             continue
         wav, audio, note = ws / f"out/voice/{sid}.wav", b"", ""
         if p["text"] and not muted:
-            if wav.exists() and voice.get(sid, {}).get("tts") == p["tts"]:
+            fresh = wav.exists() and voice.get(sid, {}).get("tts") == p["tts"]
+            if fresh and sid in other:
+                problems["voice clip made with another voice"].append(sid)
+                note = "not in the chosen voice yet"
+            elif fresh:
                 raw = subprocess.run(FF + ["-i", str(wav), "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"], capture_output=True, check=True).stdout
                 audio = trim(raw, RATE)
             else:
@@ -90,20 +106,22 @@ def layout(ws):
         parts = kept(film["duration"], ed.get("cut", []))
         if not parts:
             sys.exit(f"edits.json: the cuts remove all of shot {sid}")
-        before = lambda x: sum(max(0.0, min(x, b) - a) for a, b in parts)
-        action = before(film["actionEnd"])
+        action = sum(max(0.0, min(film["actionEnd"], b) - a) for a, b in parts)
         speed = ed.get("speed") or (max(1.0, min(MAX_SPEED, action / (said or action / 2 or 1))) if p["fast"] else 1.0)
+        # The rest of a live shot runs under the narration, so only its action is sped up to fit.
+        parts = paced(parts, film["actionEnd"], speed, 1.0 if p["live"] and p["fast"] and not ed.get("speed") else speed)
         say = (action / speed if p["after"] else 0) + ed.get("lead", LEAD)
         last, scene_end = i + 1 == len(ids), i + 1 < len(ids) and ids[i + 1].split(".")[0] != sid.split(".")[0]
         gap = ed.get("gap", LAST_GAP if last else SCENE_GAP if scene_end else GAP)
         need = say + said + gap if p["text"] else LAST_GAP if last else 0
-        play = before(film["duration"]) / speed
+        play = sum((b - a) / v for a, b, v in parts)
         if p["live"]:
             play = min(play, max(need, action / speed))
         frames = max(1, round(max(play, need) * FPS))
         stat = wav.stat() if audio else None
-        look = json.dumps([film, p["text"], stat and [stat.st_mtime_ns, stat.st_size], ed, p["after"], p["fast"], p["live"]])
-        shots.append({"id": sid, "text": p["text"], "audio": audio, "parts": parts, "speed": speed, "frames": frames,
+        look = json.dumps([film, p["text"], stat and [stat.st_mtime_ns, stat.st_size], ed, p["after"], p["fast"], p["live"],
+                           parts, round(say, 3), round(said, 3), frames])
+        shots.append({"id": sid, "text": p["text"], "audio": audio, "parts": parts, "speed": speed, "film": film["run"], "frames": frames,
                       "say": say, "said": said, "hold": max(0.0, frames / FPS - play), "note": note,
                       "key": hashlib.sha1(look.encode()).hexdigest()[:12]})
     return shots, problems
@@ -128,8 +146,8 @@ def encode(ws, s, vcodec, p):
         old.unlink()
     n, clip = len(s["parts"]), ws / f"out/shots/{s['id']}.mp4"
     vf = f"[0:v]{'' if colour_range(clip) == 'tv' else UNTAGGED}split={n}" + "".join(f"[s{k}]" for k in range(n)) + ";"
-    vf += "".join(f"[s{k}]trim={a:.3f}:{b:.3f},setpts=PTS-STARTPTS[p{k}];" for k, (a, b) in enumerate(s["parts"]))
-    vf += "".join(f"[p{k}]" for k in range(n)) + f"concat=n={n},setpts=PTS/{s['speed']:.4f},fps={FPS},"
+    vf += "".join(f"[s{k}]trim={a:.3f}:{b:.3f},setpts=(PTS-STARTPTS)/{v:.4f}[p{k}];" for k, (a, b, v) in enumerate(s["parts"]))
+    vf += "".join(f"[p{k}]" for k in range(n)) + f"concat=n={n},fps={FPS},"
     vf += f"tpad=stop_mode=clone:stop_duration={s['hold'] + 1:.3f},format=yuv420p,{SET_TAGS}[v]"
     tmp = seg.with_suffix(".part.mp4")
     subprocess.run(FF + ["-i", str(clip), "-filter_complex", vf, "-map", "[v]",
@@ -178,7 +196,7 @@ def mix(ws, previews, p):
 
     def entry(s, start):
         return {"id": s["id"], "start": start, "end": start + s["frames"] / FPS, "narrationStart": start + s["say"],
-                "narrationEnd": start + s["say"] + s["said"], "parts": s["parts"], "speed": s["speed"], "key": s["key"], "note": s["note"]}
+                "narrationEnd": start + s["say"] + s["said"], "parts": s["parts"], "film": s["film"], "key": s["key"], "note": s["note"]}
 
     if previews:
         pdir = out / "preview"

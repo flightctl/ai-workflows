@@ -22,6 +22,16 @@ GAP = 0.5  # rough air after each narration; mix.py has the exact values
 MANY_WORDS = 50
 
 
+def load_plan(ws):
+    """build/shots.json, refused when script.md was edited after it was built."""
+    plan, script = ws / "build/shots.json", ws / "script.md"
+    if not plan.exists():
+        sys.exit("run build_script.py first")
+    if script.exists() and script.stat().st_mtime_ns > plan.stat().st_mtime_ns:
+        sys.exit("script.md is newer than build/shots.json: run build_script.py")
+    return json.loads(plan.read_text())
+
+
 def mmss(s):
     return f"{s // 60}:{s % 60:02d}"
 

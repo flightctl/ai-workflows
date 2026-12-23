@@ -28,8 +28,8 @@ looks as the script expects.
 ## 2. Find the real selectors
 
 ```bash
-node {skill}/scripts/probe.js {ws} /some/path shot-name
-node {skill}/scripts/probe.js {ws} /some/path shot-name --eval "await page.getByRole('button',{name:'Create'}).click()"
+node "{skill}/scripts/probe.js" "{ws}" /some/path shot-name
+node "{skill}/scripts/probe.js" "{ws}" /some/path shot-name --eval "await page.getByRole('button',{name:'Create'}).click()"
 ```
 
 It prints the visible controls and saves a screenshot. Look at the screenshot.
@@ -83,7 +83,7 @@ the page ends with a `d.check`.
 Find selector mistakes one scene at a time:
 
 ```bash
-node {skill}/scripts/run.js {ws} --dry --from <id> --to <id>
+node "{skill}/scripts/run.js" "{ws}" --dry --from <id> --to <id>
 ```
 
 `--from` reopens the page the shot before it ended on, with its `d.vars`. It can't
@@ -108,7 +108,7 @@ rebuild.
 Run `reset.sh`, then:
 
 ```bash
-node {skill}/scripts/run.js {ws} --dry
+node "{skill}/scripts/run.js" "{ws}" --dry
 ```
 
 Only a complete run from a clean reset counts: it is what exposes leftover state,

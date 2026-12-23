@@ -7,14 +7,16 @@ Usage: voice.py <workspace> preflight           is the chosen voice usable?
        voice.py <workspace> check    [shot ...]   transcribe and compare words
 
 generate talks to a local Voicebox server ("voice" in demo.config.json). Clips
-whose text is unchanged are skipped, so an interrupted run resumes. A replaced
+whose text and voice (profile, engine, model size, language) are unchanged are
+skipped, so an interrupted run resumes. A new seed or spoken form needs --force. A replaced
 clip is kept as <shot>.prev.wav. [pause N] markers become exact silence: the
 text is split there, and the parts are generated separately and joined. Silence
 the engine adds at the edges of a part is trimmed.
 """
-import array, difflib, io, json, os, re, sys, time, urllib.error, urllib.request, uuid, wave
+import array, difflib, hashlib, io, json, os, re, sys, time, urllib.error, urllib.request, uuid, wave
 from pathlib import Path
 
+from build_script import load_plan
 from progress import Progress
 
 
@@ -34,11 +36,42 @@ def trim(frames, rate):
 PAUSE = re.compile(r"\[pause(?:\s+([\d.]+))?\]")
 
 
+def settings(cfg):
+    """The configured choice of voice. An adopted clip belongs to the one it was adopted under."""
+    if cfg.get("source") == "user":
+        return {"source": "user"}
+    return {"source": "voicebox", "language": cfg.get("language") or "en",
+            **{k: (cfg.get(k) or "").lower() for k in ("profile", "engine", "modelSize")}}
+
+
+def other_voice(cfg, manifest):
+    """The shots whose clip was not made with the configured voice, without asking Voicebox.
+
+    An empty engine or model size follows the profile, so among the clips that fit
+    the settings the newest one tells what they resolve to.
+    """
+    want = settings(cfg)
+
+    def fits(m):
+        if m.get("source") == "user":
+            return m.get("settings", {"source": "user"}) == want
+        v = m.get("voice")
+        return bool(v) and want["source"] == "voicebox" and v["language"] == want["language"] and v["profile"].lower() == want["profile"] \
+            and all(want[k] in ("", (v[k] or "").lower()) for k in ("engine", "modelSize"))
+
+    made = [m for m in manifest.values() if m.get("source") != "user" and fits(m)]
+    newest = max(made, key=lambda m: m["made"])["voice"] if made else None
+    return {s for s, m in manifest.items() if not fits(m) or m.get("source") != "user" and m["voice"] != newest}
+
+
+def digest(path):
+    return hashlib.sha1(path.read_bytes()).hexdigest()
+
+
 class Voice:
     def __init__(self, ws):
         self.cfg = json.loads((ws / "demo.config.json").read_text()).get("voice", {})
-        holds = ws / "build/shots.json"
-        self.holds = json.loads(holds.read_text()) if holds.exists() else {}
+        self.ws, self.holds = ws, {}
         self.out = ws / "out/voice"
         self.out.mkdir(parents=True, exist_ok=True)
         self.man_path = self.out / "manifest.json"
@@ -52,8 +85,10 @@ class Voice:
     def wav(self, sid):
         return self.out / f"{sid}.wav"
 
-    def current(self, sid):
-        return self.wav(sid).exists() and self.manifest.get(sid, {}).get("tts") == self.holds[sid]["tts"]
+    def current(self, sid, identity):
+        m = self.manifest.get(sid, {})
+        same = m.get("settings") == settings(self.cfg) if m.get("source") == "user" else m.get("voice") == identity
+        return self.wav(sid).exists() and m.get("tts") == self.holds[sid]["tts"] and same
 
     def spoken(self, text):
         for pat, rep in self.cfg.get("spoken", {}).items():
@@ -147,8 +182,12 @@ def preflight(v):
 
 
 def generate(v, shots, force, p):
+    if v.cfg.get("source") in ("user", "none"):
+        sys.exit(f'voice.source is "{v.cfg["source"]}": set it to "voicebox" to generate clips')
     voice, failed = v.resolve(), []
-    todo = [s for s in shots if force or not v.current(s)]
+    profile, engine, size = voice
+    identity = {"profile": profile["name"], "profileId": profile["id"], "engine": engine, "modelSize": size, "language": v.cfg.get("language") or "en"}
+    todo = [s for s in shots if force or not v.current(s, identity)]
     # Seconds of work per planned second of speech, from the clips made before.
     made = [m for m in v.manifest.values() if m.get("took")]
     rate = sum(m["took"] for m in made) / sum(m["planned"] for m in made) if made else 0
@@ -164,10 +203,13 @@ def generate(v, shots, force, p):
             print(f"{sid} FAILED: {e}", flush=True)
             continue
         p.finish(sid)
+        # The current clip stays until the new one is completely on disk.
+        new = v.out / f"{sid}.part.wav"
+        new.write_bytes(data)
         if v.wav(sid).exists():
             os.replace(v.wav(sid), v.out / f"{sid}.prev.wav")
-        v.wav(sid).write_bytes(data)
-        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="voicebox",
+        os.replace(new, v.wav(sid))
+        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="voicebox", voice=identity, made=time.time(), sha1=digest(v.wav(sid)),
                planned=v.holds[sid]["speak"], took=round(time.time() - t0, 1))
         print(f"{sid} {dur:.1f} s (planned {v.holds[sid]['speak']} s), took {time.time() - t0:.0f} s", flush=True)
     if failed:
@@ -175,17 +217,22 @@ def generate(v, shots, force, p):
 
 
 def adopt(v, shots):
-    missing = []
+    missing, generated = [], []
     for sid in shots:
         if not v.wav(sid).exists():
             missing.append(sid)
             continue
+        m = v.manifest.get(sid, {})
+        if m.get("source") == "voicebox" and m.get("sha1") == digest(v.wav(sid)):
+            generated.append(sid)
+            continue
         with wave.open(str(v.wav(sid))) as w:
             dur = w.getnframes() / w.getframerate()
-        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user")
+        v.save(sid, duration=round(dur, 3), tts=v.holds[sid]["tts"], source="user", settings=settings(v.cfg))
         print(f"{sid} {dur:.1f} s (planned {v.holds[sid]['speak']} s)")
-    if missing:
-        sys.exit(f"no clip for: {' '.join(missing)}")
+    problems = [f"no clip for: {' '.join(missing)}"] * bool(missing) + [f"still the generated clip, not adopted: {' '.join(generated)}"] * bool(generated)
+    if problems:
+        sys.exit("\n".join(problems))
 
 
 def negations(text):
@@ -221,8 +268,7 @@ def main():
     v = Voice(Path(args[0]))
     if args[1] == "preflight":
         return preflight(v)
-    if not v.holds:
-        sys.exit("run build_script.py first")
+    v.holds = load_plan(v.ws)
     shots = args[2:] or [k for k, h in v.holds.items() if h["text"]]
     unknown = [s for s in shots if s not in v.holds]
     if unknown:

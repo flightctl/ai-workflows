@@ -54,4 +54,4 @@ There is no prebuilt package for Linux on ARM.
 
 The app must stay running while clips are generated.
 
-Then run `voice.py {ws} preflight` again. It should print `VOICE READY`.
+Then run `voice.py "{ws}" preflight` again. It should print `VOICE READY`.

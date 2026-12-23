@@ -16,6 +16,7 @@ import argparse, json, mimetypes, re, secrets, shutil, subprocess, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from build_script import load_plan
 from mix import layout
 
 HERE = Path(__file__).resolve().parent
@@ -29,9 +30,7 @@ def load(p, default=None):
 class Review:
     def __init__(self, ws, stage):
         self.ws, self.stage, self.dir = ws, stage, ws / "feedback"
-        plan = load(ws / "build/shots.json")
-        if not plan:
-            sys.exit("run build_script.py first")
+        plan = load_plan(ws)
         self.dir.mkdir(exist_ok=True)
         self.draft = self.dir / f"draft-{stage}.json"
         self.approved = load(self.dir / "approved.json", {})
@@ -68,7 +67,12 @@ class Review:
         draft = load(self.draft, {"items": [], "approved": {}})
         # A shot remade since the draft needs a fresh look.
         good = {i: k for i, k in draft["approved"].items() if self.shots.get(i, {}).get("key") == k}
-        return {**self.state, "draft": {"items": [i for i in draft["items"] if i["shot"] in self.shots], "approved": good}}
+        # The times of a cut are those of the clip it was chosen on.
+        stale = lambda i: i["tag"] == "cut" and i.get("film") != self.shots[i["shot"]].get("film")
+        items = [i for i in draft["items"] if i["shot"] in self.shots]
+        for i in filter(stale, items):
+            print(f"dropped the draft cut on {i['shot']}: the shot was filmed again, so it has to be chosen anew", flush=True)
+        return {**self.state, "draft": {"items": [i for i in items if not stale(i)], "approved": good}}
 
     def send(self, body):
         nums = [int(p.stem.split("-")[1]) for p in self.dir.glob("round-*.json")]

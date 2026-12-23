@@ -69,8 +69,10 @@ async function startCamera(page, dir, { width, height }) {
       // -fps_mode cfr keeps real time here; the fps filter stretched the video.
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-fps_mode', 'cfr', '-r', '30',
         '-vf', `scale=${width}:${height}:flags=lanczos:${COLOURS}`, ...enc, ...TAGS, out], { stdio: 'inherit' });
+      const length = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], { encoding: 'utf8' }));
+      if (!(length > 0)) throw new Error(`ffmpeg wrote no usable clip: ${out}`);
       fs.rmSync(d, { recursive: true, force: true });
-      return Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out], { encoding: 'utf8' }));
+      return length;
     },
   };
   return camera;

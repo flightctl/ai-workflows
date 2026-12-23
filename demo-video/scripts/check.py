@@ -13,6 +13,7 @@ screen at each time, and the words that start there.
 import json, math, re, subprocess, sys
 from pathlib import Path
 
+from build_script import load_plan
 from progress import Progress
 from voice import PAUSE
 
@@ -98,7 +99,7 @@ def main():
         store.parent.mkdir(exist_ok=True)
         store.write_text(json.dumps(checked, indent=1))
         return
-    plan = json.loads((ws / "build/shots.json").read_text())
+    plan = load_plan(ws)
     shown_file.parent.mkdir(exist_ok=True)
     todo = [s for s in shots if checked.get(s["id"], {}).get("key") != s["key"]]
     with Progress(ws, "pictures") as p:

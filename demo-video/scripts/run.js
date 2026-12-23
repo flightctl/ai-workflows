@@ -18,7 +18,7 @@ const { startCamera } = require('./lib/recorder');
 const { progress } = require('./lib/progress');
 
 const args = process.argv.slice(2);
-const opt = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
+const opt = n => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith('--')) fail(`${n} needs a value`); return v; };
 const DRY = args.includes('--dry'), RECORD = args.includes('--record');
 if (!args[0] || args[0].startsWith('--') || DRY === RECORD) fail('usage: run.js <workspace> --dry|--record [--only id,id] [--from id] [--to id] [--ring]');
 const ws = path.resolve(args[0]);
@@ -80,10 +80,12 @@ function toolkit({ page, config, url }) {
     waitOnCamera: (l, { timeout = 120000, reload = false } = {}) => waiting(() => step.waiting(loc(l), timeout, async () => {
       const el = loc(l);
       if (!reload) { await el.waitFor({ state: 'visible', timeout }); return el; }
-      for (const end = Date.now() + timeout; ;) {
-        try { await el.waitFor({ state: 'visible', timeout: 3000 }); return el; } catch { /* not yet */ }
-        if (Date.now() > end) throw new Error('never appeared: ' + el);
-        await page.reload({ waitUntil: 'load' });
+      const end = Date.now() + timeout;
+      const left = () => { const ms = end - Date.now(); if (ms <= 0) throw new Error('never appeared: ' + el); return ms; };
+      for (;;) {
+        const ms = Math.min(3000, left());
+        try { await el.waitFor({ state: 'visible', timeout: ms }); return el; } catch { /* not yet */ }
+        try { await page.reload({ waitUntil: 'load', timeout: left() }); } catch (e) { left(); throw e; }
       }
     })),
     // Prove the shot worked: fails the run unless this is on screen within 5 s.
@@ -212,9 +214,10 @@ function toolkit({ page, config, url }) {
   encoding?.plan(Object.fromEntries(filmed.map(f => [f.id, f.seconds])), false);
   for (const f of filmed) {
     encoding.start(f.id);
-    const out = at('out/shots', `${f.id}.mp4`);
+    const out = at('out/shots', `${f.id}.mp4`), fresh = at('out/shots', `${f.id}.part.mp4`);
+    const duration = camera.encode(f, fresh); // the current clip stays until this has worked
     if (fs.existsSync(out)) fs.renameSync(out, at('out/shots', `${f.id}.prev.mp4`));
-    const duration = camera.encode(f, out);
+    fs.renameSync(fresh, out);
     encoding.finish(f.id);
     manifest[f.id] = { duration, actionEnd: Math.min(f.actionEnd, duration), run };
     fs.writeFileSync(at('out/shots/manifest.json'), JSON.stringify(manifest, null, 1));

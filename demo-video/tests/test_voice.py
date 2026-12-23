@@ -1,0 +1,96 @@
+"""Run with: python3 -m unittest discover demo-video/tests"""
+import io, json, resource, subprocess, sys, threading, unittest, wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from demo import SCRIPTS, Demo
+
+
+class Voicebox(BaseHTTPRequestHandler):
+    def reply(self, data):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(data if isinstance(data, bytes) else json.dumps(data).encode())
+
+    def do_GET(self):
+        if self.path == "/profiles":
+            return self.reply([{"id": "a", "name": "Ann"}, {"id": "b", "name": "Bob"}])
+        if "export" not in self.path:
+            return self.reply({"models": [{"engine": "qwen", "model_name": "q-1B", "downloaded": True}]})
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(b"\x00\x20" * 8000)
+        self.reply(buf.getvalue())
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.reply({"id": 1, "status": "completed"})
+
+    def log_message(self, *_):
+        pass
+
+
+class EveryClipIsInTheChosenVoice(unittest.TestCase):
+    def setUp(self):
+        server = HTTPServer(("127.0.0.1", 0), Voicebox)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.api = f"http://127.0.0.1:{server.server_port}"
+        self.d = Demo(self)
+        self.d.shot("1.0", "Hello there.", [("red", 1)])
+        self.d.shot("1.1", "Good bye.", [("green", 1)])
+        self.choose(profile="Ann")
+
+    def choose(self, source="voicebox", **voice):
+        (self.d.ws / "demo.config.json").write_text(json.dumps({"wordsPerMinute": 120, "voice": {"source": source, "api": self.api, **voice}}))
+
+    def made(self, *args):
+        return [l.split()[0] for l in self.d.run("voice.py", "generate", *args).splitlines()]
+
+    def test_after_a_change_of_narrator_the_rest_is_redone_and_the_mix_waits_for_it(self):
+        self.assertEqual(self.made(), ["1.0", "1.1"])
+        self.assertEqual(self.made(), [])
+        self.d.run("mix.py")
+        self.choose(profile="Bob")
+        self.assertEqual(self.made("1.0"), ["1.0"])
+        before = (self.d.ws / "out/final.mp4").stat().st_mtime_ns
+        self.assertIn("made with another voice: 1.1\n", self.d.run("mix.py", ok=False))
+        self.assertEqual((self.d.ws / "out/final.mp4").stat().st_mtime_ns, before)
+        self.assertEqual({i: s["note"] for i, s in self.d.review_page("shots").items()}, {"1.0": "", "1.1": "not in the chosen voice yet"})
+        self.assertEqual(self.made(), ["1.1"])
+        self.d.run("mix.py")
+
+    def test_naming_the_engine_already_in_use_or_a_new_seed_keeps_the_clips(self):
+        self.made()
+        self.choose(profile="ann", engine="qwen", modelSize="1B", seed=7)
+        self.assertEqual(self.made(), [])
+        self.d.run("mix.py")
+
+    def test_generated_clips_are_not_taken_for_the_users_own(self):
+        self.made()
+        self.choose(source="user")
+        self.assertIn("made with another voice: 1.0 1.1", self.d.run("mix.py", ok=False))
+        self.assertIn("still the generated clip, not adopted: 1.0 1.1", self.d.run("voice.py", "adopt", ok=False))
+        self.assertIn('voice.source is "user"', self.d.run("voice.py", "generate", ok=False))
+
+    def test_an_own_clip_adopted_among_generated_ones_stays_until_the_voice_changes(self):
+        self.made()
+        self.d.voice("1.1", 2)
+        self.assertEqual(self.made(), [])
+        self.d.run("mix.py")
+        self.choose(profile="Bob")
+        self.assertIn("made with another voice: 1.0 1.1", self.d.run("mix.py", ok=False))
+
+    def test_a_clip_that_could_not_be_written_leaves_the_current_one(self):
+        self.made()
+        wav, manifest = self.d.ws / "out/voice/1.0.wav", self.d.ws / "out/voice/manifest.json"
+        before = wav.read_bytes(), manifest.read_text()
+        p = subprocess.run([sys.executable, "-B", str(SCRIPTS / "voice.py"), str(self.d.ws), "generate", "--force", "1.0"], capture_output=True,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (8000, 8000)))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual((wav.read_bytes(), manifest.read_text()), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

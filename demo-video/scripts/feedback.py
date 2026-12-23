@@ -5,7 +5,8 @@ Usage: feedback.py <workspace>                 list the open flags
        feedback.py <workspace> apply <n> ...   apply narration edits and cuts, and
                                                close them
        feedback.py <workspace> close <n> "<reply>" [--not-fixed]
-apply takes only flags that need no decision, and changes nothing if one does.
+apply takes only flags that need no decision, and changes nothing if one does. A
+cut chosen on a clip that was filmed again since needs one: its times are off.
 """
 import json, re, subprocess, sys
 from pathlib import Path
@@ -14,12 +15,16 @@ HERE = Path(__file__).resolve().parent
 
 
 def set_narration(script, sid, words):
-    """Replace the blockquote in the shot's section."""
+    """Replace the narration in the shot's section: all its blockquotes, which are read as one."""
     m = re.search(rf"^### {re.escape(sid)} .*?(?=^##|\Z)", script, re.M | re.S)
     if not m:
         sys.exit(f"script.md has no shot {sid}")
-    new, n = re.subn(r"(?:^[ \t]*>.*\n?)+", lambda _: f"  > {words}\n", m[0], count=1, flags=re.M)
-    if not n:
+    lines = m[0].splitlines(keepends=True)
+    quoted = [i for i, l in enumerate(lines) if l.strip().startswith(">")]
+    if quoted:
+        lines[quoted[0]] = f"  > {words}\n"
+        new = "".join(l for i, l in enumerate(lines) if i not in quoted[1:])
+    else:
         new = f"{m[0].rstrip()}\n- **Narration:**\n  > {words}\n\n"
     return script[:m.start()] + new + script[m.end():]
 
@@ -46,6 +51,14 @@ def main():
             sys.exit(f"no open flag {n}")
         if args[1] == "apply" and items[n]["tag"] not in ("narration", "cut"):
             sys.exit(f"{n} ({items[n]['tag']}) needs a decision, nothing was applied")
+    if args[1] == "apply":
+        manifest = ws / "out/shots/manifest.json"
+        films = json.loads(manifest.read_text()) if manifest.exists() else {}
+        for n in chosen:
+            i = items[n]
+            if i["tag"] == "cut" and i.get("film") != films.get(i["shot"], {}).get("run"):
+                sys.exit(f"{n}: shot {i['shot']} was filmed again after this cut was chosen, nothing was applied. "
+                         "Find the part in the new clip, add it to edits.json if it is still there, and close the flag")
     if args[1] == "close":
         items[chosen[0]].update(status="not fixed" if "--not-fixed" in sys.argv else "fixed", reply=args[3])
     else:

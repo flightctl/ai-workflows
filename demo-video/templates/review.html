@@ -52,7 +52,7 @@ const shot = id => D.shots.find(s => s.id === id);
 // Which part of the shot a moment is in decides whether a remix can fix it.
 const where = (s, t) => t < s.narrationStart - .05 ? 'before-narration' : t <= s.narrationEnd + .05 ? 'during-narration' : 'after-narration';
 // Time on this page to seconds in the shot's own clip, for edits.json.
-const clipOffset = (s, t) => { let x = (t - s.start) * s.speed; for (const [a, b] of s.parts) { if (x <= b - a) return a + x; x -= b - a; } return s.parts.at(-1)[1]; };
+const clipOffset = (s, t) => { let x = t - s.start; for (const [a, b, v] of s.parts) { if (x <= (b - a) / v) return a + x * v; x -= (b - a) / v; } return s.parts.at(-1)[1]; };
 function cost(tag, s, t) {
   if (D.stage === 'rehearsal') return 'dry';
   if (tag === 'other') return 'ask';
@@ -67,7 +67,7 @@ function add(tag, extra = {}, i = video ? at(video.currentTime) : cur) {
   if (video) {
     video.pause();
     const t = tag === 'narration' ? s.narrationStart : Math.min(video.currentTime, s.end);
-    Object.assign(f, { time: round(t), clipOffset: round(clipOffset(s, t)), where: where(s, t) });
+    Object.assign(f, { time: round(t), clipOffset: round(clipOffset(s, t)), where: where(s, t), film: s.film });
   }
   f.cost = cost(tag, s, f.time);
   delete good[s.id];
@@ -75,8 +75,18 @@ function add(tag, extra = {}, i = video ? at(video.currentTime) : cur) {
   if (tag === 'other') document.querySelector('#flags .flag:first-child input')?.focus();
 }
 function changed() { save(); drawFlags(); drawBar(); drawShots(); drawNext(); }
-let timer;
-function save() { clearTimeout(timer); timer = setTimeout(() => fetch('draft', { method: 'POST', body: JSON.stringify({ items: flags, approved: good }) }).catch(() => $('sum').textContent = 'Not saved: the review server has stopped'), 250); }
+let timer, unsaved = false, writing = Promise.resolve();
+function save() { unsaved = true; clearTimeout(timer); timer = setTimeout(flush, 250); }
+// Writes one after the other, so an older draft never lands on a newer one or after sending.
+function flush() {
+  clearTimeout(timer);
+  return writing = writing.then(async () => {
+    if (!unsaved) return;
+    unsaved = false;
+    try { if (!(await fetch('draft', { method: 'POST', body: JSON.stringify({ items: flags, approved: good }) })).ok) throw 0; }
+    catch { unsaved = true; $('sum').textContent = 'Not saved: the review server has stopped'; }
+  });
+}
 
 const problem = f => f.tag === 'cut' && f.end === undefined ? 'Go to the end of the part, then press "Ends here".' : f.tag === 'other' && !f.note.trim() ? 'Add a note.' : '';
 function drawFlags() {
@@ -85,9 +95,11 @@ function drawFlags() {
       el('button', { className: 'link', textContent: video ? `${fmt(f.time)}${f.end !== undefined ? ' to ' + fmt(f.end) : ''}, shot ${f.shot}` : `Shot ${f.shot}`, onclick: () => go(f) }),
       el('strong', { textContent: LABEL[f.tag] }), el('span', { className: `cost ${f.cost}`, textContent: COST[f.cost] }));
     if (f.tag === 'cut') row.append(el('button', { textContent: 'Ends here', onclick: () => {
-      const s = shot(f.shot), t = Math.min(video.currentTime, s.end);
+      if (single() && D.shots[cur].id !== f.shot) { go(f); warn.textContent = `Back in shot ${f.shot}, where the cut starts. ${problem(f)}`; return; }
+      const s = shot(f.shot), t = Math.min(video.currentTime, s.end), clipEnd = round(clipOffset(s, t));
       if (t <= f.time) return;
-      f.end = round(t); f.clipEnd = round(clipOffset(s, t)); changed(); } }));
+      if (clipEnd <= f.clipOffset) { warn.textContent = 'The clip has ended here and its last picture is held, so there is nothing to cut. Remove this and use "Pause too long".'; return; }
+      f.end = round(t); f.clipEnd = clipEnd; changed(); } }));
     row.append(el('button', { className: 'x', textContent: 'Remove', onclick: () => { flags.splice(i, 1); changed(); } }));
     const box = el('div', { className: 'flag' }, row);
     const warn = el('div', { className: 'warn', textContent: problem(f) });
@@ -214,13 +226,15 @@ function move(by) { for (let i = cur + by; D.shots[i]; i += by) if (shown(D.shot
   });
   $('all').onclick = e => { approveAll(); if (e.detail) e.target.blur(); };
   $('send').onclick = async () => {
-    clearTimeout(timer); $('send').disabled = $('all').disabled = true; $('sum').textContent = 'Saving...';
+    $('send').disabled = $('all').disabled = true;
+    await flush(); // if sending fails, the draft has every mark
+    $('sum').textContent = 'Saving...';
     try {
       const r = await fetch('send', { method: 'POST', body: JSON.stringify({ items: flags, approved: Object.keys(good) }) });
       if (!r.ok) throw 0;
       video?.pause(); document.querySelector('main').replaceChildren(el('p', { textContent: 'Sent. You can close this page and go back to the chat.' }));
       $('sum').textContent = ''; $('send').remove(); $('all').remove();
-    } catch { $('sum').textContent = 'Not sent: the review server has stopped. Ask the agent to open the review again; your marks are kept.'; $('send').disabled = $('all').disabled = false; }
+    } catch { $('sum').textContent = 'Not sent: the review server has stopped. Ask the agent to open the review again; ' + (unsaved ? 'your marks are kept, except the last changes, so note those first.' : 'your marks are kept.'); $('send').disabled = $('all').disabled = false; }
   };
 })();
 </script></html>

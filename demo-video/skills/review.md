@@ -21,10 +21,12 @@ page shows only the shots that need another look.
 
 ## 1. Open the page
 
-In the background:
+Pick the stage: `rehearsal` if nothing is filmed yet or the user asks about the dry
+run, `video` if they ask about the whole or final video or a mix was just made,
+otherwise `shots`. Then, in the background:
 
 ```bash
-python3 {skill}/scripts/review.py {ws} --stage shots
+python3 "{skill}/scripts/review.py" "{ws}" --stage <stage>
 ```
 
 Give the user the link it prints. It exits when they send, with the path of the
@@ -40,7 +42,7 @@ address also works, unencrypted, so only with the user's agreement.
 
 ## 2. Read the round
 
-`python3 {skill}/scripts/feedback.py {ws}` lists the open flags of the latest
+`python3 "{skill}/scripts/feedback.py" "{ws}"` lists the open flags of the latest
 `feedback/round-NNN.json`. If `approved` is true in that file, say so and recommend the next
 step: mix after `shots`, nothing after `video`. `notReviewed` lists shots still
 waiting. Otherwise look at every item's `frame`. Each item has `shot`, `tag`,
@@ -50,14 +52,14 @@ waiting. Otherwise look at every item's `frame`. Each item has `shot`, `tag`,
 
 | Tag | Fix |
 |-----|-----|
-| `narration` | `feedback.py {ws} apply <n>`, after verifying any new product claim |
+| `narration` | `feedback.py "{ws}" apply <n>`, after verifying any new product claim |
 | `mispronounced` | `voice.spoken` entry, or reword; regenerate the clip |
 | `too-fast`, `too-slow` | Punctuation and `[pause]`, or another seed; regenerate the clip |
 | `pause-too-long`, `after-narration` | Lower `gap`. If the action is still running then, use `speed` or `cut` |
 | `pause-too-long`, `before-narration` | Lower `lead`, or `speed` or `cut` the action before the voice |
 | `pause-too-short` | Raise `gap` after the narration, or `lead` before it |
 | any pause, `during-narration` | Change `[pause]` in the script; regenerate the clip |
-| `cut` | `feedback.py {ws} apply <n>` |
+| `cut` | `feedback.py "{ws}" apply <n>` |
 | `out-of-sync` | `lead` or `;after` if the voice is early, `cut` or `speed` if it is late. If it covers two things, split the shot |
 | `wrong-screen`, `cursor-unclear` | Fix `steps.js`, then reshoot that shot |
 | `private-data` | `cut` if the stretch can go, else reshoot. Don't share the current video |
@@ -83,9 +85,12 @@ voice clips it names.
 ## 4. Apply and hand back
 
 Reshoot first, then make the edits, because a reshoot removes the shot's cuts.
+`apply` refuses a cut that was chosen on the clip before a reshoot. Look for the same
+part in the new clip: if it's still there, add its new times to `edits.json`; then
+close the flag either way.
 Do "Check picture against voice" in
 `record.md` for the changed shots. Close every other flag
-with `feedback.py {ws} close <n> "<one short sentence>"`, adding `--not-fixed` if
+with `feedback.py "{ws}" close <n> "<one short sentence>"`, adding `--not-fixed` if
 it isn't. The scripts keep the round's file, so don't edit it by hand. The next page lists
 them with links.
 
