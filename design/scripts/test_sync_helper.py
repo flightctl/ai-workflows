@@ -4238,10 +4238,24 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("Feature issue key", step1,
                       "Step 1 must identify the Feature")
 
-    def test_sizing_xxl_stop(self) -> None:
+    def test_sizing_no_blocking(self) -> None:
         self._assert_marker_exists(
-            "stop and require a split",
-            "Must stop on XXL epics")
+            "No size estimate",
+            "Epic estimates must not block decomposition")
+
+    def test_feature_size_not_consulted(self) -> None:
+        """Parent Feature size must not be an input to epic estimation."""
+        step2 = self._decompose_md.split("### Step 2:")[1].split("### Step 3:")[0]
+        self.assertIn("not consulted", step2,
+                      "Step 2 must state Feature size is not consulted")
+
+    def test_review_no_estimate_findings(self) -> None:
+        """Decomposition review must not use epic estimates as findings."""
+        review_path = (Path(__file__).resolve().parent.parent
+                       / "decomposition-review.md")
+        review_md = review_path.read_text(encoding="utf-8")
+        self.assertIn("not review findings", review_md,
+                      "Review must exclude epic estimates from findings")
 
     def test_ic_tc_mapping_present(self) -> None:
         self._assert_marker_exists(
@@ -4274,10 +4288,27 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("each active epic", step4.lower())
         self.assertIn("Do not fabricate directories", step4)
 
-    def test_step5_active_only_sizing(self) -> None:
-        """Step 5 sizes active epics only."""
+    def test_step5_refreshes_estimates(self) -> None:
+        """Step 5 refreshes estimates using actual stories from Step 4."""
         step5 = self._decompose_md.split("### Step 5:")[1].split("### Step 6:")[0]
-        self.assertIn("all active epics", step5.lower())
+        flat5 = " ".join(step5.split())
+        self.assertIn("each active epic", flat5.lower(),
+                      "Step 5 must operate on active epics")
+        self.assertIn("stories actually written", flat5,
+                      "Step 5 must use stories from Step 4")
+        self.assertIn("not consulted", flat5,
+                      "Step 5 must not consult parent Feature size")
+
+    def test_step5_no_blocking(self) -> None:
+        """Step 5 must not block decomposition on any estimate."""
+        step5 = self._decompose_md.split("### Step 5:")[1].split("### Step 6:")[0]
+        self.assertIn("informational output metadata only", step5)
+
+    def test_step5_reconciles_above_xl_note(self) -> None:
+        """Step 5 adds or removes the above-XL note in Summary."""
+        step5 = self._decompose_md.split("### Step 5:")[1].split("### Step 6:")[0]
+        self.assertIn("exceeds XL", step5)
+        self.assertIn("remove it", step5.lower())
 
     def test_step6_active_only_references(self) -> None:
         """Step 6 populates IC/TC references for active stories only."""
@@ -4443,10 +4474,10 @@ class TestDecomposePhaseContract(unittest.TestCase):
     # -- Producer-order contracts for consolidated steps --
 
     def test_sizing_is_main_step_5(self) -> None:
-        """Sizing Consistency Check is a main step, not a sub-heading."""
+        """Refresh Epic Estimates is a main step, not a sub-heading."""
         self._assert_marker_exists(
-            "### Step 5: Sizing Consistency Check",
-            "Sizing must be main Step 5")
+            "### Step 5: Refresh Epic Estimates",
+            "Epic estimate refresh must be main Step 5")
 
     def test_impl_refs_is_main_step_6(self) -> None:
         """Add Implementation References is a main step, not a sub-heading."""
@@ -11039,6 +11070,57 @@ class TestInvalidParentIdentity(_TmpDirMixin, unittest.TestCase):
         ordered_files = [i["file"] for i in data["ordered"]]
         self.assertNotIn("epic-99/story-01-docs.md", ordered_files,
                          "Story must NOT be silently ordered")
+
+
+class TestAboveXLSyncPrep(unittest.TestCase):
+    """Verify above-XL note in Summary reaches the Jira description,
+    not the title or size field, via the actual sync prepare path."""
+
+    def _prepare(self, epic_text: str) -> dict:
+        d = Path(tempfile.mkdtemp())
+        try:
+            ef = d / "epic-1-test.md"
+            ef.write_text(epic_text, encoding="utf-8")
+            mf = d / "manifest.json"
+            mf.write_text("{}", encoding="utf-8")
+            result = sync_helper.prepare(str(ef), str(mf), "epic",
+                                         feature_key="F-1")
+            return result
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_above_xl_note_in_description_not_title(self) -> None:
+        epic = (
+            "# Epic 1: Integration\n\n"
+            "- **T-Shirt Size:** XL\n\n"
+            "## Summary\n\n"
+            "Delivers integration. The estimate for this epic exceeds XL.\n\n"
+            "## Acceptance Criteria\n\n"
+            "- [ ] Gateway works\n\n"
+            "## Design Reference\n\n"
+            "Feature: F-1\nPRD Requirements: FR-1\n"
+            "Design sections: §4.1\n"
+        )
+        r = self._prepare(epic)
+        self.assertEqual(r["size"], "XL")
+        self.assertNotIn("exceeds XL", r["summary"])
+        self.assertIn("exceeds XL", r["description"])
+
+    def test_normal_epic_no_note(self) -> None:
+        epic = (
+            "# Epic 2: Config\n\n"
+            "- **T-Shirt Size:** M\n\n"
+            "## Summary\n\n"
+            "Delivers config management.\n\n"
+            "## Acceptance Criteria\n\n"
+            "- [ ] API works\n\n"
+            "## Design Reference\n\n"
+            "Feature: F-1\nPRD Requirements: FR-2\n"
+            "Design sections: §4.2\n"
+        )
+        r = self._prepare(epic)
+        self.assertEqual(r["size"], "M")
+        self.assertNotIn("exceeds XL", r["description"])
 
 
 if __name__ == "__main__":

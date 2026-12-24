@@ -1,6 +1,6 @@
 ---
 name: sizing-rubric
-version: 0.1.0
+version: 0.1.1
 ---
 # Sizing Rubric
 
@@ -28,7 +28,7 @@ by definition (1 assignee, less than a week).
 ```text
 Cycle (10 weeks: 6 dev + 3 QE + 1 release)
   └── Feature  [T-Shirt: XS/S/M/L/XL — always fits in one cycle. XXL = must split]
-        └── Epic  [T-Shirt: XS/S/M/L/XL — maps to dev-weeks. XXL = must split]
+        └── Epic  [T-Shirt: XS/S/M/L/XL — maps to dev-weeks; informational]
               └── Story  [No size — 1 assignee, less than a week max]
 ```
 
@@ -45,20 +45,22 @@ phase (6 weeks).
 | M | Medium | ~1–2 weeks | Moderate scope, multiple can coexist in a cycle |
 | L | Large | Up to ~3 weeks | Roughly half the dev phase, significant scope |
 | XL | Extra Large | ~4–6 weeks | Most of a cycle, demands focus |
-| XXL | Must Split | — | This must be scoped down before commitment |
+| XXL | Must Split | — | Feature must be scoped down before commitment |
 
 ## XXL Protocol
 
-XXL is a **temporary flag**, not a committable size. It exists only to signal
-that a Feature or Epic is too large and must be split before it can be
-committed to a cycle.
+XXL is a **temporary flag**, not a committable size. It applies to
+**Features** only. It exists to signal that a Feature is too large and
+must be split before it can be committed to a cycle. Epic estimates are
+informational — an epic whose scope exceeds XL is recorded as XL (the
+schema maximum) with an informational note; it does not trigger a split.
 
-When a Feature or Epic is assessed as XXL:
+When a Feature is assessed as XXL:
 
 1. **Flag it immediately.** Do not proceed as if it will fit.
 2. **Suggest split boundaries.** Split by user-value slice, not by technical
    layer. Each slice should deliver independent value.
-3. **Re-assess each slice.** After splitting, each resulting Feature or Epic
+3. **Re-assess each slice.** After splitting, each resulting Feature
    should be XL or smaller.
 4. **Never commit XXL to a cycle.** If a Feature is XXL after assessment, it
    must be scoped down or split before it enters cycle planning.
@@ -67,7 +69,9 @@ When a Feature or Epic is assessed as XXL:
 
 When assessing a Feature or Epic, evaluate these dimensions. Each dimension
 contributes to the overall size. No single dimension determines the size —
-use judgment to weigh them based on the specific context.
+use judgment to weigh them based on the specific context. The "XXL signal"
+notes below apply to Features; for Epics, the same heuristic levels inform
+the estimate but do not trigger a split.
 
 ### Scope Breadth
 

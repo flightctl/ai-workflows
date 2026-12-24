@@ -88,15 +88,17 @@ requirements.
 2. **Epic Structure** — Evaluate active epics only (those with no
    `status: removed` marker). Is each active epic organized around
    user value, not technical layers? Does each active epic deliver
-   complete functionality independently? Are T-shirt sizes assigned
-   and consistent with the sizing rubric
-   (`../_shared/sizing-rubric.md`)? Does each epic's size match its scope
-   — story count, component breadth, integration surface? Are any epics
-   suspiciously uniform in size when their scope clearly varies? No epic
-   should be sized XXL — that indicates it must be split. Is the epic
-   dependency order documented and logical? Could implementing the epics
-   in the documented order actually work, or are there hidden
-   dependencies?
+   complete functionality independently? Is the epic dependency order
+   documented and logical? Could implementing the epics in the
+   documented order actually work, or are there hidden dependencies?
+
+   **Epic estimates are not review findings.** Epic T-shirt sizes are
+   informational output metadata. Do not flag an estimate as too
+   large, too small, suspiciously uniform, inconsistent with scope,
+   or above the scale. Do not use an estimate to recommend splitting,
+   rescoping, or withholding approval. If an epic's scope exceeds XL,
+   the decompose skill records it as `T-Shirt Size: XL` with an
+   informational note — this is expected, not a finding.
 
 3. **Story Completeness** — Are acceptance criteria behavioral outcomes
    (what the system does, testable from outside), not implementation
@@ -219,7 +221,7 @@ Reference section.
 |----------|---------|--------|
 | CRITICAL | Would cause incorrect implementation — missing requirements, contradictory acceptance criteria, broken dependency chain, scope reduction, stories referencing non-existent ICs or TCs, ICs with no implementing story, prerequisite story without justification or dependency declaration, `[DOCS]` story missing contributing stories or with Documentation Inputs that omit user-facing artifacts from referenced implementation stories | Must fix before presenting |
 | HIGH | Would cause rework — story too large to review in a single PR, missing testing commitment, integration gap between stories, `[QE]` story duplicating `[DEV]` test scope, stories missing Interface Changes or Validated by references, prerequisite story missing preserved-behavior tests, `[DOCS]` story with generic title or unidentified reader/task, explicit proposal to rename, renumber, move, or reuse a story/epic identity that would break sync idempotency | Should fix before presenting |
-| MEDIUM | Would reduce clarity — vague acceptance criteria, imprecise implementation guidance or documentation scope, sizing concerns, minor coverage matrix inconsistencies, minor IC or TC reference inconsistencies, `[DOCS]` story with Documentation Inputs items that appear speculative or unresolved from PRD and artifact context but lack `[Assumption]` or `[Open: §9.N]` markers (items verifiable against the PRD need no marker; the decomposer verifies design-derived provenance separately in the provenance sub-step of Step 9) | Fix if it adds value |
+| MEDIUM | Would reduce clarity — vague acceptance criteria, imprecise implementation guidance or documentation scope, story right-sizing concerns (too large to review or too small to justify), minor coverage matrix inconsistencies, minor IC or TC reference inconsistencies, `[DOCS]` story with Documentation Inputs items that appear speculative or unresolved from PRD and artifact context but lack `[Assumption]` or `[Open: §9.N]` markers (items verifiable against the PRD need no marker; the decomposer verifies design-derived provenance separately in the provenance sub-step of Step 9) | Fix if it adds value |
 | LOW | Structural improvements — naming consistency, ordering suggestions, documentation clarity | Fix only if clearly valuable |
 
 ## Validation Rules

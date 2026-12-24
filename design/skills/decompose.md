@@ -109,12 +109,18 @@ Before writing, plan:
    infrastructure; the dependency is on *where* tests run, not *whether*
    tests exist.
 
-5. **Size epics.** Read `../../_shared/sizing-rubric.md` for the size
-   definitions and heuristics. Epic sizes map to dev-weeks within the
-   cycle. Use T-shirt sizes (XS, S, M, L, XL). **XXL is not allowed
-   in the final decomposition** — if an epic sizes to XXL, it must be
-   split into smaller epics before proceeding. Split by user-value
-   slice, not technical layer.
+5. **Estimate epics (provisional).** After epic boundaries are
+   decided (points 1–4 above), assign each active epic a provisional
+   T-shirt size (XS, S, M, L, XL) using the scale definitions and
+   heuristics in `../../_shared/sizing-rubric.md`. The parent
+   Feature's size estimate, if any, is not consulted and does not
+   affect epic estimation. Base the estimate on the planned scope,
+   story count, component breadth, and integration surface. If an
+   epic's scope exceeds XL, record the T-Shirt Size as `XL` (the
+   schema maximum for Jira sync). Step 5 will refresh estimates
+   after stories are written. No size estimate — including one that
+   exceeds the scale — may block the decomposition, force a split,
+   alter scope, or count as a review finding.
 
 #### Per-story retention assessment (repeat `/decompose` only)
 
@@ -242,7 +248,10 @@ frontmatter must be preserved:
 
 ## Summary
 
-{1-2 sentences describing what this epic delivers to users}
+{1-2 sentences describing what this epic delivers to users.
+ If the estimate exceeds XL, append: "The estimate for this epic
+ exceeds XL." — this sentence is managed by Step 5 and must not
+ appear when the estimate is XL or smaller.}
 
 ## Acceptance Criteria
 
@@ -512,24 +521,28 @@ moved regardless of whether `/sync` has been run. Append new stories with
 the next available number (above any existing or removed file's number);
 do not insert, reuse retired numbers, or renumber existing stories.
 
-### Step 5: Sizing Consistency Check
+### Step 5: Refresh Epic Estimates
 
-After sizing all active epics, verify plausibility:
+Re-estimate each active epic using the stories actually written in
+Step 4 and the same rubric scale and heuristics used in Step 2
+point 5. The parent Feature's size estimate, if any, is not
+consulted. For each active epic:
 
-1. Read the Feature's Size from the Jira Feature issue (`{issue-key}`).
-   Check the Size field (or Story Points, if Size is not set). If the
-   Jira lookup fails (authentication error, network failure, issue not
-   found), stop and report the error — do not skip silently. Skip this
-   check only if the issue was retrieved successfully and neither field
-   is set.
+1. Re-read the epic file and its story files. Re-assess the T-shirt
+   size based on the actual story count, component breadth, and
+   integration surface.
+2. If the estimate changed from Step 2, update the `T-Shirt Size`
+   field in the epic file and the corresponding row in
+   `05-epics.md`.
+3. Reconcile the above-XL note in `## Summary`: add the sentence
+   "The estimate for this epic exceeds XL." if the refreshed
+   estimate exceeds XL, or remove it if the estimate is now XL or
+   smaller. Preserve the rest of the summary prose.
 
-2. Verify that the epic sizes are collectively plausible given the
-   Feature's overall size.
-   For example, a Feature sized M should not decompose into three L
-   epics. Flag any mismatch to the user.
-
-3. Verify no epic is sized XXL. If any is, stop and require a split
-   before proceeding to Step 6.
+No epic estimate — including one that exceeds the scale — blocks the
+decomposition, forces a split, alters scope, or counts as a review
+finding. Estimates are informational output metadata only. Proceed
+to Step 6.
 
 ### Step 6: Add Implementation References to Stories
 
