@@ -324,7 +324,7 @@ findings table with proposed answers:
 ```markdown
 ## Reviewer Questions
 
-**Q1:** {question text} ({clickable file:line link})
+**Q1:** {question text} ({chat code reference})
 **Proposed answer:** {your answer based on the code and design intent}
 
 **Q2:** ...

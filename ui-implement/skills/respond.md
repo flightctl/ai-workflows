@@ -111,7 +111,7 @@ Present each comment with a proposed response:
 ```markdown
 ## Review Comment Summary
 
-### Comment 1 — {reviewer} on {clickable file:line link}
+### Comment 1 — {reviewer} on {chat code reference}
 > {quoted comment text}
 
 **Category:** Code change request
