@@ -92,11 +92,29 @@ requirements.
    and consistent with the sizing rubric
    (`../_shared/sizing-rubric.md`)? Does each epic's size match its scope
    — story count, component breadth, integration surface? Are any epics
-   suspiciously uniform in size when their scope clearly varies? No epic
-   should be sized XXL — that indicates it must be split. Is the epic
-   dependency order documented and logical? Could implementing the epics
-   in the documented order actually work, or are there hidden
-   dependencies?
+   suspiciously uniform in size when their scope clearly varies?
+
+   **Epic scale check.** Read the **Release Effort Baseline** line in
+   the Feature section of `05-epics.md`. If the line is missing, says
+   "Not established", or its evidence is unsupported (e.g., draft
+   assessment, scheduling metadata only), apply the standard rubric:
+   no epic should be sized XXL — that indicates it must be split. If
+   the line says "Established" with corroborated evidence (applied
+   sizing assessment, confirmed team estimate, or explicit caller
+   confirmation), the decompose skill records above-range epics as
+   `T-Shirt Size: XL` with a **Scale Risk** note instead of blocking
+   on the size signal. For these epics, evaluate whether the Scale
+   Risk note identifies concrete scope, new work, or dependencies
+   that threaten release fit, and whether splitting along user-value
+   boundaries would let smaller slices independently deliver value.
+   This is an advisory assessment — it surfaces release-fit risk for
+   human review rather than requiring a split before the
+   decomposition can proceed. An epic within the XS–XL range without
+   a Scale Risk note is evaluated normally against the rubric.
+
+   Is the epic dependency order documented and logical? Could
+   implementing the epics in the documented order actually work, or
+   are there hidden dependencies?
 
 3. **Story Completeness** — Are acceptance criteria behavioral outcomes
    (what the system does, testable from outside), not implementation
