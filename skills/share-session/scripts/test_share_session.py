@@ -222,13 +222,14 @@ class ToolTests(HomeTest):
         results.mkdir()
         (results / "out.txt").write_text(f"api_key={PLANTED}", encoding="utf-8")
         (results / "shot.png").write_bytes(b"\x89PNG\xff\xfe")
+        (results / "drawing.svg").write_text("<svg/>", encoding="utf-8")
         os.environ["CLAUDE_CODE_SESSION_ID"] = "abc"
         self.assertTrue(self.run_script("list", "--tool", "claude")[1][0]["current"])
         result, files = self.check("claude", "abc", "claude-test")
         self.assertIn("raw/subagents/agent-1.jsonl", files)
         self.assertIn("raw/tool-results/out.txt", files)
         self.assertNotIn("raw/tool-results/shot.png", files)
-        self.assertIn("Left out 1 image", result["warnings"][0])
+        self.assertIn("Left out 2 image", result["warnings"][0])
         self.assertNotIn("account-1234", files["raw/session.jsonl"])
         self.assertNotIn("injected", files["transcript.md"])
 
@@ -237,7 +238,21 @@ class ToolTests(HomeTest):
         self.write(f"{folder}/rollout-2026-01-02T00-00-00-{UUID}.jsonl", CODEX)
         child = [{"type": "session_meta", "payload": {"source": {"subagent": "x"}}}, *CODEX[1:]]
         self.write(f"{folder}/rollout-2026-01-02T00-00-01-{UUID[:-1]}0.jsonl", child)
-        self.check("codex", UUID, "gpt-test")
+        _, files = self.check("codex", UUID, "gpt-test")
+        self.assertFalse([name for name in files if "subagents" in name])
+
+    def test_codex_subagent_logs_are_included(self):
+        folder = ".codex/sessions/2026/01/02"
+        self.write(f"{folder}/rollout-2026-01-02T00-00-00-{UUID}.jsonl", CODEX)
+        # A child, its own child, and the child of an unrelated session.
+        for number, parent in ((1, UUID), (2, f"{UUID[:-1]}1"), (3, "other")):
+            source = {"subagent": {"thread_spawn": {"parent_thread_id": parent}}}
+            child = [{"type": "session_meta", "payload": {"source": source}}, *CODEX[1:]]
+            name = f"rollout-2026-01-02T00-00-0{number}-{UUID[:-1]}{number}.jsonl"
+            self.write(f"{folder}/{name}", child)
+        _, files = self.check("codex", UUID, "gpt-test")
+        found = sorted(name[-7:-6] for name in files if name.startswith("raw/subagents/"))
+        self.assertEqual(found, ["1", "2"])
 
     @unittest.skipIf(os.name == "nt", "uses a shell script as the codex command")
     def test_codex_reader_is_preferred(self):
@@ -549,6 +564,38 @@ class MaskerTests(unittest.TestCase):
         self.assertEqual(masked["password"], "[masked secret]")
         self.assertEqual((masked["input_tokens"], masked["note"]), (5, "ok"))
 
+    def test_masks_secret_fields_of_any_type(self):
+        masker = share_session.Masker("")
+        schema = {"type": "string"}
+        value = {"password": 1234, "token": ["opaque"], "input_tokens": 7, "page_token": schema}
+        self.assertEqual(
+            masker.data(value),
+            {
+                "password": "[masked secret]",
+                "token": "[masked secret]",
+                "input_tokens": 7,
+                "page_token": schema,
+            },
+        )
+
+    def test_masks_quoted_header_names(self):
+        for header in ("Cookie", "Set-Cookie", "Authorization"):
+            plain = json.dumps({"headers": {header: PLANTED}})
+            for value in (plain, json.dumps(plain)):
+                masked = share_session.Masker("").text(value)
+                self.assertNotIn(PLANTED, masked)
+                json.loads(masked)
+
+    def test_removes_small_images(self):
+        source = {"type": "base64", "media_type": "image/png", "data": "aGk="}
+        for value in (
+            {"type": "image", "source": source},
+            {"type": "image", "data": "aGk=", "mimeType": "image/png"},
+            {"type": "image", "file": {"base64": "aGk=", "type": "image/png"}},
+        ):
+            self.assertNotIn("aGk=", json.dumps(share_session.Masker("").data(value)))
+        self.assertEqual(share_session.Masker("").data({"data": "text"}), {"data": "text"})
+
     def test_masks_personal_details(self):
         self.assertEqual(self.masker.text("mail jo@example.com"), "mail [masked email]")
         for value in (
@@ -600,6 +647,24 @@ class TranscriptTests(unittest.TestCase):
         self.assertIn("characters hidden, see raw/", rendered)
         self.assertIn("````text", rendered)
         self.assertLess(len(rendered), 2500)
+
+    def test_secret_fields_are_masked(self):
+        for arguments in (
+            {"headers": {"Cookie": PLANTED}},
+            json.dumps({"headers": {"Cookie": PLANTED}}),
+            {"password": [PLANTED]},
+        ):
+            masker = share_session.Masker("")
+            conversation = share_session.Transcript("pi", masker)
+            block = {"type": "toolCall", "name": "fetch", "arguments": arguments}
+            conversation.add({"message": {"role": "assistant", "content": [block]}})
+            self.assertNotIn(PLANTED, conversation.render())
+            self.assertFalse(masker.counts)
+
+    def test_typed_tags_are_kept(self):
+        typed = "<task>Explain this error</task>"
+        injected = "<system-reminder>rules</system-reminder>\n"
+        self.assertEqual(share_session.human_text(injected + typed), typed)
 
     def test_cursor_command_name_is_kept(self):
         value = (

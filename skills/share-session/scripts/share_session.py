@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import mimetypes
 import os
 import platform
 import re
@@ -114,9 +115,14 @@ RULES = (
     ),
     Rule(
         "credential",
-        re.compile(r"\b((?:set-)?cookie\s*:\s*)[^\r\n\"']+", re.IGNORECASE),
+        # The name can be a quoted key, also inside JSON that is itself quoted.
+        re.compile(
+            r"\b((?:(?:set-)?cookie(?:\\*[\"'])?|authorization\\*[\"'])\s*:\s*(?:\\*[\"'])?)"
+            r"(?!\[masked|(?:bearer|basic)\s)[^\r\n\"'\\]+",
+            re.IGNORECASE,
+        ),
         r"\1[masked secret]",
-        ("cookie",),
+        ("cookie", "authorization"),
     ),
     Rule(
         "credential",
@@ -176,6 +182,15 @@ def login_rule(name: str) -> Rule | None:
     )
 
 
+def is_media_field(block: dict[str, Any], key: str) -> bool:
+    """Whether this field holds the bytes of an image or other media, of any size."""
+    if key == "base64":
+        return True
+    return key == "data" and (
+        "media_type" in block or "mimeType" in block or "image" in str(block.get("type", ""))
+    )
+
+
 class Masker:
     """Mask common secrets and personal details, counting each type."""
 
@@ -215,25 +230,31 @@ class Masker:
                     found[rule.label] += number
         return value, found
 
-    def data(self, value: Any) -> Any:
+    def data(self, value: Any, count: bool = True) -> Any:
         if isinstance(value, str):
-            return self.text(value)
+            return self.text(value, count)
         if isinstance(value, list):
-            return [self.data(item) for item in value]
+            return [self.data(item, count) for item in value]
         if not isinstance(value, dict):
             return value
         result: dict[str, Any] = {}
         for key, item in value.items():
-            safe_key = base = self.text(key)
+            safe_key = base = self.text(key, count)
             suffix = 2
             while safe_key in result:
                 safe_key = f"{base} ({suffix})"
                 suffix += 1
-            if isinstance(item, str) and item and SECRET_FIELD.match(key):
-                self.counts["credential"] += 1
+            # An object, such as an API schema, has named fields that are checked below.
+            if item and not isinstance(item, (bool, dict)) and SECRET_FIELD.match(key):
+                if count:
+                    self.counts["credential"] += 1
                 result[safe_key] = "[masked secret]"
+            elif isinstance(item, str) and item and is_media_field(value, key):
+                if count:
+                    self.counts["image or binary data"] += 1
+                result[safe_key] = "[removed image or binary data]"
             else:
-                result[safe_key] = self.data(item)
+                result[safe_key] = self.data(item, count)
         return result
 
 
@@ -285,7 +306,15 @@ def as_text(content: Any) -> str:
     return "" if content is None else str(content)
 
 
-INJECTED = re.compile(r"\s*<([A-Za-z][\w-]*)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
+# Only wrappers that the tools add; other tags can be part of what the person typed.
+INJECTED = re.compile(
+    r"\s*<(system[-_]reminder|environment_context|user_instructions|INSTRUCTIONS|skill"
+    r"|collaboration_mode|turn_aborted|subagent_notification|task-notification"
+    r"|command-message|local-command-[a-z]+|user-prompt-submit-hook|ide_\w+"
+    r"|timestamp|user_info|git_status|rules|attached_files|open_and_recently_viewed_files"
+    r"|manually_attached_skills|agent_transcripts)(?:\s[^>]*)?>.*?</\1>",
+    re.DOTALL,
+)
 
 
 def human_text(text: str) -> str:
@@ -830,7 +859,8 @@ class Transcript:
         self.has_user = False
 
     def add(self, record: Any) -> None:
-        for event in events(self.tool, [record]):
+        # Mask fields first: their names are harder to recognize once they are text.
+        for event in events(self.tool, [self.masker.data(record, count=False)]):
             # Mask before shortening, so that a cut cannot hide part of a secret.
             # The same text is counted when the raw record is masked.
             text = self.masker.text(event.text, count=False)
@@ -914,9 +944,34 @@ def write_lines(archive: zipfile.ZipFile, name: str, lines: Iterable[str]) -> in
     return count
 
 
+def codex_subagent_logs(parent: str) -> list[Path]:
+    """Logs of the subagents that a Codex session started, and of theirs."""
+    children: dict[str, list[Path]] = {}
+    for path in session_files("codex"):
+        record = next(read_records(path), None)
+        if is_codex_subagent(record):
+            payload = record["payload"]
+            subagent = payload["source"]["subagent"]
+            spawn = subagent.get("thread_spawn") if isinstance(subagent, dict) else None
+            starter = payload.get("parent_thread_id") or (spawn or {}).get("parent_thread_id")
+            children.setdefault(str(starter), []).append(path)
+    found: list[Path] = []
+    waiting = [parent]
+    while waiting:
+        for path in children.pop(waiting.pop(), []):
+            found.append(path)
+            waiting.append(session_id("codex", path))
+    return sorted(found)
+
+
 def add_extra_logs(archive: zipfile.ZipFile, session: Session, masker: Masker) -> list[str]:
     """Add subagent logs and saved tool output; return warnings."""
     tool = session.tool
+    if tool == "codex":
+        for path in codex_subagent_logs(session.id):
+            lines = (dump_record(tool, item, masker) for item in read_records(path))
+            write_lines(archive, f"raw/subagents/{path.name}", lines)
+        return []
     if session.path is None or tool not in ("claude", "cursor"):
         return []
     folder = session.path.with_suffix("") if tool == "claude" else session.path.parent
@@ -930,6 +985,9 @@ def add_extra_logs(archive: zipfile.ZipFile, session: Session, masker: Masker) -
         if path.suffix == ".jsonl":
             records = read_records(path)
             write_lines(archive, name, (dump_record(tool, item, masker) for item in records))
+            continue
+        if (mimetypes.guess_type(path.name)[0] or "").startswith("image/"):
+            skipped += 1  # Some image formats, such as SVG, are readable as text.
             continue
         try:
             archive.writestr(name, masker.text(path.read_text(encoding="utf-8")))

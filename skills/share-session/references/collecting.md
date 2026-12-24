@@ -22,8 +22,8 @@ open a new one.
 ## Find the problem chat
 
 **With a link or ID:** pass what the user gave you, unchanged and quoted, as
-`--session`. An ID, a file path, a link, or a resume command such as
-`claude --resume <id>` all work. So does a T3 Code thread link
+`--session`. An ID works, and so does a link, a path, or a command such as
+`claude --resume <id>`, as long as it contains the ID. So does a T3 Code thread link
 (`t3-thread://...`), which leads to the tool that ran the thread. T3 Code links
 work only on the computer that ran the thread; the script says so when it is a
 different one.
@@ -95,7 +95,8 @@ Tell the user, in your own words:
 - The script masks common passwords, keys, email addresses, and the computer's
   user name, and removes images. It cannot recognize everything.
 - The conversation can still contain people's names, customer details, and file
-  contents. They can open `transcript.md` to check before sending.
+  contents. They can check before sending: `transcript.md` is the easiest to
+  read, but it is shortened, and `raw/` holds the full text.
 - Send it privately to the person helping, and keep it off public places such
   as GitHub issues.
 
