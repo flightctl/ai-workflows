@@ -156,7 +156,8 @@ is what differentiates this assessment from a Jira-only triage.
 If the error signature identifies an affected component or error type, locate
 it in the codebase. Use `grep`, file reading, and call-chain analysis to trace
 the code path from entry point to the failure described in the bug. Record
-specific `file:line` references.
+specific code references as clickable `file:line` links, following
+the Code References rule in `../guidelines.md`.
 
 #### 4b: Identify affected files
 
@@ -351,7 +352,7 @@ Use this structure:
 
 ### Source-Code Context
 
-- **Affected files:** [file:line references]
+- **Affected files:** [clickable file:line links]
 - **Error path:** [brief trace from entry point to failure]
 - **Recent changes:** [relevant git log entries, if any]
 - **Code complexity:** [assessment relevant to AUTO_FIX likelihood]

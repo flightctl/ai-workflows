@@ -124,7 +124,8 @@ unattended:
   `.artifacts/bugfix/{issue}/implementation-notes.md`. A future AI session
   may need to address PR review comments without any memory of this session.
   Record the context it will need:
-  - Files modified and why (with `file:line` references)
+  - Files modified and why (with clickable `file:line` labels and relative
+    `#L` targets, following the Code References rule in `../guidelines.md`)
   - Design choices made and alternatives considered or rejected
   - Test strategy: what scenarios are covered, what was intentionally
     excluded and why
@@ -188,7 +189,7 @@ feedback via `/feedback`). Keep it concise.
 
 ## Key Design Decisions
 [What approach was taken, what alternatives were rejected, and why.
-Include file:line references for the core changes.]
+Include clickable file:line links with relative #L targets for the core changes.]
 
 ## Test Strategy
 [What scenarios are covered by tests, what was intentionally
@@ -258,7 +259,7 @@ Degraded phases: <phases that exhausted retries and continued with documented co
 ```text
 Bot triggers: "Fix issue #421 — NullPointerException on login"
 
-/diagnose  → traces root cause to AuthService.java:87
+/diagnose  → traces root cause and records clickable code links
 /fix       → adds null-check on fix/issue-421
 /test      → tests fail → retry /fix → tests pass ✓
 /review    → "fix and tests are solid"

@@ -107,7 +107,8 @@ Before finalizing the implementation, ensure thoroughness:
 Create `.artifacts/bugfix/{issue}/implementation-notes.md` containing:
 
 - Summary of changes
-- Files modified with `file:line` references
+- Files modified with clickable `file:line` links, following
+  the Code References rule in `../guidelines.md`
 - Rationale for implementation choices
 - Any technical debt or TODOs
 - Breaking changes (if any)

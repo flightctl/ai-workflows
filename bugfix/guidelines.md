@@ -19,12 +19,31 @@ Artifacts go in `.artifacts/bugfix/{issue}`.
 
 ## Principles
 
-- Show code, not concepts. Link to `file:line`, not abstract descriptions.
+- Show code, not concepts. Use clickable code-reference links, not abstract
+  descriptions or bare code spans.
 - If something is broken, say so — don't minimize or hedge.
 - If uncertain, flag for human decision — never guess.
 - When you're wrong, admit it quickly and course-correct.
 - Don't assume tools are missing. Check for version managers (e.g. `uv`, `pyenv`, `nvm`) before concluding a runtime isn't available.
 - **Be thorough and complete**: When fixing bugs involving states, phases, or conditions, search the codebase to identify the complete set of possible values. Don't assume you know all variants. When features interact (e.g., polling + pagination), research and understand their interactions before implementing.
+
+## Code References
+
+- In artifacts and user-facing findings, format every source-code reference as
+  a clickable Markdown link, not a bare code span.
+- Keep the visible label repo-relative, such as `path/to/file.go:42`.
+- In saved Markdown artifacts, make the target relative to the artifact file
+  and put the line in a `#L` fragment. For an artifact in
+  `.artifacts/bugfix/{issue}/`, link to a repository-root file as:
+  `[path/to/file.go:42](../../../path/to/file.go#L42)`.
+- For a line range, keep the full range in both the label and fragment:
+  `[path/to/file.go:42-50](../../../path/to/file.go#L42-L50)`.
+- Do not use absolute filesystem targets or append `:line` to an artifact link
+  target. Cursor treats a leading `/` as workspace-relative and otherwise keeps
+  `:line` as part of the filename, so both forms produce broken links.
+- In interactive T3 chat responses, absolute `path:line` targets are acceptable;
+  do not copy that form into saved artifacts.
+- Verify that every link target exists and every cited line or range is valid.
 
 ## Shared Content Rules
 
@@ -78,7 +97,7 @@ User: "Fix issue #421 — NullPointerException on login"
              → writes .artifacts/bugfix/421/assessment.md
 /reproduce → confirms the failure with a test
              → writes .artifacts/bugfix/421/reproduction.md
-/diagnose  → traces root cause to AuthService.java:87
+/diagnose  → traces root cause and records clickable code links
              → writes .artifacts/bugfix/421/root-cause.md
 /fix       → adds null-check, minimal diff
 /test      → regression test passes ✓
