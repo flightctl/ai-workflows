@@ -348,8 +348,10 @@ Once the user states decisions, persist them to
 `.artifacts/code-review/{branch}/decisions-{NNN}.json`. Set `id` to
 `{file}|{location}|{title}`, where `{file}` and `{location}` are the
 plain path and location text, not Markdown link syntax or `#L`
-fragments; if two findings in this round would share that string,
-append `#{finding_number}`.
+fragments. `{location}` is the line number (`42`), line range
+(`42-50`), or function name exactly as shown in the Location label; if
+two findings in this round would share that string, append
+`#{finding_number}`.
 
 ```json
 {

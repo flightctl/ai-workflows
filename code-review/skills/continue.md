@@ -269,9 +269,13 @@ Build a short **already decided** list from **every**
 round. Compact entries: `id`, accept/reject. `id` is
 `{file}|{location}|{title}`, where `{file}` and `{location}` are the
 plain path and location text, not Markdown link syntax or `#L`
-fragments; if two findings in the same round would share that string,
-append `#{finding_number}`. Record `id` in every decisions file. Both
-the already-decided list and unattended matching use this `id` only. A
+fragments. `{location}` is the line number (`42`), line range
+(`42-50`), or function name exactly as shown in the Location label.
+Before matching, normalize saved `{location}` values to that form: drop
+any path prefix, `L` markers, and `line`/`lines` wording. If two
+findings in the same round would share that string, append
+`#{finding_number}`. Record `id` in every decisions file. Both the
+already-decided list and unattended matching use this `id` only. A
 finding rejected in round 1 stays settled in later rounds if the `id`
 matches. Do not accept a previously rejected `id`.
 
