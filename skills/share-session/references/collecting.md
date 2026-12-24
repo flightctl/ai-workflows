@@ -10,7 +10,7 @@ Sharing from inside the problem chat adds unrelated messages to it. Avoid that:
 
 1. Run `python3 scripts/share_session.py list --limit 5` and take the `id` of
    the entry with `"current": true`. If there is none, as is normal in Cursor
-   and OpenCode, take the one whose `first_message` matches how this chat began.
+   and OpenCode outside T3 Code, take the one whose `first_message` matches how this chat began.
 2. Ask the user to open a new chat and paste one line, with the ID filled in:
    `Use share-session to share my chat <id>`
 3. Stop. If no entry matches, give the line without an ID; the new chat can
@@ -23,7 +23,10 @@ open a new one.
 
 **With a link or ID:** pass what the user gave you, unchanged and quoted, as
 `--session`. An ID, a file path, a link, or a resume command such as
-`claude --resume <id>` all work.
+`claude --resume <id>` all work. So does a T3 Code thread link
+(`t3-thread://...`), which leads to the tool that ran the thread. T3 Code links
+work only on the computer that ran the thread; the script says so when it is a
+different one.
 
 **Without one**, or when it is not found:
 

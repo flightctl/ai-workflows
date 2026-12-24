@@ -158,7 +158,8 @@ it explicitly.
 
 Open a **new** chat, so that the problem chat stays as it was, and say "share my
 previous chat". To name a specific one, add its link or ID: "use share-session to
-share my chat `<id>`". The new chat can be in a different tool.
+share my chat `<id>`". T3 Code thread links work too, on the computer that ran the
+thread. The new chat can be in a different tool.
 
 `share-session` asks up to two questions and saves a zip to the Desktop, to send
 privately to the person helping. Masking catches common secrets only, so treat

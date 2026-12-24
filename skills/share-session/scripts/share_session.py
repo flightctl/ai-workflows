@@ -8,7 +8,8 @@ Usage:
                           [--out FOLDER]
 
 TOOL is claude, codex, cursor, opencode or pi; without it, all are searched.
-SESSION is an ID, or any link, path or command that contains one.
+SESSION is an ID, or any link, path or command that contains one, including a
+T3 Code thread link.
 "list" and "bundle" print JSON; "show" prints the masked end of a conversation.
 Nothing is uploaded, and the original session files are only read.
 
@@ -18,14 +19,18 @@ Exit codes: 0 = success, 2 = the session, summary or output was unusable.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
 import re
 import shutil
+import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -33,11 +38,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 TOOLS = ("claude", "codex", "cursor", "opencode", "pi")
 TOOL_OUTPUT_LIMIT = 2000
 TITLE_LIMIT = 160
 SHOW_LIMIT = 8000
+CODEX_READ_SECONDS = 45
 # Account details that never help with debugging.
 CLAUDE_PRIVATE_RECORDS = {"session-owner", "api-request-route"}
 
@@ -86,7 +93,7 @@ RULES = (
         (";base64,",),
     ),
     Rule(
-        "secret",
+        "credential",
         re.compile(
             r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{16,}"
             r"|xox[a-z]-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}"
@@ -100,25 +107,25 @@ RULES = (
         ),
     ),
     Rule(
-        "secret",
+        "credential",
         re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9+/=._~-]{12,}", re.IGNORECASE),
         r"\1 [masked secret]",
         ("bearer", "basic"),
     ),
     Rule(
-        "secret",
+        "credential",
         re.compile(r"\b((?:set-)?cookie\s*:\s*)[^\r\n\"']+", re.IGNORECASE),
         r"\1[masked secret]",
         ("cookie",),
     ),
     Rule(
-        "secret",
+        "credential",
         re.compile(r"(://[^\s/:@\"']{0,256}:)[^\s/@\"']{1,512}(?=@)"),
         r"\1[masked secret]",
         ("://",),
     ),
     Rule(
-        "secret",
+        "credential",
         re.compile(
             rf"({SECRET_WORD}(?:\\*[\"'])?\s*(?:=|:)\s*)"
             r"(?!\[masked)(?:(\\*[\"'])(?:(?!\2).)+\2|[^\s\"'\\,;&)}\]]{6,})",
@@ -128,7 +135,7 @@ RULES = (
         SECRET_HINTS,
     ),
     Rule(
-        "secret",
+        "credential",
         re.compile(
             rf"(--(?:[\w-]*-)?{SECRET_WORD}\s+)(?!\[masked|-)[^\s\"'\\]+", re.IGNORECASE
         ),
@@ -223,7 +230,7 @@ class Masker:
                 safe_key = f"{base} ({suffix})"
                 suffix += 1
             if isinstance(item, str) and item and SECRET_FIELD.match(key):
-                self.counts["secret"] += 1
+                self.counts["credential"] += 1
                 result[safe_key] = "[masked secret]"
             else:
                 result[safe_key] = self.data(item)
@@ -242,6 +249,7 @@ class Session:
     folder: str = ""
     title: str = ""
     export: Any = None  # OpenCode data that was already read.
+    note: str = ""  # A warning for the user about this choice of session.
 
 
 @dataclass
@@ -321,7 +329,8 @@ def cursor_ending(record: dict[str, Any]) -> str:
     if record.get("type") != "turn_ended":
         return ""
     status = as_text(record.get("status"))
-    if not record.get("error") and not re.search(r"error|fail|abort|cancel|interrupt", status, re.I):
+    stopped = re.search(r"error|fail|abort|cancel|interrupt", status, re.IGNORECASE)
+    if not record.get("error") and not stopped:
         return ""
     return "\n".join(filter(None, (status, as_text(record.get("error")))))
 
@@ -334,6 +343,9 @@ def events(tool: str, records: Iterable[Any]) -> Iterator[Event]:
             continue
         if tool == "opencode":
             yield from opencode_events(record)
+            continue
+        if tool == "codex" and "turns" in record:
+            yield from codex_thread_events(record)
             continue
         if tool == "codex":
             if record.get("type") != "response_item":
@@ -359,6 +371,38 @@ def events(tool: str, records: Iterable[Any]) -> Iterator[Event]:
             yield Event("result", as_text(message.get("content")), str(message.get("toolName", "")))
         elif role in ("user", "assistant"):
             yield from message_events(role, message.get("content"))
+
+
+def codex_thread_events(thread: dict[str, Any]) -> Iterator[Event]:
+    """Events from the thread that Codex itself returns; see read_codex_thread."""
+    for turn in thread.get("turns") or []:
+        for item in turn.get("items") or []:
+            kind = item.get("type")
+            if kind == "userMessage":
+                yield from message_events("user", item.get("content") or [])
+            elif kind in ("agentMessage", "plan"):
+                yield Event("assistant", as_text(item.get("text")))
+            elif kind == "commandExecution":
+                yield Event("tool", as_text(item.get("command")), "command")
+                ending = f"[{item.get('status')}, exit code {item.get('exitCode')}]"
+                output = as_text(item.get("aggregatedOutput")).rstrip()
+                yield Event("result", f"{output}\n{ending}".lstrip())
+            elif kind == "fileChange":
+                changes = [
+                    f"{change.get('path')}\n{as_text(change.get('diff'))}"
+                    for change in item.get("changes") or []
+                ]
+                yield Event("tool", "\n".join(changes), f"file change, {item.get('status')}")
+            elif kind in ("mcpToolCall", "dynamicToolCall"):
+                name = ".".join(filter(None, (item.get("server"), item.get("tool"))))
+                yield Event("tool", as_text(item.get("arguments")), name)
+                result = item.get("error") or item.get("result") or item.get("contentItems")
+                yield Event("result", as_text(result))
+            elif kind not in ("reasoning", "sleep"):
+                details = {key: value for key, value in item.items() if key not in ("id", "type")}
+                yield Event("tool", as_text(details), str(kind))
+        if turn.get("error"):
+            yield Event("result", as_text(turn["error"]), "turn ended")
 
 
 def opencode_events(export: dict[str, Any]) -> Iterator[Event]:
@@ -525,13 +569,100 @@ def same_folder(folder: str) -> bool:
     return bool(folder) and encode(folder) == encode(os.getcwd())
 
 
+# T3 Code runs the other tools and records which of their sessions a thread uses.
+T3_DRIVERS = {
+    "claudeAgent": "claude",
+    "codex": "codex",
+    "cursor": "cursor",
+    "opencode": "opencode",
+    "pi": "pi",
+}
+
+
+def t3_sessions(thread: str) -> list[tuple[str, str]]:
+    """The (driver, session ID) pairs of a T3 Code thread, latest first."""
+    database = env_path("T3CODE_HOME", ".t3") / "userdata" / "statev2.sqlite"
+    if not database.is_file():
+        return []
+    try:
+        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = connection.execute(
+                "SELECT driver, payload_json FROM orchestration_v2_projection_provider_threads "
+                "WHERE thread_id = ? AND owner_node_id IS NULL "
+                "ORDER BY last_run_ordinal DESC, updated_at DESC",
+                (thread,),
+            ).fetchall()
+        finally:
+            connection.close()
+        found = [
+            (driver, (json.loads(payload).get("nativeThreadRef") or {}).get("nativeId"))
+            for driver, payload in rows
+        ]
+    except (sqlite3.Error, ValueError, AttributeError) as error:
+        raise ShareError(f"The T3 Code thread list could not be read: {error}") from error
+    return list(dict.fromkeys((driver, native) for driver, native in found if native))
+
+
+def t3_current() -> tuple[str, str] | None:
+    """The tool and session ID of the T3 Code thread this runs in, if any."""
+    thread = os.environ.get("T3CODE_THREAD_ID")
+    try:
+        found = t3_sessions(thread) if thread else []
+    except ShareError:
+        return None
+    return (T3_DRIVERS.get(found[0][0], ""), found[0][1]) if found else None
+
+
+def pick_t3_session(wanted: str) -> Session | None:
+    """The session behind a T3 Code thread link or ID, or None if it is neither."""
+    parts = re.split(r"[?#]", wanted)[0].rstrip("/").split("/")
+    thread = parts[-1]
+    found: list[tuple[str, str]] = []
+    for _ in range(3):  # Thread IDs can hold escaped text, which a link escapes again.
+        found = t3_sessions(thread)
+        if found or thread == unquote(thread):
+            break
+        thread = unquote(thread)
+    if not found:
+        if not wanted.startswith("t3-thread:"):
+            return None
+        marker = env_path("T3CODE_HOME", ".t3") / "userdata" / "environment-id"
+        here = marker.read_text(encoding="utf-8").strip() if marker.is_file() else ""
+        if len(parts) > 1 and parts[-2] != here:
+            raise ShareError(
+                "This T3 Code thread is on a different computer. Run the skill on that computer."
+            )
+        raise ShareError("This T3 Code thread was not found, or has no messages yet.")
+    driver, native = found[0]
+    if driver not in T3_DRIVERS:
+        raise ShareError(f"This T3 Code thread ran on {driver}, which is not supported.")
+    try:
+        session = pick_session(T3_DRIVERS[driver], native)
+    except ShareError as error:
+        raise ShareError(
+            f"This T3 Code thread is {T3_DRIVERS[driver]} session {native}, "
+            "but the log of that session could not be read on this computer."
+        ) from error
+    if len(found) > 1:
+        others = ", ".join(f"{T3_DRIVERS.get(name, name)} {other}" for name, other in found[1:])
+        session.note = (
+            "This T3 Code thread used more than one session, and only the latest is included. "
+            f"Earlier: {others}."
+        )
+    return session
+
+
 def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
     masker = Masker()
     rows: list[dict[str, Any]] = []
+    t3_session = t3_current()
     for session in find_sessions(tool):
         if len(rows) >= limit:
             break
-        current = session.id == current_id(session.tool)
+        current = (
+            session.id == current_id(session.tool) or (session.tool, session.id) == t3_session
+        )
         if not describe(session) and not current:
             continue
         title = " ".join(masker.text(session.title).split())
@@ -551,6 +682,8 @@ def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
 
 def pick_session(tool: str | None, wanted: str) -> Session:
     wanted = wanted.strip()
+    if wanted.startswith("t3-thread:") and (session := pick_t3_session(wanted)):
+        return session
     sessions = find_sessions(tool)
     for session in sessions:
         if session.id == wanted:
@@ -564,9 +697,11 @@ def pick_session(tool: str | None, wanted: str) -> Session:
         export = export_opencode(match.group())
         updated = ((export.get("info") or {}).get("time") or {}).get("updated", 0) / 1000
         return Session("opencode", match.group(), updated, export=export)
+    # A T3 Code thread can also be given by its bare ID or web address.
+    if tool is None and (session := pick_t3_session(wanted)):
+        return session
     raise ShareError(
-        "No matching session was found on this computer. Links from apps that run "
-        "these tools for you may not contain the session ID; choose from the list instead."
+        "No matching session was found on this computer. Choose from the list instead."
     )
 
 
@@ -587,6 +722,73 @@ def load(session: Session) -> Iterable[Any]:
     if session.path is not None:
         return read_records(session.path)
     return [session.export or export_opencode(session.id)]
+
+
+def stop_process(process: subprocess.Popen[str]) -> None:
+    """Stop a process and anything it started, such as the program behind a wrapper."""
+    with contextlib.suppress(OSError):
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+
+
+def read_codex_thread(identifier: str) -> dict[str, Any] | None:
+    """Ask Codex for a thread, or return None to read the log instead.
+
+    Codex reports the commands that really ran, with output and exit codes, where
+    its log may hold only the script around them. The interface is experimental and
+    can be blocked by a sandbox, so every failure falls back to the log.
+    """
+    executable = shutil.which("codex")
+    if not executable:
+        return None
+    try:
+        process = subprocess.Popen(
+            [executable, "app-server"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        )
+    except OSError:
+        return None
+    timer = threading.Timer(CODEX_READ_SECONDS, stop_process, [process])
+    timer.start()
+    client = {"name": "share-session", "version": "0"}
+    requests = (
+        {"id": 1, "method": "initialize", "params": {"clientInfo": client}},
+        {"method": "initialized"},
+        {
+            "id": 2,
+            "method": "thread/read",
+            "params": {"threadId": identifier, "includeTurns": True},
+        },
+    )
+    try:
+        for request in requests:
+            process.stdin.write(json.dumps(request) + "\n")
+            process.stdin.flush()
+            while "id" in request:
+                line = process.stdout.readline()
+                if not line:
+                    return None
+                answer = json.loads(line)
+                if isinstance(answer, dict) and answer.get("id") == request["id"]:
+                    break
+        thread = (answer.get("result") or {}).get("thread") or {}
+        return thread if any(turn.get("items") for turn in thread.get("turns") or []) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+    finally:
+        timer.cancel()
+        stop_process(process)
+        for stream in (process.stdin, process.stdout):
+            with contextlib.suppress(OSError):
+                stream.close()
+        process.wait()
 
 
 def dump_record(tool: str, record: Any, masker: Masker) -> str:
@@ -771,7 +973,8 @@ def save_copy(source: Path, folders: list[Path], name: str) -> Path:
 def show(tool: str | None, wanted: str) -> str:
     session = pick_session(tool, wanted)
     conversation = Transcript(session.tool, Masker())
-    for record in load(session):
+    thread = read_codex_thread(session.id) if session.tool == "codex" else None
+    for record in [thread] if thread else load(session):
         conversation.add(record)
     text = conversation.render()
     if len(text) <= SHOW_LIMIT:
@@ -792,10 +995,14 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
     masker = Masker()
     conversation = Transcript(tool, masker)
     versions = Versions(tool)
+    thread = read_codex_thread(session.id) if tool == "codex" else None
+    if thread:
+        conversation.add(thread)
 
     def masked_lines() -> Iterator[str]:
         for record in load(session):
-            conversation.add(record)
+            if not thread:
+                conversation.add(record)
             versions.add(record)
             yield dump_record(tool, record, masker)
 
@@ -807,6 +1014,8 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
             if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
                 raise ShareError("The session log is empty.")
             warnings = add_extra_logs(archive, session, masker)
+            if session.note:
+                warnings.append(session.note)
             if not conversation.has_user:
                 warnings.append(
                     "No user messages were recognized, so transcript.md may be incomplete. "
@@ -818,6 +1027,7 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
             environment = {
                 "tool": tool,
                 "session_id": session.id,
+                "transcript_source": "codex app-server" if thread else "session log",
                 "last_updated": updated.isoformat("T", "seconds"),
                 "models": list(versions.models),
                 "tool_versions": list(versions.versions),

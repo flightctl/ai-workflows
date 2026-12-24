@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import stat
 import sys
 import tempfile
@@ -13,9 +14,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import share_session  # noqa: E402
+import share_session
 
-SECRET = "hunter2-very-secret"
+# A made-up value that must never appear in the output.
+PLANTED = "hunter2-very-hidden"
 UUID = "01a2a886-1cae-758a-8df2-63fe43ea336f"
 
 
@@ -50,7 +52,7 @@ CLAUDE = [
         "type": "user",
         "message": {
             "role": "user",
-            "content": [{"type": "tool_result", "content": f"password={SECRET}\nfailed: E42"}],
+            "content": [{"type": "tool_result", "content": f"password={PLANTED}\nfailed: E42"}],
         },
     },
 ]
@@ -84,7 +86,7 @@ CODEX = [
         "type": "response_item",
         "payload": {
             "type": "function_call_output",
-            "output": f"password={SECRET}\nfailed: E42",
+            "output": f"password={PLANTED}\nfailed: E42",
         },
     },
 ]
@@ -103,7 +105,7 @@ CURSOR = [
         "role": "assistant",
         "message": {
             "content": [
-                text(f"password={SECRET} failed: E42"),
+                text(f"password={PLANTED} failed: E42"),
                 {"type": "tool_use", "name": "Shell", "input": {"command": "deploy"}},
             ]
         },
@@ -126,7 +128,7 @@ PI = [
         "message": {
             "role": "toolResult",
             "toolName": "bash",
-            "content": [text(f"password={SECRET}\nfailed: E42")],
+            "content": [text(f"password={PLANTED}\nfailed: E42")],
         },
     },
 ]
@@ -142,7 +144,7 @@ OPENCODE = {
                     "tool": "bash",
                     "state": {
                         "input": {"command": "deploy"},
-                        "output": f"password={SECRET}\nfailed: E42",
+                        "output": f"password={PLANTED}\nfailed: E42",
                     },
                 }
             ],
@@ -158,7 +160,7 @@ class HomeTest(unittest.TestCase):
         self.home = Path(temporary.name).resolve() / "janedoe"
         (self.home / "Desktop").mkdir(parents=True)
         self.summary = self.home / "summary.txt"
-        self.summary.write_text(f"# It failed\n\ntoken: {SECRET}\n", encoding="utf-8")
+        self.summary.write_text(f"# It failed\n\ntoken: {PLANTED}\n", encoding="utf-8")
         environment = {
             key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ
         }
@@ -203,7 +205,7 @@ class ToolTests(HomeTest):
         files = self.contents(result)
         self.assertEqual(sorted(files), sorted(result["files"]))
         for name, content in files.items():
-            self.assertNotIn(SECRET, content, name)
+            self.assertNotIn(PLANTED, content, name)
         for expected in ("make a prototype", "deploy", "failed: E42", "[masked secret]"):
             self.assertIn(expected, files["transcript.md"])
         self.assertNotIn("rules", files["transcript.md"])
@@ -218,7 +220,7 @@ class ToolTests(HomeTest):
         self.write(".claude/projects/-work-app/abc/subagents/agent-1.jsonl", CLAUDE)
         results = self.home / ".claude/projects/-work-app/abc/tool-results"
         results.mkdir()
-        (results / "out.txt").write_text(f"api_key={SECRET}", encoding="utf-8")
+        (results / "out.txt").write_text(f"api_key={PLANTED}", encoding="utf-8")
         (results / "shot.png").write_bytes(b"\x89PNG\xff\xfe")
         os.environ["CLAUDE_CODE_SESSION_ID"] = "abc"
         self.assertTrue(self.run_script("list", "--tool", "claude")[1][0]["current"])
@@ -236,6 +238,48 @@ class ToolTests(HomeTest):
         child = [{"type": "session_meta", "payload": {"source": {"subagent": "x"}}}, *CODEX[1:]]
         self.write(f"{folder}/rollout-2026-01-02T00-00-01-{UUID[:-1]}0.jsonl", child)
         self.check("codex", UUID, "gpt-test")
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the codex command")
+    def test_codex_reader_is_preferred(self):
+        folder = ".codex/sessions/2026/01/02"
+        self.write(f"{folder}/rollout-2026-01-02T00-00-00-{UUID}.jsonl", CODEX)
+        items = [
+            {"type": "userMessage", "content": [text("make a prototype")]},
+            {
+                "type": "commandExecution",
+                "command": "deploy",
+                "aggregatedOutput": f"password={PLANTED}\nfailed: E42\n",
+                "status": "failed",
+                "exitCode": 7,
+            },
+            {"type": "fileChange", "status": "completed", "changes": [{"path": "a", "diff": "+b"}]},
+            {"type": "mcpToolCall", "server": "jira", "tool": "get", "error": {"message": "E43"}},
+            {"type": "reasoning", "summary": ["private thought"]},
+            {"type": "webSearch", "query": "how to"},
+        ]
+        turns = [{"items": items, "error": {"message": "E44 usage limit"}}]
+        thread = {"id": 2, "result": {"thread": {"turns": turns}}}
+        self.write("answers", [{"id": 1}, {"method": "x"}, thread])
+        command = self.home / "bin" / "codex"
+        command.parent.mkdir()
+        command.write_text(f'#!/bin/sh\ncat "{self.home}/answers"\ncat >/dev/null\n', encoding="utf-8")
+        command.chmod(0o755)
+        os.environ["PATH"] = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
+        _, files = self.check("codex", UUID, "gpt-test")
+        shown = files["transcript.md"]
+        for expected in ("[failed, exit code 7]", "a\n+b", "jira.get", "E43", "E44", "how to"):
+            self.assertIn(expected, shown)
+        self.assertNotIn("private thought", shown)
+        self.assertIn("codex app-server", files["environment.json"])
+
+        # Anything unexpected, including no answer at all, falls back to the log.
+        for answers in ([], [{"id": 1}, {"id": 2, "error": {"code": 1}}], [[1]]):
+            self.write("answers", answers)
+            for path in (self.home / "Desktop").iterdir():
+                path.unlink()
+            with mock.patch.object(share_session, "CODEX_READ_SECONDS", 0.3):
+                _, files = self.check("codex", UUID, "gpt-test")
+            self.assertIn('"transcript_source": "session log"', files["environment.json"])
 
     def test_cursor_nested_layout(self):
         base = ".cursor/projects/work-app/agent-transcripts/c1"
@@ -261,7 +305,7 @@ class ToolTests(HomeTest):
         self.write(f"{base}/c1.jsonl", CURSOR)
         self.check("cursor", "c1")
         (base / "c1.jsonl").unlink()
-        (base / "c0.txt").write_text(f"user:\nhello\npassword={SECRET}\n", encoding="utf-8")
+        (base / "c0.txt").write_text(f"user:\nhello\npassword={PLANTED}\n", encoding="utf-8")
         code, result = self.bundle("cursor", "c0")
         self.assertEqual(code, 0, result)
         self.assertIn("hello", self.contents(result)["transcript.md"])
@@ -329,7 +373,7 @@ class BundleTests(HomeTest):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(share_session.main(["show", "--session", "abc"]), 0)
             self.assertIn(expected, output.getvalue())
-            self.assertNotIn(SECRET, output.getvalue())
+            self.assertNotIn(PLANTED, output.getvalue())
             self.assertLess(len(output.getvalue()), 9000)
 
     def test_unknown_session_and_bad_summary(self):
@@ -347,7 +391,7 @@ class BundleTests(HomeTest):
 
     def test_unfinished_line_is_kept_and_masked(self):
         with self.log.open("a", encoding="utf-8") as stream:
-            stream.write(f'{{"type":"user","text":"password={SECRET}')
+            stream.write(f'{{"type":"user","text":"password={PLANTED}')
         _, result = self.bundle("claude", "abc")
         last = self.contents(result)["raw/session.jsonl"].splitlines()[-1]
         self.assertIn("[masked secret]", json.loads(last)["unreadable_line"])
@@ -379,6 +423,97 @@ class BundleTests(HomeTest):
         self.assertIn("No user messages", result["warnings"][0])
 
 
+class T3CodeTests(HomeTest):
+    HERE = "11111111-2222-4333-8444-555555555555"
+    THREAD = "251de1a7-92ce-4a35-be50-27b1dd03b5e4"
+
+    def setUp(self):
+        super().setUp()
+        folder = self.home / ".t3" / "userdata"
+        folder.mkdir(parents=True)
+        (folder / "environment-id").write_text(self.HERE, encoding="utf-8")
+        self.database = sqlite3.connect(folder / "statev2.sqlite")
+        self.addCleanup(self.database.close)
+        self.database.execute(
+            "CREATE TABLE orchestration_v2_projection_provider_threads (thread_id TEXT, "
+            "driver TEXT, owner_node_id TEXT, last_run_ordinal INT, updated_at TEXT, "
+            "payload_json TEXT)"
+        )
+        self.write(f".codex/sessions/2026/01/02/rollout-2026-01-02T00-00-00-{UUID}.jsonl", CODEX)
+        self.write(".claude/projects/-work-app/abc.jsonl", CLAUDE)
+
+    def add(self, thread, driver, native, ordinal=1, owner=None):
+        payload = json.dumps({"nativeThreadRef": {"nativeId": native} if native else None})
+        self.database.execute(
+            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+            (thread, driver, owner, ordinal, "2026", payload),
+        )
+        self.database.commit()
+
+    def link(self, thread, environment=HERE):
+        return f"t3-thread://v2/{environment}/{thread}"
+
+    def share(self, wanted):
+        return self.run_script(
+            "bundle", "--session", wanted, "--summary-file", str(self.summary),
+            "--out", tempfile.mkdtemp(dir=self.home),
+        )
+
+    def test_link_id_and_web_address(self):
+        self.add(self.THREAD, "codex", UUID)
+        self.add(self.THREAD, "claudeAgent", "abc", ordinal=9, owner="node:subagent")
+        address = f"http://localhost:3773/{self.HERE}/{self.THREAD}?tab=1"
+        for wanted in (self.link(self.THREAD), self.THREAD, address):
+            code, result = self.share(wanted)
+            self.assertEqual(code, 0, result)
+            self.assertIn("ai-session-codex", result["path"])
+            self.assertEqual(result["warnings"], [])
+
+    def test_escaped_thread_id(self):
+        self.add("thread:delegated-task:command%3Amcp", "codex", UUID)
+        for thread in (
+            "thread:delegated-task:command%3Amcp",
+            "thread%3Adelegated-task%3Acommand%253Amcp",
+        ):
+            self.assertEqual(self.share(self.link(thread))[0], 0, thread)
+
+    def test_thread_that_switched_tools(self):
+        self.add(self.THREAD, "claudeAgent", "abc", ordinal=1)
+        self.add(self.THREAD, "codex", UUID, ordinal=2)
+        _, result = self.share(self.link(self.THREAD))
+        self.assertIn("ai-session-codex", result["path"])
+        self.assertIn("Earlier: claude abc.", result["warnings"][0])
+
+    def test_problems_are_explained(self):
+        self.add("empty", "codex", None)
+        self.add("gone", "codex", "00000000-0000-4000-8000-000000000000")
+        self.add("other", "newtool", "x")
+        for wanted, expected in (
+            (self.link(self.THREAD, "99999999-2222-4333-8444-555555555555"), "different computer"),
+            (self.link(self.THREAD), "not found"),
+            (self.link("empty"), "no messages yet"),
+            (self.link("gone"), "could not be read on this computer"),
+            (self.link("other"), "newtool, which is not supported"),
+        ):
+            code, error = self.share(wanted)
+            self.assertEqual(code, 2, wanted)
+            self.assertIn(expected, error)
+
+    def test_changed_database_is_explained(self):
+        self.database.execute("DROP TABLE orchestration_v2_projection_provider_threads")
+        self.database.commit()
+        self.assertIn("could not be read", self.share(self.link(self.THREAD))[1])
+        os.environ["T3CODE_THREAD_ID"] = self.THREAD
+        self.assertEqual(self.run_script("list")[0], 0)
+
+    def test_marks_current_chat(self):
+        self.add(self.THREAD, "cursor", "c1")
+        self.write(".cursor/projects/work-app/agent-transcripts/c1/c1.jsonl", CURSOR)
+        os.environ["T3CODE_THREAD_ID"] = self.THREAD
+        rows = self.run_script("list")[1]
+        self.assertEqual([row["tool"] for row in rows if row["current"]], ["cursor"])
+
+
 class MaskerTests(unittest.TestCase):
     def setUp(self):
         self.masker = share_session.Masker(login="jane.doe")
@@ -403,8 +538,8 @@ class MaskerTests(unittest.TestCase):
             "Cookie: session={}",
             "-----BEGIN RSA PRIVATE KEY-----\n{}\n-----END RSA PRIVATE KEY-----",
         ):
-            masked = self.masker.text(template.format(SECRET))
-            self.assertNotIn(SECRET, masked)
+            masked = self.masker.text(template.format(PLANTED))
+            self.assertNotIn(PLANTED, masked)
             self.assertIn("[masked", masked)
 
     def test_masks_secret_fields(self):
