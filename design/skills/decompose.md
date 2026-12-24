@@ -47,31 +47,6 @@ run first.
 Read the Jira Feature issue key from the PRD or context. This Feature is the
 parent for all epics created by this workflow.
 
-**Determine whether the Feature has a release effort baseline.**
-A release effort baseline is established when any of the following hold:
-
-- A finalized and applied `/sizing` assessment exists for this Feature
-  (the `/apply` phase wrote the size to Jira), or a confirmed team
-  estimate is captured in the design context. Draft assessments,
-  `/ingest`-only or `/assess`-only artifacts that have not been approved
-  and applied, and unapproved size values do not qualify.
-- The Feature carries a recorded release estimate — a Jira Size field
-  value corroborated by evidence that it was assessed (an applied sizing
-  artifact, team confirmation, or workflow context that references the
-  completed assessment). A Size field value alone without corroborating
-  evidence, a Fix Version, milestone, due date, or scheduling metadata
-  alone does not constitute a release effort baseline.
-- The caller explicitly confirms that the Feature has already been sized
-  for the release.
-
-Record the result (baseline established or not) and a brief rationale
-(e.g., "applied /sizing assessment for this Feature" or "no baseline —
-Size field set but no corroborating assessment found") for use in
-Steps 2, 3a, and 5. When a baseline is established, the decomposition
-retains the existing Feature size and adapts its sizing checks
-accordingly (see Step 2 point 5 and Step 5). When no baseline is
-established, the standard sizing path applies unchanged.
-
 **If decomposition artifacts already exist** (`05-epics.md`,
 `06-stories/`, or `07-coverage.md`), this is a repeat `/decompose`.
 Load and reconcile existing artifacts before planning:
@@ -134,28 +109,20 @@ Before writing, plan:
    infrastructure; the dependency is on *where* tests run, not *whether*
    tests exist.
 
-5. **Size epics.** Read `../../_shared/sizing-rubric.md` for the size
-   definitions and heuristics. Epic sizes map to dev-weeks within the
-   cycle. Use T-shirt sizes (XS, S, M, L, XL).
-
-   **When the Feature has a release effort baseline** (detected in
-   Step 1): the shared rubric's XXL protocol does not apply to epic
-   sizing in this decomposition — the following rule takes precedence.
-   If an epic's assessed scope exceeds XL, record the T-Shirt Size as
-   `XL` (the schema maximum for Jira sync) and add a **Scale Risk**
-   line to the epic file identifying the concrete scope, new work, or
-   dependencies that drive the above-range signal and may threaten
-   release fit. `XL` with a Scale Risk note does not imply the work
-   fits at XL — it preserves the allowed field value while making the
-   above-range risk visible for human review. Recommend splitting when
-   smaller slices independently deliver user value along natural
-   boundaries, but do not block the decomposition or force a split on
-   the size signal alone.
-
-   **When no release effort baseline exists**: XXL is not allowed in
-   the final decomposition — if an epic sizes to XXL, it must be split
-   into smaller epics before proceeding. Split by user-value slice, not
-   technical layer.
+5. **Estimate epics.** After epic boundaries are decided (points 1–4
+   above), estimate each active epic. Read
+   `../../_shared/sizing-rubric.md` for the scale definitions and
+   heuristics (do not apply its XXL split protocol — epic scope was
+   already decided by user-value boundaries and dependencies, not by
+   sizing thresholds). The parent Feature's size estimate, if any, is
+   not consulted and does not affect epic estimation. Assign each
+   active epic a T-shirt size (XS, S, M, L, XL) based on its actual
+   scope, story count, component breadth, and integration surface.
+   If an epic's scope exceeds XL, record the T-Shirt Size as `XL`
+   (the schema maximum for Jira sync) and note in the epic summary
+   that the estimate exceeds XL. No size estimate — including one
+   that exceeds the scale — may block the decomposition, force a
+   split, alter scope, or count as a review finding.
 
 #### Per-story retention assessment (repeat `/decompose` only)
 
@@ -238,7 +205,6 @@ Write `.artifacts/design/{issue-key}/05-epics.md`:
 
 - **Key:** {feature-key}
 - **Title:** {feature-title}
-- **Release Effort Baseline:** {Established — brief evidence | Not established — brief reason}
 
 ## Epics
 
@@ -297,24 +263,6 @@ Feature: {feature-key}
 PRD Requirements: {FR-1, FR-2, NFR-1, ...}
 Design sections: {§4.1 Architecture, §4.3 API Changes, or relevant subsections}
 ```
-
-**Scale Risk (pre-estimated Features only).** When the Feature has a
-release effort baseline and an epic's assessed scope exceeds XL (see
-Step 2 point 5), add a Scale Risk line immediately after the T-Shirt
-Size line:
-
-```markdown
-- **T-Shirt Size:** XL
-- **Scale Risk:** {What concrete scope, new work, or dependencies
-  drive the above-range signal and may threaten release fit.
-  Recommend split boundaries if smaller slices independently
-  deliver user value.}
-```
-
-The T-Shirt Size remains `XL` (the schema maximum); the Scale Risk
-note makes the above-range assessment visible without implying the
-work fits at XL. Epics within the XS–XL range do not carry a Scale
-Risk line regardless of the baseline state.
 
 **Naming conventions:**
 - Epic number is not zero-padded: `epic-1`, `epic-2`
@@ -572,50 +520,13 @@ moved regardless of whether `/sync` has been run. Append new stories with
 the next available number (above any existing or removed file's number);
 do not insert, reuse retired numbers, or renumber existing stories.
 
-### Step 5: Sizing Consistency Check
+### Step 5: Verify Epic Estimates
 
-After sizing all active epics, verify plausibility. The scope of this
-check depends on whether the Feature has a release effort baseline
-(detected in Step 1).
-
-**When no release effort baseline exists** (standard path):
-
-1. Read the Feature's Size from the Jira Feature issue (`{issue-key}`).
-   Check the Size field (or Story Points, if Size is not set). If the
-   Jira lookup fails (authentication error, network failure, issue not
-   found), stop and report the error — do not skip silently. Skip this
-   check only if the issue was retrieved successfully and neither field
-   is set.
-
-2. Verify that the epic sizes are collectively plausible given the
-   Feature's overall size.
-   For example, a Feature sized M should not decompose into three L
-   epics. Flag any mismatch to the user.
-
-3. Verify no epic is sized XXL. If any is, stop and require a split
-   before proceeding to Step 6.
-
-**When the Feature has a release effort baseline** (pre-estimated
-path): the existing Feature size is retained — do not re-estimate it
-or require the epic-to-Feature size-aggregate comparison. Instead,
-perform a release-fit assessment:
-
-1. Read the Feature's Size from Jira as above (same lookup and error
-   semantics — a Jira failure is still a stop-and-report error).
-
-2. Assess release-fit threats. Identify any epic carrying a Scale
-   Risk note (scope exceeding XL, per Step 2 point 5) and any
-   concrete new work, dependencies, or sequencing constraints
-   discovered during decomposition that were not reflected in the
-   existing baseline — even when all epics fit within the XS–XL
-   range. For each threat, surface what changed relative to the
-   baseline and why it may affect release fit.
-
-3. Present the release-fit assessment to the user for review. This is
-   advisory — it does not block the decomposition or force a split.
-   If splitting would let smaller slices independently deliver user
-   value along natural boundaries, recommend it; otherwise note the
-   risk and proceed to Step 6.
+Confirm that every active epic has a T-shirt size assigned (Step 2
+point 5). If any epic whose scope exceeds XL was recorded as `XL`,
+verify that its summary notes the above-range estimate. No epic
+estimate blocks the decomposition or requires a split — estimates
+are informational output metadata only. Proceed to Step 6.
 
 ### Step 6: Add Implementation References to Stories
 

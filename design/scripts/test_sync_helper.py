@@ -4238,10 +4238,24 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("Feature issue key", step1,
                       "Step 1 must identify the Feature")
 
-    def test_sizing_xxl_stop(self) -> None:
+    def test_sizing_no_blocking(self) -> None:
         self._assert_marker_exists(
-            "stop and require a split",
-            "Must stop on XXL epics")
+            "No size estimate",
+            "Epic estimates must not block decomposition")
+
+    def test_feature_size_not_consulted(self) -> None:
+        """Parent Feature size must not be an input to epic estimation."""
+        step2 = self._decompose_md.split("### Step 2:")[1].split("### Step 3:")[0]
+        self.assertIn("not consulted", step2,
+                      "Step 2 must state Feature size is not consulted")
+
+    def test_review_no_estimate_findings(self) -> None:
+        """Decomposition review must not use epic estimates as findings."""
+        review_path = (Path(__file__).resolve().parent.parent
+                       / "decomposition-review.md")
+        review_md = review_path.read_text(encoding="utf-8")
+        self.assertIn("not review findings", review_md,
+                      "Review must exclude epic estimates from findings")
 
     def test_ic_tc_mapping_present(self) -> None:
         self._assert_marker_exists(
@@ -4275,9 +4289,9 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("Do not fabricate directories", step4)
 
     def test_step5_active_only_sizing(self) -> None:
-        """Step 5 sizes active epics only."""
+        """Step 5 verifies estimates for active epics only."""
         step5 = self._decompose_md.split("### Step 5:")[1].split("### Step 6:")[0]
-        self.assertIn("all active epics", step5.lower())
+        self.assertIn("every active epic", step5.lower())
 
     def test_step6_active_only_references(self) -> None:
         """Step 6 populates IC/TC references for active stories only."""
@@ -4443,10 +4457,10 @@ class TestDecomposePhaseContract(unittest.TestCase):
     # -- Producer-order contracts for consolidated steps --
 
     def test_sizing_is_main_step_5(self) -> None:
-        """Sizing Consistency Check is a main step, not a sub-heading."""
+        """Verify Epic Estimates is a main step, not a sub-heading."""
         self._assert_marker_exists(
-            "### Step 5: Sizing Consistency Check",
-            "Sizing must be main Step 5")
+            "### Step 5: Verify Epic Estimates",
+            "Epic estimate verification must be main Step 5")
 
     def test_impl_refs_is_main_step_6(self) -> None:
         """Add Implementation References is a main step, not a sub-heading."""
