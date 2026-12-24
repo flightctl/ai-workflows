@@ -1,11 +1,15 @@
 # Summary Format
 
+## Sources
+
 The summary lets a maintainer understand the problem before opening the log.
 Follow [the shared content rules](../../../_shared/content-rules.md), and leave
 out credentials.
 
 Base it on what the user tells you and on the end of the chat, as printed by the
 `show` command. The maintainer has the log for the rest.
+
+## Template
 
 ```markdown
 # <One line: what failed>
@@ -30,6 +34,8 @@ Base it on what the user tells you and on the end of the chat, as printed by the
 
 <Retries and workarounds, with their results, or "Nothing yet".>
 ```
+
+## Gaps and guesses
 
 Write `Unknown` where neither the user nor the conversation has the answer.
 Keep any guess about the cause out of the summary, or label it as a guess.

@@ -1,7 +1,7 @@
 # Collecting a Session
 
 Run the script with Python 3.10 or later, using its path relative to this
-skill's directory. It searches Claude Code, Codex, Cursor, OpenCode, and Pi, so
+skill's folder. It searches Claude Code, Codex, Cursor, OpenCode, and Pi, so
 the new chat can be in a different tool from the problem chat.
 
 ## Started in the problem chat
@@ -82,7 +82,8 @@ Exit code 2 means the session could not be found or read; the message says why.
 Explain it in plain words and offer the nearest alternative, such as choosing
 from the list. If Python is missing or the tool keeps no log, say that the full
 log could not be collected and give the user the summary text to send instead.
-Do not hand over an unmasked log file.
+Share only what the script has masked,
+never the original log file.
 
 ## Privacy note
 
