@@ -340,7 +340,9 @@ All workflow artifacts are organized in the `.artifacts/bugfix/{issue}/` directo
 
 - Understand the *why*, not just the *what*
 - Document your reasoning process for future developers
-- Use `file:line` notation when referencing code (e.g., `handlers.go:245`)
+- Use clickable `file:line` links when referencing code (e.g.,
+  `[path/to/file.go:245](../../../path/to/file.go#L245)` in an artifact under
+  `.artifacts/bugfix/{issue}/`)
 - Consider similar patterns elsewhere in the codebase
 
 ### Implementation

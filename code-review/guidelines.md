@@ -12,6 +12,12 @@ are specific to the interactive code-review workflow.
 Read and follow `../_shared/content-rules.md` for generated-content rules. Those standards apply to all
 artifacts and published output from this workflow.
 
+## Code References
+
+Read and follow `../_shared/code-references.md` for the shared code-reference
+format. Those standards apply to all artifacts and published output from this
+workflow.
+
 ## Principles
 
 - **The human decides.** The reviewer proposes; the implementor assesses; the user approves. No change is applied without the user's explicit decision.

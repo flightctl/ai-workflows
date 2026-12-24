@@ -220,6 +220,7 @@ summary.
 - `01-change-summary.md`
 - the name-status / stat index (not the patch)
 - `../../_shared/review-protocol.md`
+- `../../_shared/code-references.md`
 - `../templates/code-review.md`
 
 Do **not** pass `AGENTS.md`, `../guidelines.md`, or raw `git diff HEAD`.
@@ -229,7 +230,8 @@ subagent to write findings to
 skeleton, then return.
 
 **If subagents are not available:** Read `../../_shared/review-protocol.md`
-(not `../guidelines.md`) and review sequentially. Same hunk-Read rules.
+and `../../_shared/code-references.md` (not `../guidelines.md`) and review
+sequentially. Same hunk-Read rules.
 
 Evaluate all categories in `../../_shared/review-protocol.md` and fill in
 the **Criteria Coverage** table in the report template for every
@@ -324,7 +326,7 @@ findings table with proposed answers:
 ```markdown
 ## Reviewer Questions
 
-**Q1:** {question text} ({file}:{location})
+**Q1:** {question text} ({chat code reference})
 **Proposed answer:** {your answer based on the code and design intent}
 
 **Q2:** ...
@@ -344,8 +346,12 @@ Then run /continue to implement the accepted changes.
 
 Once the user states decisions, persist them to
 `.artifacts/code-review/{branch}/decisions-{NNN}.json`. Set `id` to
-`{file}|{location}|{title}`; if two findings in this round would share
-that string, append `#{finding_number}`.
+`{file}|{location}|{title}`, where `{file}` and `{location}` are the
+plain path and location text, not Markdown link syntax or `#L`
+fragments. `{location}` is the line number (`42`), line range
+(`42-50`), or function name exactly as shown in the Location label; if
+two findings in this round would share that string, append
+`#{finding_number}`.
 
 ```json
 {

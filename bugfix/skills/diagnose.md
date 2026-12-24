@@ -31,7 +31,8 @@ Perform thorough root cause analysis that provides clear, evidence-based conclus
 - Locate the code responsible for the observed behavior
 - Trace the execution flow from entry point to failure
 - Examine relevant functions, methods, and classes
-- Use `file:line` notation when referencing code (e.g., `handlers.go:245`)
+- Use clickable `file:line` links when referencing code, following
+  the Code References rule in `../guidelines.md`
 - Review surrounding context and related components
 
 ### Step 3: Historical Analysis
@@ -106,7 +107,8 @@ Create `.artifacts/bugfix/{issue}/root-cause.md` containing:
 - **Root Cause Summary**: Clear, concise statement of the underlying issue
 - **Evidence**: Code references, logs, test results supporting the conclusion
 - **Timeline**: When the bug was introduced (commit/PR reference)
-- **Affected Components**: List of all impacted code paths with `file:line` references
+- **Affected Components**: List of all impacted code paths with clickable
+  `file:line` links
 - **Impact Assessment**:
   - Severity: Critical/High/Medium/Low
   - User impact: Description of who is affected
@@ -123,7 +125,8 @@ Create `.artifacts/bugfix/{issue}/root-cause.md` containing:
 # Diagnosis — Issue #421: NullPointerException on user login
 
 ## Root Cause
-`AuthService.java:87` calls `session.getUserId()` before null-check.
+[AuthService.java:87](../../../AuthService.java#L87) calls
+`session.getUserId()` before null-check.
 Introduced in commit `a1b2c3d` (2024-12-01).
 
 ## Evidence
@@ -141,7 +144,8 @@ Only affects unauthenticated users hitting `/api/login`. No data loss.
 
 - Take time to fully understand the root cause — rushing leads to incomplete fixes
 - Document your reasoning process for future developers
-- **ALWAYS** use `file:line` notation when referencing code for easy navigation
+- **ALWAYS** use clickable `file:line` links when referencing code for easy
+  navigation, following the Code References rule in `../guidelines.md`
 - If you identify multiple root causes, create separate analysis sections
 - Consider similar patterns elsewhere in the codebase
 

@@ -128,10 +128,16 @@ Use this format for the `## Title` section in `pr-description.md`:
 - [X] Full regression suite passes
 
 ## Files Changed
-- `path/to/file.go:123` - [description]
+- [path/to/file.go:123](https://github.com/{owner}/{repo}/blob/{commit}/path/to/file.go#L123) - [description]
 
 Fixed in PR #XXX
 ```
+
+Issue updates and PR descriptions are published output. Use a forge
+blob/permalink URL with a line anchor when one is available; otherwise use
+plain `path:line` text, such as when the file is new or unpushed, or when the
+destination does not support line anchors. Do not use artifact-relative
+filesystem links.
 
 ### Release Notes Template
 

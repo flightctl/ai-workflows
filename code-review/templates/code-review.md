@@ -22,8 +22,8 @@ Repeat the following block for each finding, incrementing
 `{finding_number}` only. Do not change `{round}`.
 
 ### Finding {finding_number}: {short title}
-- **File:** {file path}
-- **Location:** {line range or function name, as applicable}
+- **File:** [{file path}]({artifact-relative file path})
+- **Location:** [{line}, {start}-{end}, or function name]({artifact-relative file path}#L{start}-L{end})
 - **Severity:** {CRITICAL | HIGH | MEDIUM | LOW}
 - **Category:** {Correctness | Error handling | Security | Design |
   Performance | Naming and clarity | Test coverage | Project conventions}
@@ -46,8 +46,8 @@ Repeat the following block for each finding, incrementing
 Repeat the following block for each question. If there are no
 questions, omit this section.
 
-- **File:** {file path}
-- **Location:** {line range or function name}
+- **File:** [{file path}]({artifact-relative file path})
+- **Location:** [{line}, {start}-{end}, or function name]({artifact-relative file path}#L{start}-L{end})
 - **Question:** {what the reviewer wants to understand}
 
 ## Verdict

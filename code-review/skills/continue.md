@@ -144,7 +144,7 @@ For each accepted finding, in order:
 ### Finding {X}: {title}
 - **Decision:** Accepted
 - **Change:** {what was actually modified -- describe the concrete edit}
-- **Location:** {file path}:{line or range}
+- **Location:** {clickable file:line link}
 ```
 
 Document each change right after making it, not at the end. This captures
@@ -267,11 +267,17 @@ not enough.
 Build a short **already decided** list from **every**
 `decisions-*.json` in the branch artifact directory, not only the latest
 round. Compact entries: `id`, accept/reject. `id` is
-`{file}|{location}|{title}`; if two findings in the same round would
-share that string, append `#{finding_number}`. Record `id` in every
-decisions file. Both the already-decided list and unattended matching
-use this `id` only. A finding rejected in round 1 stays settled in later
-rounds if the `id` matches. Do not accept a previously rejected `id`.
+`{file}|{location}|{title}`, where `{file}` and `{location}` are the
+plain path and location text, not Markdown link syntax or `#L`
+fragments. `{location}` is the line number (`42`), line range
+(`42-50`), or function name exactly as shown in the Location label.
+Before matching, normalize saved `{location}` values to that form: drop
+any path prefix, `L` markers, and `line`/`lines` wording. If two
+findings in the same round would share that string, append
+`#{finding_number}`. Record `id` in every decisions file. Both the
+already-decided list and unattended matching use this `id` only. A
+finding rejected in round 1 stays settled in later rounds if the `id`
+matches. Do not accept a previously rejected `id`.
 
 **Hunk Reads (reviewer and sequential fallback):** For each relevant
 **tracked** path in the **full current** index, Read ~80 lines around
@@ -296,6 +302,7 @@ or no content Read (untracked) in the review summary.
 - `01-change-summary.md`
 - the name-status / stat index (not the patch)
 - `../../_shared/review-protocol.md`
+- `../../_shared/code-references.md`
 - `../templates/code-review.md`
 - the **latest** `code-review-{NNN}.md`
 - the **latest** `review-response-{NNN}.md`
@@ -304,7 +311,8 @@ or no content Read (untracked) in the review summary.
 Store any new agent ID in the metadata.
 
 **If subagents are not available:** Read `../../_shared/review-protocol.md`
-(not `../guidelines.md`) and review sequentially. Same hunk-Read rules.
+and `../../_shared/code-references.md` (not `../guidelines.md`) and review
+sequentially. Same hunk-Read rules.
 Evaluate the code as if you did not write it.
 
 The reviewer should evaluate all categories in

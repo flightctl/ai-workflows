@@ -185,7 +185,7 @@ Present each comment with a proposed response:
 ```markdown
 ## Review Comment Summary
 
-### Comment 1 — {reviewer} on {file}:{line}
+### Comment 1 — {reviewer} on {chat code reference}
 > {quoted comment text}
 
 **Category:** Code change request
@@ -491,7 +491,7 @@ Write or update `.artifacts/implement/{issue-key}/07-review-responses.md`:
 
 ## Round {N} — {date}
 
-### Comment by {reviewer} on {file}:{line}
+### Comment by {reviewer} on {clickable file:line link}
 - **Comment:** {summary}
 - **Category:** {category}
 - **Response:** {what was replied}

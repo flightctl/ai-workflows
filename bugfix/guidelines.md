@@ -19,12 +19,19 @@ Artifacts go in `.artifacts/bugfix/{issue}`.
 
 ## Principles
 
-- Show code, not concepts. Link to `file:line`, not abstract descriptions.
+- Show code, not concepts. Use clickable code-reference links, not abstract
+  descriptions or bare code spans.
 - If something is broken, say so — don't minimize or hedge.
 - If uncertain, flag for human decision — never guess.
 - When you're wrong, admit it quickly and course-correct.
 - Don't assume tools are missing. Check for version managers (e.g. `uv`, `pyenv`, `nvm`) before concluding a runtime isn't available.
 - **Be thorough and complete**: When fixing bugs involving states, phases, or conditions, search the codebase to identify the complete set of possible values. Don't assume you know all variants. When features interact (e.g., polling + pagination), research and understand their interactions before implementing.
+
+## Code References
+
+Read and follow `../_shared/code-references.md` for the shared code-reference
+format. Those standards apply to all artifacts and published output from this
+workflow.
 
 ## Shared Content Rules
 
@@ -78,7 +85,7 @@ User: "Fix issue #421 — NullPointerException on login"
              → writes .artifacts/bugfix/421/assessment.md
 /reproduce → confirms the failure with a test
              → writes .artifacts/bugfix/421/reproduction.md
-/diagnose  → traces root cause to AuthService.java:87
+/diagnose  → traces root cause and records clickable code links
              → writes .artifacts/bugfix/421/root-cause.md
 /fix       → adds null-check, minimal diff
 /test      → regression test passes ✓

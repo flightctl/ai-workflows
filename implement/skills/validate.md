@@ -469,7 +469,7 @@ Write `.artifacts/implement/{issue-key}/05-validation-report.md`:
 
 | AC | Description | Implementation | Tests | Status |
 |----|-------------|----------------|-------|--------|
-| AC-1 | {brief} | {file:line or commit} | {test file:test name} | {satisfied/partial/not addressed/manual verification} |
+| AC-1 | {brief} | {clickable file:line link or commit} | {test file:test name} | {satisfied/partial/not addressed/manual verification} |
 
 {All satisfied → "All criteria verified." Gaps/manual pending →
  describe; cannot claim PASS.}
