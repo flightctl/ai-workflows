@@ -29,8 +29,8 @@ made the mistake would be judging itself. Do not continue here, even if asked:
 
 Ask what the user was trying to do and what went wrong, unless they already
 said. If they describe several problems, decide on each one separately: they can
-have different causes and answers. Mention other problems you notice at the end,
-without investigating them.
+have different causes and answers. You can investigate other problems you notice
+too, in the same way. Report them after the ones the user described.
 
 Make a masked working copy in a new private temporary folder (`mktemp -d`),
 outside any Git repository. The summary can be a single line for now:
@@ -123,11 +123,8 @@ features is a suggestion: say so in the issue, and do not call it a failure.
 
 Do not stretch the evidence to reach "yes".
 
-**Never rerun the workflow, skill or phase that went wrong**, yourself or through
-another agent. It can take long and use many tokens, and a different result
+**Investigate by reading, never by reproducing the problem.** Do not rerun the
+workflow, skill, phase or script that went wrong, yourself or through another
+agent. It can take long and use many tokens, and a different result
 proves nothing, because an agent rarely does the same thing twice. Judge from
 this chat and the instructions. If they are not enough, the answer is "unsure".
-
-The one exception is a single script that is the suspect. If it is quick and
-safe, run only that script, in the temporary folder with made-up input. Never run
-it against the user's project or a shared system.
