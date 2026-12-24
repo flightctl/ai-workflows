@@ -77,7 +77,7 @@ The zip contains:
 | `summary.md` | The summary you wrote |
 | `transcript.md` | Readable conversation, with long tool output shortened |
 | `environment.json` | Tool, model, operating system, and ai-workflows versions |
-| `raw/` | The masked session log, plus subagent logs and saved tool output when present |
+| `raw/` | The masked session log, plus subagent logs, saved tool output, and Codex's own copy of the chat when present |
 
 ## If it fails
 
@@ -96,7 +96,8 @@ Tell the user, in your own words:
   user name, and removes images. It cannot recognize everything.
 - The conversation can still contain people's names, customer details, and file
   contents. They can check before sending: `transcript.md` is the easiest to
-  read, but it is shortened, and `raw/` holds the full text.
+  read, but it is shortened. `raw/` holds the full text, and
+  `environment.json` describes their computer and tools.
 - Send it privately to the person helping, and keep it off public places such
   as GitHub issues.
 

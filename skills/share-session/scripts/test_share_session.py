@@ -254,6 +254,20 @@ class ToolTests(HomeTest):
         found = sorted(name[-7:-6] for name in files if name.startswith("raw/subagents/"))
         self.assertEqual(found, ["1", "2"])
 
+        # One unreadable log of another chat must not stop the bundle.
+        read = share_session.read_records
+
+        def deny(path):
+            if path.stem.endswith("3"):
+                raise PermissionError("denied")
+            return read(path)
+
+        with mock.patch.object(share_session, "read_records", deny):
+            code, result = self.bundle("codex", UUID)
+        self.assertEqual(code, 0, result)
+        self.assertIn("1 other Codex log(s) could not be read", result["warnings"][0])
+        self.assertEqual(sum("subagents" in name for name in result["files"]), 2)
+
     @unittest.skipIf(os.name == "nt", "uses a shell script as the codex command")
     def test_codex_reader_is_preferred(self):
         folder = ".codex/sessions/2026/01/02"
@@ -271,6 +285,11 @@ class ToolTests(HomeTest):
             {"type": "mcpToolCall", "server": "jira", "tool": "get", "error": {"message": "E43"}},
             {"type": "reasoning", "summary": ["private thought"]},
             {"type": "webSearch", "query": "how to"},
+            {
+                "type": "commandExecution",
+                "command": "log",
+                "aggregatedOutput": f"{'a ' * 900}{'x' * 900}END a@example.com{' b' * 900}",
+            },
         ]
         turns = [{"items": items, "error": {"message": "E44 usage limit"}}]
         thread = {"id": 2, "result": {"thread": {"turns": turns}}}
@@ -280,12 +299,16 @@ class ToolTests(HomeTest):
         command.write_text(f'#!/bin/sh\ncat "{self.home}/answers"\ncat >/dev/null\n', encoding="utf-8")
         command.chmod(0o755)
         os.environ["PATH"] = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
-        _, files = self.check("codex", UUID, "gpt-test")
+        result, files = self.check("codex", UUID, "gpt-test")
         shown = files["transcript.md"]
         for expected in ("[failed, exit code 7]", "a\n+b", "jira.get", "E43", "E44", "how to"):
             self.assertIn(expected, shown)
         self.assertNotIn("private thought", shown)
         self.assertIn("codex app-server", files["environment.json"])
+        # What only Codex returned is kept in full, and its masking is counted once.
+        self.assertIn("x" * 900 + "END", files["raw/codex-thread.json"])
+        self.assertNotIn("x" * 900 + "END", shown)
+        self.assertEqual(result["redactions"]["email address"], 1)
 
         # Anything unexpected, including no answer at all, falls back to the log.
         for answers in ([], [{"id": 1}, {"id": 2, "error": {"code": 1}}], [[1]]):
@@ -578,6 +601,20 @@ class MaskerTests(unittest.TestCase):
             },
         )
 
+    def test_masks_values_nested_in_secret_fields(self):
+        value = {
+            "password": {"value": PLANTED, "type": "string"},
+            "credentials": {"items": [{"name": "main", "data": {"pin": 1234}}]},
+        }
+        for masked in (share_session.Masker("").data(value), share_session.fields_only(value)):
+            self.assertEqual(
+                masked,
+                {
+                    "password": {"value": "[masked secret]", "type": "string"},
+                    "credentials": {"items": "[masked secret]"},
+                },
+            )
+
     def test_masks_quoted_header_names(self):
         for header in ("Cookie", "Set-Cookie", "Authorization"):
             plain = json.dumps({"headers": {header: PLANTED}})
@@ -660,6 +697,11 @@ class TranscriptTests(unittest.TestCase):
             conversation.add({"message": {"role": "assistant", "content": [block]}})
             self.assertNotIn(PLANTED, conversation.render())
             self.assertFalse(masker.counts)
+
+    def test_login_that_matches_a_field_name(self):
+        conversation = share_session.Transcript("pi", share_session.Masker("message"))
+        conversation.add({"message": {"role": "user", "content": "my message"}})
+        self.assertIn("my [user]", conversation.render())
 
     def test_typed_tags_are_kept(self):
         typed = "<task>Explain this error</task>"

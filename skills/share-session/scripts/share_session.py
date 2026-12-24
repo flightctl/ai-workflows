@@ -67,6 +67,12 @@ SECRET_FIELD = re.compile(
     re.IGNORECASE,
 )
 
+# Fields that describe a secret, as in an API schema, and do not hold its value.
+SECRET_DETAILS = {
+    "$ref", "description", "format", "kind", "maxLength", "minLength", "name", "namespace",
+    "optional", "required", "secretName", "title", "type",
+}
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -191,6 +197,24 @@ def is_media_field(block: dict[str, Any], key: str) -> bool:
     )
 
 
+def is_secret_field(key: str) -> bool:
+    return bool(SECRET_FIELD.match(key))
+
+
+def removed_field(
+    block: dict[str, Any], key: str, inside_secret: bool
+) -> tuple[str, str] | None:
+    """The type and replacement of a field to remove whole, or None to look inside it."""
+    item = block[key]
+    if not item or isinstance(item, (bool, dict)):
+        return None
+    if is_secret_field(key) or (inside_secret and key not in SECRET_DETAILS):
+        return "credential", "[masked secret]"
+    if isinstance(item, str) and is_media_field(block, key):
+        return "image or binary data", "[removed image or binary data]"
+    return None
+
+
 class Masker:
     """Mask common secrets and personal details, counting each type."""
 
@@ -230,32 +254,45 @@ class Masker:
                     found[rule.label] += number
         return value, found
 
-    def data(self, value: Any, count: bool = True) -> Any:
+    def data(self, value: Any, inside_secret: bool = False) -> Any:
+        """A fully masked copy, for the raw log."""
         if isinstance(value, str):
-            return self.text(value, count)
+            return self.text(value)
         if isinstance(value, list):
-            return [self.data(item, count) for item in value]
+            return [self.data(item, inside_secret) for item in value]
         if not isinstance(value, dict):
             return value
         result: dict[str, Any] = {}
         for key, item in value.items():
-            safe_key = base = self.text(key, count)
+            safe_key = base = self.text(key)
             suffix = 2
             while safe_key in result:
                 safe_key = f"{base} ({suffix})"
                 suffix += 1
-            # An object, such as an API schema, has named fields that are checked below.
-            if item and not isinstance(item, (bool, dict)) and SECRET_FIELD.match(key):
-                if count:
-                    self.counts["credential"] += 1
-                result[safe_key] = "[masked secret]"
-            elif isinstance(item, str) and item and is_media_field(value, key):
-                if count:
-                    self.counts["image or binary data"] += 1
-                result[safe_key] = "[removed image or binary data]"
+            removed = removed_field(value, key, inside_secret)
+            if removed:
+                self.counts[removed[0]] += 1
+                result[safe_key] = removed[1]
             else:
-                result[safe_key] = self.data(item, count)
+                result[safe_key] = self.data(item, inside_secret or is_secret_field(key))
         return result
+
+
+def fields_only(value: Any, inside_secret: bool = False) -> Any:
+    """A copy without secret and media fields, but with names and text unchanged.
+
+    Used before a record becomes text, where field names are harder to recognize.
+    """
+    if isinstance(value, list):
+        return [fields_only(item, inside_secret) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {}
+    for key, item in value.items():
+        removed = removed_field(value, key, inside_secret)
+        inside = inside_secret or is_secret_field(key)
+        result[key] = removed[1] if removed else fields_only(item, inside)
+    return result
 
 
 # --- Reading sessions ------------------------------------------------------
@@ -859,8 +896,7 @@ class Transcript:
         self.has_user = False
 
     def add(self, record: Any) -> None:
-        # Mask fields first: their names are harder to recognize once they are text.
-        for event in events(self.tool, [self.masker.data(record, count=False)]):
+        for event in events(self.tool, [fields_only(record)]):
             # Mask before shortening, so that a cut cannot hide part of a secret.
             # The same text is counted when the raw record is masked.
             text = self.masker.text(event.text, count=False)
@@ -944,11 +980,16 @@ def write_lines(archive: zipfile.ZipFile, name: str, lines: Iterable[str]) -> in
     return count
 
 
-def codex_subagent_logs(parent: str) -> list[Path]:
-    """Logs of the subagents that a Codex session started, and of theirs."""
+def codex_subagent_logs(parent: str) -> tuple[list[Path], int]:
+    """Logs of a Codex session's subagents and of theirs, and how many logs were unreadable."""
+    unreadable = 0
     children: dict[str, list[Path]] = {}
     for path in session_files("codex"):
-        record = next(read_records(path), None)
+        try:
+            record = next(read_records(path), None)
+        except OSError:
+            unreadable += 1
+            continue
         if is_codex_subagent(record):
             payload = record["payload"]
             subagent = payload["source"]["subagent"]
@@ -961,16 +1002,22 @@ def codex_subagent_logs(parent: str) -> list[Path]:
         for path in children.pop(waiting.pop(), []):
             found.append(path)
             waiting.append(session_id("codex", path))
-    return sorted(found)
+    return sorted(found), unreadable
 
 
 def add_extra_logs(archive: zipfile.ZipFile, session: Session, masker: Masker) -> list[str]:
     """Add subagent logs and saved tool output; return warnings."""
     tool = session.tool
     if tool == "codex":
-        for path in codex_subagent_logs(session.id):
+        logs, unreadable = codex_subagent_logs(session.id)
+        for path in logs:
             lines = (dump_record(tool, item, masker) for item in read_records(path))
             write_lines(archive, f"raw/subagents/{path.name}", lines)
+        if unreadable:
+            return [
+                f"{unreadable} other Codex log(s) could not be read, "
+                "so subagent logs may be missing."
+            ]
         return []
     if session.path is None or tool not in ("claude", "cursor"):
         return []
@@ -1071,6 +1118,12 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
         with zipfile.ZipFile(draft, "w", zipfile.ZIP_DEFLATED) as archive:
             if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
                 raise ShareError("The session log is empty.")
+            if thread:
+                # It can hold output that the log does not. Most text is in both, so
+                # keep the higher count of each type instead of adding them up.
+                log_counts, masker.counts = masker.counts, Counter()
+                write_lines(archive, "raw/codex-thread.json", [dump_record(tool, thread, masker)])
+                masker.counts |= log_counts
             warnings = add_extra_logs(archive, session, masker)
             if session.note:
                 warnings.append(session.note)
