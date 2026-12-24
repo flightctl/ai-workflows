@@ -156,7 +156,7 @@ Present each comment with a proposed response:
 ```markdown
 ## Review Comment Summary
 
-### Comment 1 — {reviewer} on {file}:{line}
+### Comment 1 — {reviewer} on {clickable file:line link}
 **ID:** {comment_id or review_id from the API}
 > {quoted comment text}
 

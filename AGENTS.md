@@ -85,6 +85,7 @@ guidelines, README, or artifact lifecycle by default.
 _shared/
   provenance-schema.md            # Provenance contract for planning docs (footer + session log)
   content-rules.md                # Shared generated-content rules for all workflows
+  code-references.md              # Shared clickable code-reference format for artifacts and published output
   review-protocol.md              # Shared code review criteria, finding format, severity definitions
   sizing-rubric.md                # Shared sizing definitions (T-shirt sizes, heuristics, team effort guidance)
   scripts/

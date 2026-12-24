@@ -29,21 +29,9 @@ Artifacts go in `.artifacts/bugfix/{issue}`.
 
 ## Code References
 
-- In artifacts and user-facing findings, format every source-code reference as
-  a clickable Markdown link, not a bare code span.
-- Keep the visible label repo-relative, such as `path/to/file.go:42`.
-- In saved Markdown artifacts, make the target relative to the artifact file
-  and put the line in a `#L` fragment. For an artifact in
-  `.artifacts/bugfix/{issue}/`, link to a repository-root file as:
-  `[path/to/file.go:42](../../../path/to/file.go#L42)`.
-- For a line range, keep the full range in both the label and fragment:
-  `[path/to/file.go:42-50](../../../path/to/file.go#L42-L50)`.
-- Do not use absolute filesystem targets or append `:line` to an artifact link
-  target. Cursor treats a leading `/` as workspace-relative and otherwise keeps
-  `:line` as part of the filename, so both forms produce broken links.
-- In interactive T3 chat responses, absolute `path:line` targets are acceptable;
-  do not copy that form into saved artifacts.
-- Verify that every link target exists and every cited line or range is valid.
+Read and follow `../_shared/code-references.md` for the shared code-reference
+format. Those standards apply to all artifacts and published output from this
+workflow.
 
 ## Shared Content Rules
 

@@ -180,10 +180,10 @@ Use this structure:
 
 ### Findings
 
-| # | Severity | File:Line | Finding | Suggestion |
-|---|----------|-----------|---------|------------|
-| 1 | CRITICAL | path:42 | ... | ... |
-| 2 | LOW | path:88 | ... | ... |
+| # | Severity | Location | Finding | Suggestion |
+|---|----------|----------|---------|------------|
+| 1 | CRITICAL | [path/to/file.go:42](../../../path/to/file.go#L42) | ... | ... |
+| 2 | LOW | [path/to/file.go:88](../../../path/to/file.go#L88) | ... | ... |
 
 (If no findings, write "No findings." and omit the table.)
 

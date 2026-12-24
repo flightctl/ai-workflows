@@ -144,7 +144,7 @@ For each accepted finding, in order:
 ### Finding {X}: {title}
 - **Decision:** Accepted
 - **Change:** {what was actually modified -- describe the concrete edit}
-- **Location:** {file path}:{line or range}
+- **Location:** {clickable file:line link}
 ```
 
 Document each change right after making it, not at the end. This captures

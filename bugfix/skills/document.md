@@ -128,10 +128,14 @@ Use this format for the `## Title` section in `pr-description.md`:
 - [X] Full regression suite passes
 
 ## Files Changed
-- [path/to/file.go:123](../../../path/to/file.go#L123) - [description]
+- `path/to/file.go:123` - [description]
 
 Fixed in PR #XXX
 ```
+
+Issue updates are published to the issue tracker. Keep code references as
+plain `path:line` text, or use a forge blob/permalink URL with a line anchor
+when the tracker supports it; do not use artifact-relative filesystem links.
 
 ### Release Notes Template
 

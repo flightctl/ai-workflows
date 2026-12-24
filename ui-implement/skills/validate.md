@@ -320,7 +320,7 @@ Write `.artifacts/ui-implement/{issue-key}/05-validation-report.md`:
 
 | AC | Description | Implementation | Tests | Status |
 |----|-------------|----------------|-------|--------|
-| AC-1 | {brief} | {file or commit} | {test file:test name} | {satisfied/partial/manual verification} |
+| AC-1 | {brief} | {clickable file:line link or commit} | {test file:test name} | {satisfied/partial/manual verification} |
 
 ## Test Plan Verification
 

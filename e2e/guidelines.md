@@ -19,6 +19,12 @@
 Read and follow `../_shared/content-rules.md` for generated-content rules. Those standards apply to all
 artifacts and published output from this workflow.
 
+## Code References
+
+Read and follow `../_shared/code-references.md` for the shared code-reference
+format. Those standards apply to all artifacts and published output from this
+workflow.
+
 ## Hard Limits
 
 - No fabricated tests. Every test must trace to a story acceptance criterion or explicit user direction.

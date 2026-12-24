@@ -687,7 +687,7 @@ Write `.artifacts/e2e/{issue-key}/05-validation-report.md`:
 
 | AC | Description | Test Scenario | Test File | Status |
 |----|-------------|--------------|-----------|--------|
-| AC-1 | {brief} | {scenario name} | {file:line} | {covered/partial/not addressed/not e2e-testable} |
+| AC-1 | {brief} | {scenario name} | {clickable file:line link} | {covered/partial/not addressed/not e2e-testable} |
 
 {If all covered: "All acceptance criteria verified."
  If any gaps: describe what's missing and what was done about it.
