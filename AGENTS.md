@@ -10,6 +10,7 @@ This repository contains reusable AI coding workflows and focused skills that ca
 - **docs-handoff** — Post-delivery documentation handoff for a single [DOCS] Jira issue with evidence gathering and enrichment
 - **gh-stack** — Manages stacked PRs with gh-stack (creation, viewing, editing, push, submit, sync, rebase, merge, checkout)
 - **report-bug** — Configurable, evidence-based Jira Bug reporting with explicit confirmation
+- **share-session** — Packages an AI conversation that went wrong into a masked local zip for a maintainer
 
 **Current workflows:**
 - **ai-ready** — Codebase scanning and AGENTS.md generation (update)
@@ -303,11 +304,15 @@ ai-workflows/
 │   ├── gh-stack/
 │   │   ├── SKILL.md
 │   │   └── references/
-│   └── report-bug/
+│   ├── report-bug/
+│   │   ├── SKILL.md
+│   │   ├── references/
+│   │   ├── scripts/
+│   │   └── templates/
+│   └── share-session/
 │       ├── SKILL.md
 │       ├── references/
-│       ├── scripts/
-│       └── templates/
+│       └── scripts/
 ├── ux-design/
 ├── install.sh                 # Installer with auto-discovery
 ├── uninstall.sh              # Removal script

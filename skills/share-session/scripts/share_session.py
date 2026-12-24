@@ -1,0 +1,876 @@
+#!/usr/bin/env python3
+"""Find an AI assistant session on this computer and package it for debugging.
+
+Usage:
+  share_session.py list   [--tool TOOL] [--limit N]
+  share_session.py show   [--tool TOOL] --session SESSION
+  share_session.py bundle [--tool TOOL] --session SESSION --summary-file FILE
+                          [--out FOLDER]
+
+TOOL is claude, codex, cursor, opencode or pi; without it, all are searched.
+SESSION is an ID, or any link, path or command that contains one.
+"list" and "bundle" print JSON; "show" prints the masked end of a conversation.
+Nothing is uploaded, and the original session files are only read.
+
+Exit codes: 0 = success, 2 = the session, summary or output was unusable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+TOOLS = ("claude", "codex", "cursor", "opencode", "pi")
+TOOL_OUTPUT_LIMIT = 2000
+TITLE_LIMIT = 160
+SHOW_LIMIT = 8000
+# Account details that never help with debugging.
+CLAUDE_PRIVATE_RECORDS = {"session-owner", "api-request-route"}
+
+
+class ShareError(Exception):
+    """A problem to explain to the user."""
+
+
+# --- Masking ---------------------------------------------------------------
+
+SECRET_WORD = (
+    r"(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|"
+    r"private[_-]?key|secret[_-]?key|credentials?)"
+)
+SECRET_HINTS = ("pass", "secret", "token", "key", "credential")
+SECRET_FIELD = re.compile(
+    rf"(?:^|.*[_-])(?:{SECRET_WORD}|authorization|cookie|set-cookie)$"
+    r"|.*(?:Token|Secret|Password|ApiKey|AccessKey|PrivateKey)$|^apikey$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class Rule:
+    label: str
+    pattern: re.Pattern[str]
+    replacement: str
+    # Lowercase text of which at least one must be present; saves most scans.
+    hints: tuple[str, ...]
+
+
+RULES = (
+    Rule(
+        "private key",
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+            re.DOTALL,
+        ),
+        "[masked private key]",
+        ("private key-----",),
+    ),
+    Rule(
+        "image or binary data",
+        re.compile(r"data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/=_-]+"),
+        "[removed image or binary data]",
+        (";base64,",),
+    ),
+    Rule(
+        "secret",
+        re.compile(
+            r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{16,}"
+            r"|xox[a-z]-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}"
+            r"|ya29\.[\w-]{16,}|ATATT[\w=-]{16,}|npm_\w{20,}|hf_\w{20,}|figd_[\w-]{16,}"
+            r"|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)"
+        ),
+        "[masked secret]",
+        (
+            "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xox",
+            "akia", "asia", "aiza", "ya29.", "atatt", "npm_", "hf_", "figd_", "eyj",
+        ),
+    ),
+    Rule(
+        "secret",
+        re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9+/=._~-]{12,}", re.IGNORECASE),
+        r"\1 [masked secret]",
+        ("bearer", "basic"),
+    ),
+    Rule(
+        "secret",
+        re.compile(r"\b((?:set-)?cookie\s*:\s*)[^\r\n\"']+", re.IGNORECASE),
+        r"\1[masked secret]",
+        ("cookie",),
+    ),
+    Rule(
+        "secret",
+        re.compile(r"(://[^\s/:@\"']{0,256}:)[^\s/@\"']{1,512}(?=@)"),
+        r"\1[masked secret]",
+        ("://",),
+    ),
+    Rule(
+        "secret",
+        re.compile(
+            rf"({SECRET_WORD}(?:\\*[\"'])?\s*(?:=|:)\s*)"
+            r"(?!\[masked)(?:(\\*[\"'])(?:(?!\2).)+\2|[^\s\"'\\,;&)}\]]{6,})",
+            re.IGNORECASE,
+        ),
+        r"\1\2[masked secret]\2",
+        SECRET_HINTS,
+    ),
+    Rule(
+        "secret",
+        re.compile(
+            rf"(--(?:[\w-]*-)?{SECRET_WORD}\s+)(?!\[masked|-)[^\s\"'\\]+", re.IGNORECASE
+        ),
+        r"\1[masked secret]",
+        SECRET_HINTS,
+    ),
+    Rule(
+        "email address",
+        re.compile(r"\b(?!git@)[\w.+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"),
+        "[masked email]",
+        ("@",),
+    ),
+    Rule(
+        "user name",
+        re.compile(
+            r"((?:/home/|/Users/|\b[A-Za-z]:(?:\\+|/)Users(?:\\+|/)))(?!\[)[^/\\\s\"'`:<>|]+"
+        ),
+        r"\1[user]",
+        ("/home/", "users"),
+    ),
+)
+BLOB_LENGTH = 1000
+BLOB = re.compile(rf"[A-Za-z0-9+/=_-]{{{BLOB_LENGTH},}}")
+SHARED_ACCOUNTS = {"admin", "administrator", "home", "root", "runner", "ubuntu", "user", "users"}
+CACHE_LIMIT = 50_000_000  # characters
+
+
+def login_rule(name: str) -> Rule | None:
+    """Mask the login name anywhere, including in encoded folder names."""
+    if len(name) < 4 or name.lower() in SHARED_ACCOUNTS:
+        return None  # Too short or common to replace without damaging the text.
+    words = [re.escape(word) for word in re.split(r"[^A-Za-z0-9]+", name) if word]
+    if not words:
+        return None
+    pattern = rf"(?<![A-Za-z0-9]){'[^A-Za-z0-9]'.join(words)}(?![A-Za-z0-9])"
+    return Rule(
+        "user name", re.compile(pattern, re.IGNORECASE), "[user]", (words[0].lower(),)
+    )
+
+
+class Masker:
+    """Mask common secrets and personal details, counting each type."""
+
+    def __init__(self, login: str | None = None) -> None:
+        self.counts: Counter[str] = Counter()
+        extra = login_rule(Path.home().name if login is None else login)
+        self.rules = (*RULES, extra) if extra else RULES
+        # Logs repeat the same long strings many times.
+        self.cache: dict[str, tuple[str, Counter[str]]] = {}
+        self.cache_size = 0
+
+    def text(self, value: str, count: bool = True) -> str:
+        known = self.cache.get(value)
+        if known is None:
+            known = self._mask(value)
+            if len(value) >= 40:
+                if self.cache_size > CACHE_LIMIT:
+                    self.cache.clear()
+                    self.cache_size = 0
+                self.cache[value] = known
+                self.cache_size += len(value)
+        if count and known[1]:
+            self.counts.update(known[1])
+        return known[0]
+
+    def _mask(self, value: str) -> tuple[str, Counter[str]]:
+        found: Counter[str] = Counter()
+        if len(value) >= BLOB_LENGTH:
+            value, number = BLOB.subn("[removed image or binary data]", value)
+            if number:
+                found["image or binary data"] = number
+        lowered = value.lower()
+        for rule in self.rules:
+            if any(hint in lowered for hint in rule.hints):
+                value, number = rule.pattern.subn(rule.replacement, value)
+                if number:
+                    found[rule.label] += number
+        return value, found
+
+    def data(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.text(value)
+        if isinstance(value, list):
+            return [self.data(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            safe_key = base = self.text(key)
+            suffix = 2
+            while safe_key in result:
+                safe_key = f"{base} ({suffix})"
+                suffix += 1
+            if isinstance(item, str) and item and SECRET_FIELD.match(key):
+                self.counts["secret"] += 1
+                result[safe_key] = "[masked secret]"
+            else:
+                result[safe_key] = self.data(item)
+        return result
+
+
+# --- Reading sessions ------------------------------------------------------
+
+
+@dataclass
+class Session:
+    tool: str
+    id: str
+    updated: float
+    path: Path | None = None  # OpenCode keeps sessions in a database.
+    folder: str = ""
+    title: str = ""
+    export: Any = None  # OpenCode data that was already read.
+
+
+@dataclass
+class Event:
+    role: str  # user, assistant, tool or result
+    text: str
+    name: str = ""
+
+
+def read_records(path: Path) -> Iterator[Any]:
+    """Yield JSONL records; an unreadable line is yielded as plain text."""
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            try:
+                yield json.loads(line)
+            except ValueError:
+                yield line.rstrip("\n")
+
+
+def as_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(filter(None, (as_text(item) for item in content)))
+    if isinstance(content, dict):
+        if isinstance(content.get("text"), str):
+            return content["text"]
+        if "image" in str(content.get("type", "")):
+            return "[image]"
+        return json.dumps(content, ensure_ascii=False)
+    return "" if content is None else str(content)
+
+
+INJECTED = re.compile(r"\s*<([A-Za-z][\w-]*)(?:\s[^>]*)?>.*?</\1>", re.DOTALL)
+
+
+def human_text(text: str) -> str:
+    """Drop context that the tool added in front of what the person typed."""
+    query = re.search(r"<user_query>(.*?)</user_query>", text, re.DOTALL)
+    if query:
+        # Cursor keeps the text of a slash command apart from what was typed.
+        names = re.findall(r"^--- Cursor Command: (.+?) ---", text, re.MULTILINE)
+        typed = query.group(1).strip()
+        return f"{typed}\n\n[Cursor command: {', '.join(names)}]" if names else typed
+    if text.lstrip().startswith("# AGENTS.md instructions"):
+        return ""
+    command = re.search(r"<command-name>(.*?)</command-name>", text, re.DOTALL)
+    if command:
+        args = re.search(r"<command-args>(.*?)</command-args>", text, re.DOTALL)
+        return f"{command.group(1)} {args.group(1) if args else ''}".strip()
+    while match := INJECTED.match(text):
+        text = text[match.end():]
+    return text.strip()
+
+
+def message_events(role: str, content: Any) -> Iterator[Event]:
+    """Events from a Claude Code, Codex, Cursor or Pi message."""
+    blocks = content if isinstance(content, list) else [content]
+    for block in blocks:
+        kind = block.get("type", "") if isinstance(block, dict) else "text"
+        if kind in ("tool_use", "toolCall"):
+            args = block.get("input", block.get("arguments"))
+            yield Event("tool", as_text(args), str(block.get("name", "")))
+        elif kind == "tool_result":
+            yield Event("result", as_text(block.get("content")))
+        elif kind in ("text", "input_text", "output_text") or "image" in kind:
+            text = as_text(block)
+            text = human_text(text) if role == "user" else text.strip()
+            if text:
+                yield Event(role, text)
+
+
+def cursor_ending(record: dict[str, Any]) -> str:
+    """Why a Cursor turn stopped, or an empty string for a normal ending."""
+    if record.get("type") != "turn_ended":
+        return ""
+    status = as_text(record.get("status"))
+    if not record.get("error") and not re.search(r"error|fail|abort|cancel|interrupt", status, re.I):
+        return ""
+    return "\n".join(filter(None, (status, as_text(record.get("error")))))
+
+
+def events(tool: str, records: Iterable[Any]) -> Iterator[Event]:
+    for record in records:
+        if isinstance(record, str) and tool == "cursor":
+            yield Event("assistant", record)  # Older plain-text transcript.
+        if not isinstance(record, dict):
+            continue
+        if tool == "opencode":
+            yield from opencode_events(record)
+            continue
+        if tool == "codex":
+            if record.get("type") != "response_item":
+                continue
+            item = record.get("payload") or {}
+            kind = str(item.get("type", ""))
+            if kind.endswith("_call_output"):
+                yield Event("result", as_text(item.get("output")))
+            elif kind.endswith("_call"):
+                args = item.get("arguments", item.get("input", item.get("action")))
+                yield Event("tool", as_text(args), str(item.get("name", kind)))
+            elif kind == "message" and item.get("role") in ("user", "assistant"):
+                yield from message_events(item["role"], item.get("content"))
+            continue
+        if tool == "cursor" and (ending := cursor_ending(record)):
+            yield Event("result", ending, "turn ended")
+            continue
+        message = record.get("message")
+        if not isinstance(message, dict) or record.get("isMeta"):
+            continue
+        role = message.get("role") or record.get("role") or record.get("type")
+        if role == "toolResult":
+            yield Event("result", as_text(message.get("content")), str(message.get("toolName", "")))
+        elif role in ("user", "assistant"):
+            yield from message_events(role, message.get("content"))
+
+
+def opencode_events(export: dict[str, Any]) -> Iterator[Event]:
+    for message in export.get("messages") or []:
+        role = (message.get("info") or {}).get("role", "assistant")
+        for part in message.get("parts") or []:
+            if part.get("type") == "text" and not part.get("synthetic"):
+                yield Event(role, str(part.get("text", "")))
+            elif part.get("type") == "tool":
+                state = part.get("state") or {}
+                yield Event("tool", as_text(state.get("input")), str(part.get("tool", "")))
+                yield Event("result", as_text(state.get("error") or state.get("output")))
+        error = (message.get("info") or {}).get("error")
+        if error:
+            yield Event("result", as_text(error), "error")
+
+
+# --- Finding sessions ------------------------------------------------------
+
+
+def env_path(name: str, default: str) -> Path:
+    return Path(os.environ.get(name) or Path.home() / default).expanduser()
+
+
+def session_files(tool: str) -> list[Path]:
+    if tool == "claude":
+        files = env_path("CLAUDE_CONFIG_DIR", ".claude").glob("projects/*/*.jsonl")
+    elif tool == "codex":
+        files = env_path("CODEX_HOME", ".codex").glob("*sessions/**/rollout-*.jsonl")
+    elif tool == "pi":
+        agent = env_path("PI_CODING_AGENT_DIR", ".pi/agent")
+        root = Path(os.environ.get("PI_CODING_AGENT_SESSION_DIR") or agent / "sessions")
+        found = set(root.expanduser().glob("**/*.jsonl"))
+        current = os.environ.get("PI_SESSION_FILE")
+        if current and Path(current).is_file():
+            found.add(Path(current))
+        files = found
+    else:
+        base = Path.home() / ".cursor" / "projects"
+        files = [
+            path
+            for pattern in ("*.jsonl", "*.txt", "*/*.jsonl")
+            for path in base.glob(f"*/agent-transcripts/{pattern}")
+        ]
+    return [path for path in files if path.is_file()]
+
+
+def session_id(tool: str, path: Path) -> str:
+    if tool == "codex":
+        return path.stem[-36:]
+    if tool == "pi":
+        return path.stem.split("_", 1)[-1]
+    return path.stem
+
+
+def current_id(tool: str) -> str:
+    names = {
+        "claude": "CLAUDE_CODE_SESSION_ID",
+        "codex": "CODEX_THREAD_ID",
+        "pi": "PI_SESSION_ID",
+    }
+    return os.environ.get(names.get(tool, ""), "")
+
+
+def run_opencode(*args: str) -> str:
+    executable = shutil.which("opencode")
+    if not executable:
+        raise ShareError("The opencode command was not found, so its sessions cannot be read.")
+    # Large exports can be cut short when written to a pipe, so use a file.
+    with tempfile.TemporaryFile() as output:
+        try:
+            result = subprocess.run(
+                [executable, *args],
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.PIPE,
+                timeout=90,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ShareError(f"opencode {args[0]} did not finish: {error}") from error
+        output.seek(0)
+        text = output.read().decode("utf-8", errors="replace")
+    if result.returncode:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        raise ShareError(f"opencode {args[0]} failed: {Masker().text(detail)[-500:]}")
+    return text
+
+
+def opencode_sessions() -> list[Session]:
+    text = run_opencode("session", "list", "--format", "json")
+    try:
+        rows = json.loads(text) if text.strip() else []
+        return [
+            Session(
+                tool="opencode",
+                id=row["id"],
+                updated=row.get("updated", 0) / 1000,
+                folder=row.get("directory", ""),
+                title=row.get("title", ""),
+            )
+            for row in rows
+        ]
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise ShareError("The opencode session list could not be understood.") from error
+
+
+def find_sessions(tool: str | None) -> list[Session]:
+    """Sessions of one tool, or of every tool found here, newest first."""
+    found: list[Session] = []
+    for name in [tool] if tool else TOOLS:
+        if name == "opencode":
+            try:
+                found += opencode_sessions()
+            except ShareError:
+                if tool:
+                    raise  # When searching everywhere, a missing tool is normal.
+        else:
+            found += [
+                Session(name, session_id(name, path), path.stat().st_mtime, path)
+                for path in session_files(name)
+            ]
+    return sorted(found, key=lambda session: session.updated, reverse=True)
+
+
+def is_codex_subagent(record: Any) -> bool:
+    if not isinstance(record, dict) or record.get("type") != "session_meta":
+        return False
+    source = (record.get("payload") or {}).get("source")
+    return isinstance(source, dict) and "subagent" in source
+
+
+def describe(session: Session) -> bool:
+    """Fill in folder and title; return False for sessions not worth listing."""
+    if session.path is None:
+        return True
+
+    def watched() -> Iterator[Any]:
+        for record in read_records(session.path):
+            if isinstance(record, dict) and not session.folder:
+                payload = record.get("payload")
+                source = payload if isinstance(payload, dict) else record
+                session.folder = str(source.get("cwd") or "")
+            if is_codex_subagent(record):
+                return
+            yield record
+
+    for event in events(session.tool, watched()):
+        if event.role == "user" or session.path.suffix == ".txt":
+            session.title = event.text
+            break
+        if event.name == "turn ended":
+            # A chat that failed at once may hold nothing but its error.
+            session.title = session.title or f"[no message saved] {event.text}"
+    if session.tool == "cursor":
+        folder = next(p for p in session.path.parents if p.name == "agent-transcripts")
+        session.folder = folder.parent.name
+    return bool(session.title)
+
+
+def same_folder(folder: str) -> bool:
+    def encode(value: str) -> str:
+        return re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-").lower()
+
+    return bool(folder) and encode(folder) == encode(os.getcwd())
+
+
+def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
+    masker = Masker()
+    rows: list[dict[str, Any]] = []
+    for session in find_sessions(tool):
+        if len(rows) >= limit:
+            break
+        current = session.id == current_id(session.tool)
+        if not describe(session) and not current:
+            continue
+        title = " ".join(masker.text(session.title).split())
+        rows.append(
+            {
+                "tool": session.tool,
+                "id": session.id,
+                "updated": datetime.fromtimestamp(session.updated).strftime("%Y-%m-%d %H:%M"),
+                "folder": masker.text(session.folder),
+                "same_folder": same_folder(session.folder),
+                "first_message": title[:TITLE_LIMIT],
+                "current": current,
+            }
+        )
+    return rows
+
+
+def pick_session(tool: str | None, wanted: str) -> Session:
+    wanted = wanted.strip()
+    sessions = find_sessions(tool)
+    for session in sessions:
+        if session.id == wanted:
+            return session
+    for session in sessions:
+        if len(session.id) >= 8 and session.id in wanted:
+            return session
+    # OpenCode lists one project only, but can export any session by ID.
+    match = re.search(r"\bses_\w+", wanted)
+    if match and tool in (None, "opencode"):
+        export = export_opencode(match.group())
+        updated = ((export.get("info") or {}).get("time") or {}).get("updated", 0) / 1000
+        return Session("opencode", match.group(), updated, export=export)
+    raise ShareError(
+        "No matching session was found on this computer. Links from apps that run "
+        "these tools for you may not contain the session ID; choose from the list instead."
+    )
+
+
+# --- Building the zip ------------------------------------------------------
+
+
+def export_opencode(identifier: str) -> dict[str, Any]:
+    try:
+        export = json.loads(run_opencode("export", identifier))
+    except ValueError as error:
+        raise ShareError("The opencode export could not be understood.") from error
+    if not isinstance(export, dict):
+        raise ShareError("The opencode export could not be understood.")
+    return export
+
+
+def load(session: Session) -> Iterable[Any]:
+    if session.path is not None:
+        return read_records(session.path)
+    return [session.export or export_opencode(session.id)]
+
+
+def dump_record(tool: str, record: Any, masker: Masker) -> str:
+    """One masked log line, or an empty string for a record to leave out."""
+    if isinstance(record, str):
+        text = masker.text(record)
+        return text if tool == "cursor" else json.dumps({"unreadable_line": text})
+    if (
+        tool == "claude"
+        and isinstance(record, dict)
+        and record.get("type") in CLAUDE_PRIVATE_RECORDS
+    ):
+        return ""
+    return json.dumps(masker.data(record), ensure_ascii=False)
+
+
+def fenced(text: str) -> str:
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{text}\n{fence}"
+
+
+def shorten(text: str) -> str:
+    if len(text) <= TOOL_OUTPUT_LIMIT:
+        return text
+    half = TOOL_OUTPUT_LIMIT // 2
+    hidden = len(text) - 2 * half
+    return f"{text[:half]}\n[... {hidden} characters hidden, see raw/ ...]\n{text[-half:]}"
+
+
+class Transcript:
+    """Readable version of the conversation, built one record at a time."""
+
+    def __init__(self, tool: str, masker: Masker) -> None:
+        self.tool = tool
+        self.masker = masker
+        self.parts = ["# Conversation"]
+        self.speaker = ""
+        self.has_user = False
+
+    def add(self, record: Any) -> None:
+        for event in events(self.tool, [record]):
+            # Mask before shortening, so that a cut cannot hide part of a secret.
+            # The same text is counted when the raw record is masked.
+            text = self.masker.text(event.text, count=False)
+            if event.role in ("user", "assistant"):
+                self.has_user = self.has_user or event.role == "user"
+                if event.role != self.speaker:
+                    self.parts.append(f"## {event.role.capitalize()}")
+                self.speaker = event.role
+                self.parts.append(text)
+                continue
+            if self.speaker == "user":
+                self.speaker = ""
+            label = "Tool" if event.role == "tool" else "Result"
+            name = f": {self.masker.text(event.name, count=False)}" if event.name else ""
+            self.parts.append(f"**{label}{name}**\n\n{fenced(shorten(text))}")
+
+    def render(self) -> str:
+        return "\n\n".join(self.parts) + "\n"
+
+
+class Versions:
+    """Models and tool versions named in the log, in order of appearance."""
+
+    def __init__(self, tool: str) -> None:
+        self.tool = tool
+        self.models: dict[str, None] = {}
+        self.versions: dict[str, None] = {}
+
+    @staticmethod
+    def _add(target: dict[str, None], value: Any) -> None:
+        if isinstance(value, str) and value and value != "<synthetic>":
+            target[value] = None
+
+    def add(self, record: Any) -> None:
+        if not isinstance(record, dict):
+            return
+        if self.tool == "opencode":
+            self._add(self.versions, (record.get("info") or {}).get("version"))
+            for message in record.get("messages") or []:
+                self._add(self.models, (message.get("info") or {}).get("modelID"))
+            return
+        source = record.get("payload" if self.tool == "codex" else "message")
+        if isinstance(source, dict):
+            self._add(self.models, source.get("model"))
+            self._add(self.versions, source.get("cli_version"))
+        if self.tool == "claude":
+            self._add(self.versions, record.get("version"))
+
+
+def ai_workflows_info(root: Path) -> dict[str, Any]:
+    def git(*args: str) -> str | None:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=10
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    packages = {}
+    for path in sorted([*root.glob("*/SKILL.md"), *root.glob("skills/*/SKILL.md")]):
+        match = re.search(r"^version:\s*(\S+)", path.read_text(encoding="utf-8"), re.MULTILINE)
+        packages[path.parent.name] = match.group(1) if match else "unknown"
+    status = git("status", "--porcelain")
+    return {
+        "commit": git("rev-parse", "HEAD"),
+        "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+        "local_changes": None if status is None else bool(status),
+        "packages": packages,
+    }
+
+
+def write_lines(archive: zipfile.ZipFile, name: str, lines: Iterable[str]) -> int:
+    """Stream lines into the archive, so that huge logs do not fill the memory."""
+    count = 0
+    with archive.open(name, "w", force_zip64=True) as stream:
+        for line in lines:
+            count += 1
+            if line:
+                stream.write(line.encode("utf-8", errors="replace") + b"\n")
+    return count
+
+
+def add_extra_logs(archive: zipfile.ZipFile, session: Session, masker: Masker) -> list[str]:
+    """Add subagent logs and saved tool output; return warnings."""
+    tool = session.tool
+    if session.path is None or tool not in ("claude", "cursor"):
+        return []
+    folder = session.path.with_suffix("") if tool == "claude" else session.path.parent
+    if tool == "cursor" and folder.name != session.id:
+        return []  # Older layout: the folder is shared by all sessions.
+    skipped = 0
+    for path in sorted([*folder.glob("subagents/**/*.jsonl"), *folder.glob("tool-results/*")]):
+        if path.is_symlink() or not path.is_file():
+            continue
+        name = f"raw/{masker.text(path.relative_to(folder).as_posix())}"
+        if path.suffix == ".jsonl":
+            records = read_records(path)
+            write_lines(archive, name, (dump_record(tool, item, masker) for item in records))
+            continue
+        try:
+            archive.writestr(name, masker.text(path.read_text(encoding="utf-8")))
+        except UnicodeDecodeError:
+            skipped += 1
+    if skipped:
+        return [f"Left out {skipped} image or other non-text file(s) that cannot be masked."]
+    return []
+
+
+def output_folders(out: str | None) -> list[Path]:
+    if out:
+        return [Path(out).expanduser()]
+    home = Path.home()
+    folders = [home / "Desktop", home / "OneDrive" / "Desktop", home / "Downloads", home]
+    return [folder for folder in folders if folder.is_dir()]
+
+
+def save_copy(source: Path, folders: list[Path], name: str) -> Path:
+    problem = "no folder is available"
+    for folder in folders:
+        target = folder / name
+        try:
+            descriptor = os.open(
+                target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
+            )
+        except OSError as error:
+            problem = str(error)
+            continue
+        try:
+            with os.fdopen(descriptor, "wb") as output, source.open("rb") as content:
+                shutil.copyfileobj(content, output)
+        except OSError as error:
+            target.unlink(missing_ok=True)
+            problem = str(error)
+            continue
+        return target
+    raise ShareError(f"The zip could not be saved: {problem}")
+
+
+def show(tool: str | None, wanted: str) -> str:
+    session = pick_session(tool, wanted)
+    conversation = Transcript(session.tool, Masker())
+    for record in load(session):
+        conversation.add(record)
+    text = conversation.render()
+    if len(text) <= SHOW_LIMIT:
+        return text
+    return f"[... earlier conversation hidden ...]\n{text[-SHOW_LIMIT:]}"
+
+
+def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) -> dict[str, Any]:
+    try:
+        summary = Path(summary_file).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as error:
+        raise ShareError(f"The summary file could not be read: {error}") from error
+    if not summary:
+        raise ShareError("The summary file is empty.")
+
+    session = pick_session(tool, wanted)
+    tool = session.tool
+    masker = Masker()
+    conversation = Transcript(tool, masker)
+    versions = Versions(tool)
+
+    def masked_lines() -> Iterator[str]:
+        for record in load(session):
+            conversation.add(record)
+            versions.add(record)
+            yield dump_record(tool, record, masker)
+
+    name = f"ai-session-{tool}-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    suffix = ".json" if session.path is None else session.path.suffix
+    with tempfile.TemporaryDirectory(prefix="share-session-") as temporary:
+        draft = Path(temporary) / name
+        with zipfile.ZipFile(draft, "w", zipfile.ZIP_DEFLATED) as archive:
+            if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
+                raise ShareError("The session log is empty.")
+            warnings = add_extra_logs(archive, session, masker)
+            if not conversation.has_user:
+                warnings.append(
+                    "No user messages were recognized, so transcript.md may be incomplete. "
+                    "The log in raw/ is still included."
+                )
+            if tool == "cursor":
+                warnings.append("Cursor does not save tool results, models or versions in its logs.")
+            updated = datetime.fromtimestamp(session.updated).astimezone()
+            environment = {
+                "tool": tool,
+                "session_id": session.id,
+                "last_updated": updated.isoformat("T", "seconds"),
+                "models": list(versions.models),
+                "tool_versions": list(versions.versions),
+                "operating_system": platform.platform(),
+                "ai_workflows": ai_workflows_info(Path(__file__).resolve().parents[3]),
+                "warnings": warnings,
+            }
+            archive.writestr("summary.md", masker.text(summary) + "\n")
+            archive.writestr(
+                "transcript.md", conversation.render().encode("utf-8", errors="replace")
+            )
+            archive.writestr(
+                "environment.json", json.dumps(masker.data(environment), indent=2) + "\n"
+            )
+            files = archive.namelist()
+        target = save_copy(draft, output_folders(out), name)
+    return {
+        "path": str(target.resolve()),
+        "size_kb": max(1, target.stat().st_size // 1024),
+        "files": files,
+        "redactions": dict(masker.counts),
+        "warnings": warnings,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Package an AI assistant session for debugging.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    list_parser = commands.add_parser("list", help="show recent sessions")
+    list_parser.add_argument("--limit", type=int, default=10)
+    show_parser = commands.add_parser("show", help="print the end of a conversation")
+    bundle_parser = commands.add_parser("bundle", help="create the zip")
+    bundle_parser.add_argument("--summary-file", required=True)
+    bundle_parser.add_argument("--out", help="folder for the zip (default: Desktop)")
+    for command in (show_parser, bundle_parser):
+        command.add_argument("--session", required=True, help="ID, or a link that contains it")
+    for command in (list_parser, show_parser, bundle_parser):
+        command.add_argument("--tool", choices=TOOLS, help="search one tool only")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "list":
+            result: Any = list_sessions(args.tool, args.limit)
+        elif args.command == "show":
+            print(show(args.tool, args.session))
+            return 0
+        else:
+            result = bundle(args.tool, args.session, args.summary_file, args.out)
+    except (ShareError, OSError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
