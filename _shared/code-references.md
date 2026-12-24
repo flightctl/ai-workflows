@@ -9,8 +9,9 @@ published output.
 
 ## Saved Artifacts
 
-- In artifacts and user-facing findings, format every source-code reference as
-  a clickable Markdown link, not a bare code span.
+- In local artifacts that are not intended for publication, format every
+  source-code reference as a clickable Markdown link, not a bare code span.
+  The Chat Output and Published Output rules below take precedence.
 - Keep the visible label repo-relative, such as `path/to/file.go:42`.
 - Make the link target relative to the artifact file and put the line in a `#L`
   fragment. For an artifact in `.artifacts/{workflow}/{context}/`, link to a
@@ -36,6 +37,9 @@ published output.
 - PR/MR descriptions and issue comments are rendered by the forge, not opened
   from the local filesystem. Do not use artifact-relative filesystem links in
   published output.
+- Treat saved publication drafts such as `issue-update.md` and
+  `pr-description.md` as published output, even though they are stored under
+  `.artifacts/`.
 - Use a forge blob/permalink URL with a line anchor when one is available (for
   example, `https://github.com/{owner}/{repo}/blob/{commit}/path/to/file.go#L42`).
   Otherwise use plain `path:line` text, such as when the file is new or
