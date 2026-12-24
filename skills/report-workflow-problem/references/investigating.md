@@ -29,8 +29,11 @@ made the mistake would be judging itself. Do not continue here, even if asked:
 
 Ask what the user was trying to do and what went wrong, unless they already
 said. If they describe several problems, decide on each one separately: they can
-have different causes and answers. You can investigate other problems you notice
-too, in the same way. Report them after the ones the user described.
+have different causes and answers.
+
+Stay on the problems the user reported. If you notice others on the way, bring
+them to the user's attention at the end, and let the user decide whether to look
+into them.
 
 Make a masked working copy in a new private temporary folder (`mktemp -d`),
 outside any Git repository. The summary can be a single line for now:
