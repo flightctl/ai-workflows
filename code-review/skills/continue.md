@@ -296,6 +296,7 @@ or no content Read (untracked) in the review summary.
 - `01-change-summary.md`
 - the name-status / stat index (not the patch)
 - `../../_shared/review-protocol.md`
+- `../../_shared/code-references.md`
 - `../templates/code-review.md`
 - the **latest** `code-review-{NNN}.md`
 - the **latest** `review-response-{NNN}.md`
@@ -304,7 +305,8 @@ or no content Read (untracked) in the review summary.
 Store any new agent ID in the metadata.
 
 **If subagents are not available:** Read `../../_shared/review-protocol.md`
-(not `../guidelines.md`) and review sequentially. Same hunk-Read rules.
+and `../../_shared/code-references.md` (not `../guidelines.md`) and review
+sequentially. Same hunk-Read rules.
 Evaluate the code as if you did not write it.
 
 The reviewer should evaluate all categories in

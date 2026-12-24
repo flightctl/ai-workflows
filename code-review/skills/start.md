@@ -220,6 +220,7 @@ summary.
 - `01-change-summary.md`
 - the name-status / stat index (not the patch)
 - `../../_shared/review-protocol.md`
+- `../../_shared/code-references.md`
 - `../templates/code-review.md`
 
 Do **not** pass `AGENTS.md`, `../guidelines.md`, or raw `git diff HEAD`.
@@ -229,7 +230,8 @@ subagent to write findings to
 skeleton, then return.
 
 **If subagents are not available:** Read `../../_shared/review-protocol.md`
-(not `../guidelines.md`) and review sequentially. Same hunk-Read rules.
+and `../../_shared/code-references.md` (not `../guidelines.md`) and review
+sequentially. Same hunk-Read rules.
 
 Evaluate all categories in `../../_shared/review-protocol.md` and fill in
 the **Criteria Coverage** table in the report template for every
