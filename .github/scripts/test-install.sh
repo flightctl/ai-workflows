@@ -26,6 +26,15 @@ HOME="$TEST_HOME" "$REPO_ROOT/uninstall.sh" codex --packages bugfix
 test ! -e "${TEST_HOME}/.agents/skills/bugfix"
 test ! -e "${TEST_HOME}/.agents/skills/_shared"
 
+# report-workflow-problem uses share-session's script, even when installed alone.
+HOME="$TEST_HOME" "$REPO_ROOT/install.sh" codex \
+  --packages report-workflow-problem --no-update-timer
+test ! -e "${TEST_HOME}/.agents/skills/share-session"
+HOME="$TEST_HOME" python3 \
+  "${TEST_HOME}/.ai-workflows/skills/share-session/scripts/share_session.py" --help >/dev/null
+HOME="$TEST_HOME" "$REPO_ROOT/uninstall.sh" codex --packages report-workflow-problem
+test ! -e "${TEST_HOME}/.agents/skills/report-workflow-problem"
+
 HOME="$TEST_HOME" "$REPO_ROOT/install.sh" all --project "$TEST_PROJECT" \
   --packages report-bug --no-update-timer
 test -L "${TEST_PROJECT}/.agents/skills/report-bug"

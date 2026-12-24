@@ -25,6 +25,11 @@ Reusable AI coding workflows and focused skills a team member can install global
   the issue only after confirmation.
   See [skills/report-bug/SKILL.md](skills/report-bug/SKILL.md).
 
+- **Report Workflow Problem** -- Investigates a chat where one of these workflows
+  went wrong, checks whether others would hit the same problem, searches existing
+  issues, and suggests a GitHub issue. Posts only the text you approve.
+  See [skills/report-workflow-problem/SKILL.md](skills/report-workflow-problem/SKILL.md).
+
 - **Share Session** -- Packages a conversation that went wrong into one zip for
   whoever is helping: a plain-language summary, a readable transcript, the
   session log, and version details. Works in Claude Code, Codex, Cursor,
@@ -109,6 +114,8 @@ supporting references or scripts they need. The installer discovers both forms.
       SKILL.md, references/
     report-bug/
       SKILL.md, references/
+    report-workflow-problem/
+      SKILL.md, references/
     share-session/
       SKILL.md, references/, scripts/
 ```
@@ -165,6 +172,21 @@ thread. The new chat can be in a different tool.
 on the Desktop, and tells you where it is. Send it privately to the person
 helping. Masking catches common secrets only, so treat the zip as confidential
 and keep it out of public issues. The skill needs Python 3.10 or later.
+
+### Reporting a Problem With a Workflow
+
+Open a **new** chat and say "use report-workflow-problem to report a problem in my
+chat `<link or ID>`", then describe what went wrong. The skill reads that chat and
+compares it with the workflow's instructions.
+
+- If others would hit the same problem, it drafts a GitHub issue for this
+  repository, or a comment on an existing one. You see the exact text first.
+- If it is already fixed, it tells you to update.
+- If the cause is local or unclear, it explains that and files nothing.
+
+The issue is public, so it describes the problem without quoting your chat. You can
+also save the chat as a private zip to send to the maintainers yourself. For bugs in
+your own product, use `report-bug` instead.
 
 ## Installation
 
@@ -252,6 +274,7 @@ Each workflow or skill is intended for a specific project or use case:
 - **docs-handoff** -- post-delivery documentation handoff for [DOCS] Jira issues with evidence gathering and PR Remote Link enrichment
 - **gh-stack** -- managing stacked PRs with `gh stack` in any project using stacked branches
 - **report-bug** -- filing complete Jira bugs with consumer-configurable targets and templates while leaving Priority for triage
+- **report-workflow-problem** -- anyone who hit a problem in one of these workflows and wants it fixed, including non-technical users
 - **share-session** -- anyone who needs to show a maintainer an AI conversation that went wrong, including non-technical users
 
 Use `--packages` to install only the named workflows or skills:
