@@ -83,8 +83,8 @@ First confirm that the user really ran this copy. Look for:
 
 A problem in any of these belongs to its owner, unless the published
 ai-workflows package has the same fault. Packages sometimes move here from
-another repository. In that case judge the published copy, reproduce the problem
-with it, and say in the report that the session ran a different copy.
+another repository. In that case judge the published copy by reading it, and say
+in the report that the session ran a different copy.
 
 Then find the version that ran, using the time of the problem. The records in
 `raw/` have timestamps, except in Cursor:
@@ -113,6 +113,13 @@ A missing instruction counts only when the workflow promises the result, or when
 its absence would cause the same problem for others. A preference about style or
 features is a suggestion: say so in the issue, and do not call it a failure.
 
-Do not stretch the evidence to reach "yes". When a script is the suspect and it
-is safe, reproduce the failure in the temporary folder with made-up input. Never
-reproduce it against the user's project or a shared system.
+Do not stretch the evidence to reach "yes".
+
+**Never rerun the workflow, skill or phase that went wrong**, yourself or through
+another agent. It can take long and use many tokens, and a different result
+proves nothing, because an agent rarely does the same thing twice. Judge from
+this chat and the instructions. If they are not enough, the answer is "unsure".
+
+The one exception is a single script that is the suspect. If it is quick and
+safe, run only that script, in the temporary folder with made-up input. Never run
+it against the user's project or a shared system.

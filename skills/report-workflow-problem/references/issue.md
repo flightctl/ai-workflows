@@ -69,7 +69,8 @@ The title names the workflow and the failure: `demo-video: <what fails>`.
 
 ## Why this is general
 
-<Why others would hit it, and whether you reproduced it.>
+<Why others would hit it: the instruction or script that leads to it. If you ran
+a suspect script on its own, say so.>
 
 ## Suspected cause
 
