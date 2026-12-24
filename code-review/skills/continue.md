@@ -267,11 +267,13 @@ not enough.
 Build a short **already decided** list from **every**
 `decisions-*.json` in the branch artifact directory, not only the latest
 round. Compact entries: `id`, accept/reject. `id` is
-`{file}|{location}|{title}`; if two findings in the same round would
-share that string, append `#{finding_number}`. Record `id` in every
-decisions file. Both the already-decided list and unattended matching
-use this `id` only. A finding rejected in round 1 stays settled in later
-rounds if the `id` matches. Do not accept a previously rejected `id`.
+`{file}|{location}|{title}`, where `{file}` and `{location}` are the
+plain path and location text, not Markdown link syntax or `#L`
+fragments; if two findings in the same round would share that string,
+append `#{finding_number}`. Record `id` in every decisions file. Both
+the already-decided list and unattended matching use this `id` only. A
+finding rejected in round 1 stays settled in later rounds if the `id`
+matches. Do not accept a previously rejected `id`.
 
 **Hunk Reads (reviewer and sequential fallback):** For each relevant
 **tracked** path in the **full current** index, Read ~80 lines around
