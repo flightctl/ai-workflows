@@ -48,7 +48,9 @@ workflow.
 - No publishing (creating PRs, pushing branches) without explicit user approval.
 - No Jira modifications. This workflow is read-only with respect to Jira.
 - **No scope creep.** Do not refactor adjacent components, add features beyond the story, or "improve" code you didn't need to change. If you discover something that should be fixed, note it in the implementation report — don't fix it silently.
-- **Red-green is mandatory.** Every behavior change, in any phase, follows `../_shared/recipes/red-green.md`: a test fails for the right reason before production code changes. This includes `/validate` and `/respond` fixes and self-review gate fixes. Log each cycle in `.artifacts/ui-implement/{issue-key}/red-green.md`.
+- **Red-green is mandatory.** Every behavior change, in every phase, follows
+  `../_shared/recipes/red-green.md`. Log each cycle in
+  `.artifacts/ui-implement/{issue-key}/red-green.md`.
 - **No test shortcuts.** Do not write tests that test implementation details, mock internal component logic, or exist solely to increase coverage numbers. Every test must validate a behavioral contract through a public interface (rendered output, user events, hook return values).
 - No committing to `main` directly. Use a feature branch.
 - No force-push or destructive git operations.

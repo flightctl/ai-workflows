@@ -97,8 +97,9 @@ works.
 1. Prefer a test that forces the failing condition through ordering, timing, or
    data, so that it fails every time.
 2. If that is not possible, make the check a fixed number of repeated runs, high
-   enough that it fails reliably before the fix. Use the same number for red and
-   green, and record it with the failure count in both results.
+   enough that it fails reliably before the fix. Record the exact command or
+   commands that make up all the runs. Use the same check for red and green, and
+   record the total number of test runs and failures in both results.
 
 If repeated runs were used, state in `{EVIDENCE_FILE}` that green is strong
 evidence, not proof.

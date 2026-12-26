@@ -25,8 +25,8 @@ Systematically verify fixes and build test coverage that prevents recurrence. Yo
 - Read `.artifacts/bugfix/{issue}/red-green.md`. Every behavior the fix changes
   needs an entry whose red result shows that behavior failing, not a setup error
 - Run each listed test or check and confirm it **passes** now. For an
-  intermittent bug, match the total number of runs in the entry: run a command
-  that already repeats the test once, or repeat a single-run command
+  intermittent bug, run the recorded check in full, so that the total number of
+  test runs matches the entry
 - If the file, an entry, or a test is missing, get the red result now: follow
   "When the Code Already Exists" in `../../_shared/recipes/red-green.md` with
   `EVIDENCE_FILE` = `.artifacts/bugfix/{issue}/red-green.md`. Do not continue

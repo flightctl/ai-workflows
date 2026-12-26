@@ -40,11 +40,9 @@ artifacts and published output from this workflow.
 
 ## Hard Limits
 
-- **Red-green is mandatory.** Every behavior change, in any phase, follows
-  `../_shared/recipes/red-green.md`: a test fails for the right reason before
-  production code changes. This includes fixes from `/feedback`, `/pr`, lint,
-  and the self-review gate. No phase, retry, or unattended run may skip it.
-  Log each cycle in `.artifacts/bugfix/{issue}/red-green.md`.
+- **Red-green is mandatory.** Every behavior change, in every phase, follows
+  `../_shared/recipes/red-green.md`. Log each cycle in
+  `.artifacts/bugfix/{issue}/red-green.md`.
 - No direct commits to `main` — always use feature branches
 - No token or secret logging — use `len(token)`, redact in logs
 - No force-push, hard reset, or destructive git operations
