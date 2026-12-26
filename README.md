@@ -25,6 +25,12 @@ Reusable AI coding workflows and focused skills a team member can install global
   the issue only after confirmation.
   See [skills/report-bug/SKILL.md](skills/report-bug/SKILL.md).
 
+- **Share Session** -- Packages a conversation that went wrong into one zip for
+  whoever is helping: a plain-language summary, a readable transcript, the
+  session log, and version details. Works in Claude Code, Codex, Cursor,
+  OpenCode, and Pi, masks common secrets, and uploads nothing.
+  See [skills/share-session/SKILL.md](skills/share-session/SKILL.md).
+
 ### Workflows
 
 - **Bugfix** -- Systematic bug resolution: assess the report, reproduce, diagnose root cause, fix, test, review, document, and submit a PR. Supports iterative PR feedback and an unattended mode.
@@ -103,6 +109,8 @@ supporting references or scripts they need. The installer discovers both forms.
       SKILL.md, references/
     report-bug/
       SKILL.md, references/
+    share-session/
+      SKILL.md, references/, scripts/
 ```
 
 `git pull` updates everything instantly through the symlink.
@@ -145,6 +153,18 @@ issue, and uploading attachments each require an explicit preview and approval.
 Generated descriptions identify the skill and version. Agent/model identity is
 included only when the runtime exposes it authoritatively or configuration names
 it explicitly.
+
+### Sharing a Session That Went Wrong
+
+Open a **new** chat, so that the problem chat stays as it was, and say "share my
+previous chat". To name a specific one, add its link or ID: "use share-session to
+share my chat `<id>`". T3 Code thread links work too, on the computer that ran the
+thread. The new chat can be in a different tool.
+
+`share-session` asks up to two questions and saves a zip on your computer, usually
+on the Desktop, and tells you where it is. Send it privately to the person
+helping. Masking catches common secrets only, so treat the zip as confidential
+and keep it out of public issues. The skill needs Python 3.10 or later.
 
 ## Installation
 
@@ -197,6 +217,11 @@ cd ai-workflows
 ./install.sh codex --project /path/to/project
 ```
 
+### OpenCode and Pi
+
+Both tools read the same `.agents/skills/` folders as Codex, so use the Codex
+commands above.
+
 ### All Environments at Once
 
 ```bash
@@ -227,6 +252,7 @@ Each workflow or skill is intended for a specific project or use case:
 - **docs-handoff** -- post-delivery documentation handoff for [DOCS] Jira issues with evidence gathering and PR Remote Link enrichment
 - **gh-stack** -- managing stacked PRs with `gh stack` in any project using stacked branches
 - **report-bug** -- filing complete Jira bugs with consumer-configurable targets and templates while leaving Priority for triage
+- **share-session** -- anyone who needs to show a maintainer an AI conversation that went wrong, including non-technical users
 
 Use `--packages` to install only the named workflows or skills:
 
