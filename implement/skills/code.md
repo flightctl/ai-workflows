@@ -347,7 +347,8 @@ Look up the test commands from the **Pre-PR Checks** section of
 
 Run each test command as a separate invocation — do not chain commands.
 Fix any failures before proceeding. Record the green result in `red-green.md`.
-The task cannot be committed without both results.
+A behavior change cannot be committed without both results. Work that preserves
+behavior needs passing tests instead, as the recipe describes.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -485,7 +486,9 @@ does, verify each mapped TC ID before proceeding to commit:
    The test may use project-specific assertion mechanisms (e.g.,
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 4b), run
+   sufficient assertion depth, write the missing test (Step 4b). The
+   implementation already exists, so follow "When the Code Already
+   Exists" in `../../_shared/recipes/red-green.md`. Then run
    it (Step 4d), run the fast quality checks (Step 4e); if any check
    modified files, re-run Step 4d (same sequencing as the gate-fix
    path above). Once the required checks pass and all mutating

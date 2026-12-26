@@ -233,8 +233,8 @@ If coverage analysis reveals untested behavioral paths in new code:
 1. Write additional tests for the missing behaviors
 2. Follow the same contract-based testing standards
 3. Follow "When the Code Already Exists" in
-   `../../_shared/recipes/red-green.md`: confirm each test fails without the
-   behavior and passes with it
+   `../../_shared/recipes/red-green.md`: confirm each test of behavior the
+   story changed fails without the change and passes with it
 4. Commit following the project's commit format
 5. Re-run coverage to confirm improvement
 
@@ -392,8 +392,9 @@ has TC mappings but `testplan.md` is missing, unreadable, or malformed
      described scenario and assert the described outcomes.
    - Record the test file and test name for each TC ID.
 3. If any TC ID lacks a corresponding test:
-   - Write the missing test following contract-based testing standards, and
-     confirm it goes red and green as in the coverage step.
+   - Write the missing test following contract-based testing standards. If
+     the story changed the tested behavior, confirm red and green as in the
+     coverage step. If not, a passing test is enough.
    - Commit the test following the project's commit format.
    - Continue to Step 9 for accounting. The committed fix will be
      detected by Step 9's HEAD comparison and trigger a new pass.

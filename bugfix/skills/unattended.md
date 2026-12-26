@@ -70,7 +70,7 @@ Run these phases in order. Read each skill from the same `skills/` directory:
 | Order | Phase | Skill file | Done signal |
 |-------|-------|------------|-------------|
 | 1 | `/diagnose` | `diagnose.md` | Root cause analysis written |
-| 2 | `/fix` | `fix.md` | Red and green recorded in `red-green.md`; code and test changes in working tree; implementation notes written |
+| 2 | `/fix` | `fix.md` | Red and green from a test or other executable check recorded in `red-green.md`; changes in working tree; implementation notes written |
 | 3 | `/test` | `test.md` | All tests pass; verification report written |
 | 4 | `/review` | `review.md` | Review findings written |
 | 5 | Lint | *(see below)* | Lint passes cleanly |

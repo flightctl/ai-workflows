@@ -469,6 +469,10 @@ reviewed_candidate = null
    | MAX_ROUNDS | `{review_rounds_remaining}` |
    | CONTEXT_FILES | `.artifacts/bugfix/{issue}/root-cause.md`, `.artifacts/bugfix/{issue}/implementation-notes.md` (if they exist) |
 
+   When the gate leads you to fix a finding that changes behavior, follow
+   `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+   `.artifacts/bugfix/{issue}/red-green.md` before editing production code.
+
    Deduct the gate's reported `Rounds: {N}` from
    `review_rounds_remaining` immediately after return.
 
@@ -481,9 +485,7 @@ reviewed_candidate = null
    is both reviewed and validated. Proceed to Step 7.
 
 5. The gate made code fixes, so the reviewed candidate differs from
-   the validated one. Any fix that changed behavior needs a red-green
-   entry in `.artifacts/bugfix/{issue}/red-green.md`; if it has none,
-   follow `../../_shared/recipes/red-green.md` first. Re-run **Step 5** (validation gate) on the
+   the validated one. Re-run **Step 5** (validation gate) on the
    current working tree. After Step 5 passes, update:
    `validated_candidate = snapshot_candidate()`.
 

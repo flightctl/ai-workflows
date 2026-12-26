@@ -64,14 +64,17 @@ check. Inspection by eye is not a check.
 Run the test and read the failure.
 
 - **It fails because the behavior is missing or wrong:** this is red. The
-  failure is the test's assertion or, for a crash bug, the reported error.
-  Append the test, command, and failure message to
-  `{EVIDENCE_FILE}` now, before editing production code.
+  failure is the test's assertion, the reported error for a crash bug, or the
+  finding of another executable check, such as a schema violation. Append the
+  test, command, and failure message to `{EVIDENCE_FILE}` now, before editing
+  production code.
 - **It fails for another reason** (compile, import, setup, environment): this
   is not red. Fix the test setup, or add an empty skeleton so the test can
   run, then run it again.
 - **It passes, for a bug:** the test does not capture the bug. Correct the
-  test. If a correct test still passes, the diagnosis is wrong: return to it.
+  test. If the bug is intermittent, make the test force the failing condition
+  (ordering, timing, or data), or repeat the run enough times to see it fail.
+  If a correct test still passes, the diagnosis is wrong: return to it.
 - **It passes, for new behavior:** the behavior already exists. Do not change
   production code for it.
 
@@ -91,18 +94,24 @@ are green, and treat it as a change that preserves behavior.
 ## When the Code Already Exists
 
 If production code was written before its test (existing work, a coverage gap,
-or a mistake), a passing test proves nothing yet. Get the missing red:
+or a mistake), a passing test proves nothing yet. This is for repairs only: do
+not plan to write the code first. Get the missing red:
 
-1. Save the production change as a patch next to `{EVIDENCE_FILE}`.
-2. Undo only that change in the working tree. Do not use `git stash`,
+1. If the test does not exist, write it as in Step 1.
+2. Save the production change, without the test, as a patch next to
+   `{EVIDENCE_FILE}`.
+3. Undo only that change in the working tree. Do not use `git stash`,
    `git reset`, or a checkout that could discard other work.
-3. Run the test and confirm red, as in Step 2.
-4. Restore the change, confirm that the working tree matches its earlier
-   state, and confirm green, as in Step 3.
-5. Record the cycle with `Order: recovered`.
+4. Run the test and check for red, as in Step 2.
+5. Restore the change, whatever the result of the run, and confirm that the
+   working tree matches its earlier state. Do this before you stop, escalate,
+   or return to another phase.
+6. If the test was red, confirm green, as in Step 3, and record the cycle with
+   `Order: recovered`.
 
-Tests that pin behavior the change did not touch pass from the start. They are
-welcome extra coverage, but they do not count as a red-green cycle.
+**Coverage of unchanged behavior.** A test for behavior that the change did not
+touch passes from the start. Keep it as extra coverage. It needs no red and no
+entry in `{EVIDENCE_FILE}`, and must not be presented as a red-green cycle.
 
 ## When No Check Can Go Red
 

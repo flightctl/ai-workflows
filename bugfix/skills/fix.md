@@ -76,7 +76,8 @@ production code until the regression test has failed for the right reason.
 - Write the test from the Behavioral Contract in `root-cause.md`. If that
   file or section is missing, take the contract from the bug report. If
   `/reproduce` or `/diagnose` already left a failing test, use it.
-- If a correct test passes before the fix, the diagnosis is wrong. Stop and
+- If a correct test passes before the fix, and the recipe's check for
+  intermittent bugs does not turn it red, the diagnosis is wrong. Stop and
   return to `/diagnose`.
 - If the working tree already contains a fix, use the recipe's "When the Code
   Already Exists" section.

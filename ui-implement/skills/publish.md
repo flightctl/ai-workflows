@@ -125,6 +125,10 @@ parameters:
 | CONTEXT_FILES | `.artifacts/ui-implement/{issue-key}/01-context.md`, `.artifacts/ui-implement/{issue-key}/02-plan.md` (if they exist) |
 | SUPPLEMENTARY_CRITERIA | This is a cross-cutting review. Each sub-task was already reviewed individually. Focus on inter-task issues: (1) Inconsistencies across components (naming conventions, prop patterns, event handling style). (2) Duplicated logic that emerged across separate tasks — shared hooks or utilities that should be extracted. (3) Integration gaps between components implemented in different tasks. (4) Design system usage coherence (consistent component choices, token usage). (5) i18n key consistency (naming convention, namespace usage). Skip issues already caught per-task: individual component correctness, per-file error handling, single-task test coverage. |
 
+When the gate leads you to fix a finding that changes behavior, follow
+`../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+`.artifacts/ui-implement/{issue-key}/red-green.md` before editing production code.
+
 If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user. Do not proceed until the user decides
 how to handle them.

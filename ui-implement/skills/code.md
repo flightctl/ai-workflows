@@ -266,7 +266,8 @@ Look up the test commands from the **Pre-PR Checks** section of
 
 Run each test command as a separate invocation — do not chain commands.
 Fix any failures before proceeding. Record the green result in `red-green.md`.
-The task cannot be committed without both results.
+A behavior change cannot be committed without both results. Work that preserves
+behavior, including Task 0, needs passing tests instead, as the recipe describes.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -339,7 +340,9 @@ does, verify each mapped TC ID before proceeding to commit:
    test case. The match is behavioral, not textual — the test must
    exercise the described scenario and assert the described outcomes.
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 3b), run
+   sufficient assertion depth, write the missing test (Step 3b). The
+   implementation already exists, so follow "When the Code Already
+   Exists" in `../../_shared/recipes/red-green.md`. Then run
    it (Step 3d), run the fast quality checks (Step 3e), stage the new
    files (`git add`), re-run the review gate, then re-check.
 
