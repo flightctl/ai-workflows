@@ -605,6 +605,9 @@ class MaskerTests(unittest.TestCase):
         value = {
             "password": {"value": PLANTED, "type": "string"},
             "credentials": {"items": [{"name": "main", "data": {"pin": 1234}}]},
+            "token": {"name": PLANTED, "type": PLANTED},
+            "secret": {"secretName": "app-login"},
+            "passphrase": 0,
         }
         for masked in (share_session.Masker("").data(value), share_session.fields_only(value)):
             self.assertEqual(
@@ -612,6 +615,9 @@ class MaskerTests(unittest.TestCase):
                 {
                     "password": {"value": "[masked secret]", "type": "string"},
                     "credentials": {"items": "[masked secret]"},
+                    "token": {"name": "[masked secret]", "type": "[masked secret]"},
+                    "secret": {"secretName": "app-login"},
+                    "passphrase": "[masked secret]",
                 },
             )
 

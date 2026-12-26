@@ -67,11 +67,12 @@ SECRET_FIELD = re.compile(
     re.IGNORECASE,
 )
 
-# Fields that describe a secret, as in an API schema, and do not hold its value.
-SECRET_DETAILS = {
-    "$ref", "description", "format", "kind", "maxLength", "minLength", "name", "namespace",
-    "optional", "required", "secretName", "title", "type",
+# Fields of an API schema, which describe a secret and do not hold its value.
+SCHEMA_DETAILS = {
+    "$ref", "description", "format", "in", "maxLength", "minLength", "name", "required", "title",
+    "type",
 }
+SCHEMA_TYPES = {"array", "boolean", "integer", "null", "number", "object", "string"}
 
 
 @dataclass(frozen=True)
@@ -201,14 +202,22 @@ def is_secret_field(key: str) -> bool:
     return bool(SECRET_FIELD.match(key))
 
 
+def is_schema_detail(block: dict[str, Any], key: str) -> bool:
+    if key == "secretName":
+        return True  # Kubernetes: the name of an object that holds the secret.
+    kind = block.get("type")
+    described = isinstance(kind, str) and kind in SCHEMA_TYPES or "$ref" in block
+    return described and key in SCHEMA_DETAILS
+
+
 def removed_field(
     block: dict[str, Any], key: str, inside_secret: bool
 ) -> tuple[str, str] | None:
     """The type and replacement of a field to remove whole, or None to look inside it."""
     item = block[key]
-    if not item or isinstance(item, (bool, dict)):
+    if item in (None, "", []) or isinstance(item, (bool, dict)):
         return None
-    if is_secret_field(key) or (inside_secret and key not in SECRET_DETAILS):
+    if is_secret_field(key) or (inside_secret and not is_schema_detail(block, key)):
         return "credential", "[masked secret]"
     if isinstance(item, str) and is_media_field(block, key):
         return "image or binary data", "[removed image or binary data]"
