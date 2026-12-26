@@ -258,10 +258,10 @@ the test files before the implementation files.
 
 **Tasks that preserve behavior** (for example, a planned refactor) have
 nothing to turn red. After Step 4a, skip Step 4b: run the tests that cover the
-affected code, make the change under the Step 4c rules, and run the same tests
-again in Step 4d. If the code has no coverage, first add tests that pin its
-current behavior. If the task also changes behavior, use the full cycle for
-that part.
+affected code, make the change, and run the same tests again in Step 4d. Follow
+the numbered coding rules in Step 4c, but not its requirement for a failed test.
+If the code has no coverage, first add tests that pin its current behavior. If
+the task also changes behavior, use the full cycle for that part.
 
 #### 4a: Read Affected Files
 
@@ -353,9 +353,11 @@ Look up the test commands from the **Pre-PR Checks** section of
 2. If integration tests were written, run the integration test command
 
 Run each test command as a separate invocation — do not chain commands.
-Fix any failures before proceeding. Record the green result in `red-green.md`.
-A behavior change cannot be committed without both results. Work that preserves
-behavior needs passing tests instead, as the recipe describes.
+Fix any failures before proceeding.
+
+For a behavior change, record the green result in `red-green.md`. The change
+cannot be committed without both results. Work that preserves behavior needs
+passing tests instead, and no entry in `red-green.md`.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -496,7 +498,7 @@ does, verify each mapped TC ID before proceeding to commit:
    sufficient assertion depth, write the missing test. If this task
    changed the tested behavior, follow "When the Code Already Exists"
    in `../../_shared/recipes/red-green.md`. If not, a passing test is
-   enough. Then run
+   enough, with no entry in `red-green.md`. Then run
    it (Step 4d), run the fast quality checks (Step 4e); if any check
    modified files, re-run Step 4d (same sequencing as the gate-fix
    path above). Once the required checks pass and all mutating

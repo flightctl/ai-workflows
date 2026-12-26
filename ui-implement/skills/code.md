@@ -167,10 +167,10 @@ not follow TDD since it is infrastructure setup, not behavioral code.
 
 **Tasks that preserve behavior** (for example, a planned refactor) have
 nothing to turn red. After Step 3a, skip Step 3b: run the tests that cover the
-affected code, make the change under the Step 3c rules, and run the same tests
-again in Step 3d. If the code has no coverage, first add tests that pin its
-current behavior. If the task also changes behavior, use the full cycle for
-that part.
+affected code, make the change, and run the same tests again in Step 3d. Follow
+the numbered coding rules in Step 3c, but not its requirement for a failed test.
+If the code has no coverage, first add tests that pin its current behavior. If
+the task also changes behavior, use the full cycle for that part.
 
 #### 3a: Read Affected Files
 
@@ -272,9 +272,11 @@ Look up the test commands from the **Pre-PR Checks** section of
 2. If type checking is a separate command, run it to verify TypeScript types
 
 Run each test command as a separate invocation — do not chain commands.
-Fix any failures before proceeding. Record the green result in `red-green.md`.
-A behavior change cannot be committed without both results. Work that preserves
-behavior, including Task 0, needs passing tests instead, as the recipe describes.
+Fix any failures before proceeding.
+
+For a behavior change, record the green result in `red-green.md`. The change
+cannot be committed without both results. Work that preserves behavior,
+including Task 0, needs passing tests instead, and no entry in `red-green.md`.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -350,7 +352,7 @@ does, verify each mapped TC ID before proceeding to commit:
    sufficient assertion depth, write the missing test. If this task
    changed the tested behavior, follow "When the Code Already Exists"
    in `../../_shared/recipes/red-green.md`. If not, a passing test is
-   enough. Then run
+   enough, with no entry in `red-green.md`. Then run
    it (Step 3d), run the fast quality checks (Step 3e), stage the new
    files (`git add`), re-run the review gate, then re-check.
 
