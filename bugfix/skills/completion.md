@@ -20,8 +20,8 @@ user unless the `/start` guidance below applies.
 - **diagnose:** Recommend `/fix` when the root cause is established. Otherwise
   offer another `/diagnose` when new evidence supports a revised hypothesis,
   `/reproduce` for missing evidence, or `/assess` for an incorrect premise.
-- **fix:** Recommend `/test`. Offer `/diagnose` if implementation invalidated the
-  root-cause analysis.
+- **fix:** Recommend `/test`. Recommend `/diagnose` if the regression test passed
+  before the fix or implementation invalidated the root-cause analysis.
 - **test:** Recommend `/review` after successful validation. Offer `/document`
   or `/pr` if review is intentionally skipped; recommend `/fix` for code failures.
 - **review:** Recommend `/fix` and then `/test` when blockers remain. Otherwise

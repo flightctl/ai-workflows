@@ -12,8 +12,8 @@ and committing incrementally.
 ## Your Role
 
 Work through the plan's task breakdown, writing contract-based unit tests and
-production code for each task. Use TDD as the internal discipline: write
-tests that define the behavioral contract, then write code that satisfies
+production code for each task. Red-green TDD is mandatory: write tests that
+define the behavioral contract, see them fail, then write code that satisfies
 the contract. Commit each logical unit of work independently. After all
 tasks complete, write integration/e2e test stubs following the project's
 existing patterns (if any).
@@ -21,6 +21,7 @@ existing patterns (if any).
 ## Critical Rules
 
 - **Follow the plan.** Execute tasks in the order specified in `02-plan.md`. If you need to deviate, update the plan and note why.
+- **Red-green, always.** Read and follow `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` = `.artifacts/ui-implement/{issue-key}/red-green.md` for every behavior change, including deviations and self-review fixes. Do not edit production code until its test has failed for the right reason.
 - **Read before writing.** Before modifying any file, read it. Before writing tests for a component, read existing tests in that package.
 - **Tests validate contracts, not implementations.** Test through public interfaces only — rendered output, user interactions, hook return values. Every behavioral path reachable through the public interface needs a test case. Tests should remain valid if the implementation were rewritten.
 - **Unit tests are always required.** Test components via rendered output and user events. Test hooks via their return values and effects.
@@ -148,10 +149,12 @@ git log --oneline -5
 ### Step 3: Execute Tasks
 
 For each task in the plan, follow this cycle. **The ordering is
-intentional and must be followed: tests before implementation.** Write
-the unit tests first, verify they fail for the right reason (the
-production code doesn't exist yet), then write the implementation that
-makes them pass. Do not write the implementation first and add tests
+intentional and must be followed: tests before implementation, one behavior
+at a time.** Write one unit test, run it and see it fail for the right reason
+(the behavior doesn't exist yet), then write the implementation that makes it
+pass. Repeat Steps 3b–3d for each behavior in the task, then continue with
+Step 3e. Do not write all of the task's tests before its implementation.
+Do not write the implementation first and add tests
 after — that inverts the discipline and allows implementation details
 to shape the tests rather than the behavioral contract. If a task's
 Files section lists both test files and implementation files, always
@@ -162,6 +165,13 @@ includes Task 0 for introducing a unit test framework, execute it as
 specified in the plan (install, configure, smoke test). This task does
 not follow TDD since it is infrastructure setup, not behavioral code.
 
+**Tasks that preserve behavior** (for example, a planned refactor) have
+nothing to turn red. After Step 3a, skip Step 3b: run the tests that cover the
+affected code, make the change, and run the same tests again in Step 3d. Follow
+the numbered coding rules in Step 3c, but not its requirement for a failed test.
+If the code has no coverage, first add tests that pin its current behavior. If
+the task also changes behavior, use the full cycle for that part.
+
 #### 3a: Read Affected Files
 
 Before making any changes, read:
@@ -169,24 +179,25 @@ Before making any changes, read:
 - Existing test files in the same directory/module (to match patterns)
 - Any components, hooks, or types referenced by the task
 
-#### 3b: Write Unit Tests FIRST
+#### 3b: Write the Unit Test FIRST
 
-Write tests that define the behavioral contracts for this task:
+Write the test that defines the next behavioral contract for this task:
 
-1. **Identify contracts:** What observable behaviors does this change introduce
-   or modify? For components: what renders, what responds to user events, what
-   ARIA attributes are present. For hooks: what values are returned, what
-   side effects occur.
-2. **Write test cases:** Use the project's discovered test framework and
-   conventions (from the validation profile and neighboring tests).
-3. **Cover behavioral paths:** For each public component/hook, test every
-   meaningful input that produces distinct observable behavior. This
-   includes:
+1. **Identify contracts** (first pass only): What observable behaviors does
+   this change introduce or modify? For components: what renders, what responds
+   to user events, what ARIA attributes are present. For hooks: what values are
+   returned, what side effects occur. List them, starting with the simplest
+   end-to-end path, and revise the list as cycles teach you more. For each
+   public component/hook, include every meaningful input that produces distinct
+   observable behavior:
    - **Components:** rendering with different props, user interactions
      (click, type, keyboard), loading/error/empty states, accessibility
      attributes (roles, aria-labels, keyboard navigation)
    - **Hooks:** return values for different inputs, state transitions,
      error handling, cleanup/unmount behavior
+2. **Take the next behavior on the list.** Steps 3b–3d cover this one only.
+3. **Write its test:** Use the project's discovered test framework and
+   conventions (from the validation profile and neighboring tests).
 4. **Mock only external dependencies.** Mock API calls, router, i18n
    provider, permission context — whatever the project's patterns use. Do
    not mock internal component logic or child components (unless the
@@ -197,7 +208,7 @@ Write tests that define the behavioral contracts for this task:
    patterns.
 6. **Name tests after the contract they validate,** not after bugs
    discovered during development.
-7. **Verify tests fail for the right reason.** Run the tests before
+7. **Verify the test fails for the right reason.** Run it before
    writing the implementation. The expected failure depends on whether the
    component or module already exists:
 
@@ -217,11 +228,12 @@ Write tests that define the behavioral contracts for this task:
 
    The key principle: for new components, the red phase has two sub-steps —
    (a) confirm import failure → create minimal file → (b) confirm assertion
-   failure. For existing components, only step (b) applies.
+   failure. For existing components, only step (b) applies. Record the
+   assertion failure in `red-green.md` before starting Step 3c.
 
-#### 3c: Write Implementation (after tests exist)
+#### 3c: Write Implementation (after the test fails)
 
-Write the production code that makes the tests from 3b pass:
+Write the production code that makes the test from 3b pass, and no more:
 
 1. Follow existing component/hook patterns in the project
 2. Match naming conventions, file organization, and code style
@@ -262,7 +274,13 @@ Look up the test commands from the **Pre-PR Checks** section of
 Run each test command as a separate invocation — do not chain commands.
 Fix any failures before proceeding.
 
+For a behavior change, record the green result in `red-green.md`. The change
+cannot be committed without both results. Work that preserves behavior,
+including Task 0, needs passing tests instead, and no entry in `red-green.md`.
+
 If a test failure is ambiguous, use diagnostic failure routing (see below).
+
+If behaviors remain on the list, return to Step 3b for the next one.
 
 #### 3e: Lint and Format
 
@@ -331,7 +349,10 @@ does, verify each mapped TC ID before proceeding to commit:
    test case. The match is behavioral, not textual — the test must
    exercise the described scenario and assert the described outcomes.
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 3b), run
+   sufficient assertion depth, write the missing test. If this task
+   changed the tested behavior, follow "When the Code Already Exists"
+   in `../../_shared/recipes/red-green.md`. If not, a passing test is
+   enough, with no entry in `red-green.md`. Then run
    it (Step 3d), run the fast quality checks (Step 3e), stage the new
    files (`git add`), re-run the review gate, then re-check.
 
@@ -545,7 +566,7 @@ During implementation, you may encounter unexpected situations:
 
 | Situation | Action | Approval |
 |-----------|--------|----------|
-| Minor bug in adjacent component that blocks the story | Fix it, add a test, commit separately, note in report | Auto |
+| Minor bug in adjacent component that blocks the story | Fix it red-green, commit separately, note in report | Auto |
 | Missing i18n key for a string the design requires | Add it, note in report | Auto |
 | Missing design system component (no equivalent exists) | **Stop and ask the user** — use raw HTML or request design system addition? | Required |
 | Architectural question (new shared hook, context provider, breaking change) | **Stop and ask the user** | Required |

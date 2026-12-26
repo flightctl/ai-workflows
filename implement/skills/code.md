@@ -12,13 +12,14 @@ and committing incrementally.
 ## Your Role
 
 Work through the plan's task breakdown, writing contract-based tests and
-production code for each task. Use TDD as the internal discipline: write
-tests that define the behavioral contract, then write code that satisfies
+production code for each task. Red-green TDD is mandatory: write tests that
+define the behavioral contract, see them fail, then write code that satisfies
 the contract. Commit each logical unit of work independently.
 
 ## Critical Rules
 
 - **Follow the plan.** Execute tasks in the order specified in `02-plan.md`. If you need to deviate, update the plan and note why.
+- **Red-green, always.** Read and follow `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` = `.artifacts/implement/{issue-key}/red-green.md` for every behavior change, including deviations and self-review fixes. Do not edit production code until its test has failed for the right reason.
 - **Read before writing.** Before modifying any file, read it. Before writing tests for a package, read existing tests in that package.
 - **Tests validate contracts, not implementations.** Test through public interfaces only. Every behavioral path reachable through the public interface needs a test case. Tests should remain valid if the implementation were rewritten.
 - **Unit tests are always required. Integration tests are required when the story touches component interactions.** These are complementary — both may test the same functionality through different lenses.
@@ -244,14 +245,23 @@ Before starting any task:
      the warning for each task.
 
 For each task in the plan, follow this cycle. **The ordering is
-intentional and must be followed: tests before implementation.** Write
-the tests first, verify they fail for the right reason (the production
-code doesn't exist yet), then write the implementation that makes them
-pass. Do not write the implementation first and add tests after — that
+intentional and must be followed: tests before implementation, one behavior
+at a time.** Write one test, run it and see it fail for the right reason (the
+behavior doesn't exist yet), then write the implementation that makes it
+pass. Repeat Steps 4b–4d for each behavior in the task, then continue with
+Step 4e. Do not write all of the task's tests before its implementation.
+Do not write the implementation first and add tests after — that
 inverts the discipline and allows implementation details to shape the
 tests rather than the behavioral contract. If a task's Files section
 lists both test files and implementation files, always create or modify
 the test files before the implementation files.
+
+**Tasks that preserve behavior** (for example, a planned refactor) have
+nothing to turn red. After Step 4a, skip Step 4b: run the tests that cover the
+affected code, make the change, and run the same tests again in Step 4d. Follow
+the numbered coding rules in Step 4c, but not its requirement for a failed test.
+If the code has no coverage, first add tests that pin its current behavior. If
+the task also changes behavior, use the full cycle for that part.
 
 #### 4a: Read Affected Files
 
@@ -260,27 +270,32 @@ Before making any changes, read:
 - Existing test files in the same package (to match patterns)
 - Any interfaces or types referenced by the task
 
-#### 4b: Write Tests FIRST
+#### 4b: Write the Test FIRST
 
-Write tests that define the behavioral contracts for this task:
+Write the test that defines the next behavioral contract for this task:
 
-1. **Identify contracts:** What observable behaviors does this change introduce
-   or modify? Each behavior is a test case.
-2. **Write test cases:** Use the project's test framework and conventions
+1. **Identify contracts** (first pass only): What observable behaviors does
+   this change introduce or modify? List them, starting with the simplest
+   end-to-end path. For each public function, include every meaningful input
+   class that produces distinct observable behavior: success paths, error
+   paths, and edge cases. Revise the list as cycles teach you more.
+2. **Take the next behavior on the list.** Steps 4b–4d cover this one only.
+3. **Write its test:** Use the project's test framework and conventions
    (from the validation profile and neighboring tests).
-3. **Cover behavioral paths:** For each public function, test every
-   meaningful input class that produces distinct observable behavior. This
-   includes success paths, error paths, and edge cases.
 4. **Mock only external dependencies.** Use the project's mocking framework
    for external services, databases, or APIs. Do not mock internal logic.
 5. **For integration tests:** Use the project's existing test harness and
    helpers. Integration tests exercise real component interactions.
 6. **Name tests after the contract they validate,** not after bugs
    discovered during development.
+7. **Run the test and confirm red.** It must fail on its assertion. A
+   compile or import error is not red: add an empty skeleton (types and
+   signatures only) and run again. Record the failure in `red-green.md`
+   before starting Step 4c.
 
-#### 4c: Write Implementation (after tests exist)
+#### 4c: Write Implementation (after the test fails)
 
-Write the production code that makes the tests from 4b pass:
+Write the production code that makes the test from 4b pass, and no more:
 
 1. Follow existing code patterns in the package
 2. Match naming conventions, error handling style, and documentation patterns
@@ -340,7 +355,13 @@ Look up the test commands from the **Pre-PR Checks** section of
 Run each test command as a separate invocation — do not chain commands.
 Fix any failures before proceeding.
 
+For a behavior change, record the green result in `red-green.md`. The change
+cannot be committed without both results. Work that preserves behavior needs
+passing tests instead, and no entry in `red-green.md`.
+
 If a test failure is ambiguous, use diagnostic failure routing (see below).
+
+If behaviors remain on the list, return to Step 4b for the next one.
 
 #### 4e: Lint and Format
 
@@ -474,7 +495,10 @@ does, verify each mapped TC ID before proceeding to commit:
    The test may use project-specific assertion mechanisms (e.g.,
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 4b), run
+   sufficient assertion depth, write the missing test. If this task
+   changed the tested behavior, follow "When the Code Already Exists"
+   in `../../_shared/recipes/red-green.md`. If not, a passing test is
+   enough, with no entry in `red-green.md`. Then run
    it (Step 4d), run the fast quality checks (Step 4e); if any check
    modified files, re-run Step 4d (same sequencing as the gate-fix
    path above). Once the required checks pass and all mutating
@@ -727,8 +751,8 @@ During implementation, you may encounter unexpected situations:
 
 | Situation | Action | Approval |
 |-----------|--------|----------|
-| Minor bug in adjacent code that blocks the story | Fix it, add a test, commit separately, note in report | Auto |
-| Missing input validation at a public API boundary | Add it, add a test, commit separately, note in report | Auto |
+| Minor bug in adjacent code that blocks the story | Fix it red-green, commit separately, note in report | Auto |
+| Missing input validation at a public API boundary | Add it red-green, commit separately, note in report | Auto |
 | Architectural question (new package, schema change, breaking API) | **Stop and ask the user** | Required |
 | Story guidance contradicts current codebase state | **Stop and ask the user** | Required |
 | Implementation is significantly simpler than planned | Note in report, continue | Auto |

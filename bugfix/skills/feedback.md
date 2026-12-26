@@ -143,7 +143,7 @@ Group comments into categories:
 |----------|--------|
 | **Code change request** | Propose specific code edits |
 | **Clarification request** | Draft a reply explaining the rationale |
-| **Bug/defect identified** | Propose a fix with tests |
+| **Bug/defect identified** | Propose a failing test and the fix |
 | **Style/convention issue** | Apply the fix, acknowledge in reply |
 | **Design alternative** | Evaluate, propose a response |
 | **Technically incorrect** | Draft a respectful rebuttal citing specific code behavior, test output, or design constraints |
@@ -178,9 +178,12 @@ proceeding.**
 
 For each comment the user approved for code changes:
 
+- If the change affects behavior, read and follow
+  `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+  `.artifacts/bugfix/{issue}/red-green.md`. This is mandatory: write or update
+  the test and see it fail before editing production code
 - Make the minimal change that addresses the feedback
 - Follow the project's coding standards and conventions from `AGENTS.md`
-- If the change affects behavior, update or add tests
 - Run the affected tests to verify
 
 For comments the user approved as clarification-only (no code change),
@@ -226,6 +229,11 @@ parameters:
 | DIFF_COMMAND | `git diff HEAD` |
 | MAX_ROUNDS | `3` |
 | CONTEXT_FILES | `.artifacts/bugfix/{issue}/root-cause.md`, `.artifacts/bugfix/{issue}/implementation-notes.md` (if they exist) |
+
+Run the gate as described in "Fixes from Reviews" in
+`../../_shared/recipes/red-green.md`, with `EVIDENCE_FILE` =
+`.artifacts/bugfix/{issue}/red-green.md`: review tools report findings only,
+and a test fails before you fix a finding that changes behavior.
 
 If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user. Do not commit until the user decides how

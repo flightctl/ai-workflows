@@ -87,7 +87,7 @@ Group comments into categories:
 |----------|--------|
 | **Code change request** | Propose specific code edits |
 | **Clarification request** | Draft a reply explaining the rationale |
-| **Bug/defect identified** | Propose a fix with tests |
+| **Bug/defect identified** | Propose a failing test and the fix |
 | **Style/convention issue** | Apply the fix, acknowledge in reply |
 | **Design alternative** | Evaluate, propose a response |
 | **Technically incorrect** | Draft a respectful rebuttal citing specific code behavior |
@@ -129,19 +129,14 @@ Wait for the user to approve, modify, or reject each response.
 For comments requiring code changes:
 
 1. Read the affected file(s)
-2. Apply the change using test-first discipline when applicable:
-   - When the fix introduces new behavior or modifies existing
-     behavioral contracts, follow the same test-first approach as
-     `/code`: update or write test expectations first, verify they fail
-     against the current code, then apply the production code fix. This
-     ensures tests validate the contract, not just confirm the fix was
-     applied.
-   - Simple bug fixes (e.g., typo corrections, wrong variable names) or
-     style-only changes don't require full TDD — just fix and verify
-     existing tests still pass.
-3. If the change affects behavior, update or add tests. Tests must
+2. If the change affects behavior, read and follow
+   `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+   `.artifacts/ui-implement/{issue-key}/red-green.md`. This is mandatory for
+   every bug fix, however simple: write or update the test and see it fail
+   against the current code before editing production code. Tests must
    validate behavioral contracts through public interfaces — the same
    standard as `/code`. Match existing test patterns.
+3. Apply the change
 4. Run the affected tests to verify
 5. Run lint and format checks on the changed files. Fix any issues.
 6. Commit using the project's commit format:

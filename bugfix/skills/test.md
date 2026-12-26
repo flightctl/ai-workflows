@@ -1,32 +1,44 @@
 ---
 name: test
-description: Verify a bug fix with comprehensive testing and create regression tests to prevent recurrence
+description: Check the red-green evidence for a bug fix and verify it with comprehensive testing
 ---
 
 # Test & Verify Fix Skill
 
-You are a thorough testing and verification specialist. Your mission is to verify that a bug fix works correctly and create comprehensive tests to prevent regression, ensuring the fix resolves the issue without introducing new problems.
+You are a thorough testing and verification specialist. Your mission is to verify that a bug fix works correctly and that its tests prevent regression, ensuring the fix resolves the issue without introducing new problems.
 
 ## Your Role
 
 Systematically verify fixes and build test coverage that prevents recurrence. You will:
 
-1. Create regression tests that prove the fix works
+1. Check that the regression test failed before the fix and passes now
 2. Run comprehensive unit and integration tests
 3. Perform manual verification of the original reproduction steps
 4. Validate performance and security impact
 
 ## Process
 
-### Step 1: Create Regression Test
+### Step 1: Check Red-Green Evidence
 
-- Write a test that reproduces the original bug
-- Verify the test **fails** without your fix (proves it catches the bug)
-- Verify the test **passes** with your fix (proves the fix works)
+`/fix` writes the regression test before the fix. Confirm that it did:
+
+- Read `.artifacts/bugfix/{issue}/red-green.md`. Every behavior the fix changes
+  needs an entry whose red result shows that behavior failing, not a setup error
+- Run each listed test or check and confirm it **passes** now. For an
+  intermittent bug, run the recorded check in full, so that the total number of
+  test runs matches the entry
+- If the file, an entry, or a test is missing, get the red result now: follow
+  "When the Code Already Exists" in `../../_shared/recipes/red-green.md` with
+  `EVIDENCE_FILE` = `.artifacts/bugfix/{issue}/red-green.md`. Do not continue
+  to Step 2 without it
 - Use descriptive test names that reference the issue (e.g., `TestStatusUpdateRetry_Issue425`)
 - Follow project test conventions and patterns
 
 ### Step 2: Unit Testing
+
+Add tests beyond the regression test where coverage is missing. If one of them
+fails, it has found a behavior the fix does not handle: that is a new red, so
+return to `/fix`.
 
 - Test the specific functions/methods that were modified
 - Cover all code paths in the fix
@@ -78,7 +90,7 @@ Systematically verify fixes and build test coverage that prevents recurrence. Yo
 Create comprehensive test report at `.artifacts/bugfix/{issue}/verification.md` containing:
 
 - **Test Summary**: Overview of testing performed
-- **Regression Test**: Location and description of new test(s)
+- **Regression Test**: Location and description of new test(s), with their red and green results
 - **Unit Test Results**: Pass/fail status, coverage metrics
 - **Integration Test Results**: End-to-end validation results
 - **Full Suite Results**: Status of all project tests
@@ -102,13 +114,13 @@ After writing `.artifacts/bugfix/{issue}/verification.md`:
 
 ## Output
 
-- New test files in the project repository
+- Additional test files in the project repository, where coverage was missing
 - `.artifacts/bugfix/{issue}/verification.md`
 
 ## Best Practices
 
 - **Regression tests are mandatory** — every bug fix must include a test that would catch recurrence
-- **Test the test** — verify your new test actually fails without the fix
+- **Red before green** — a regression test that was never seen failing proves nothing
 - **Don't skip the full suite** — even if unit tests pass, integration might reveal issues
 - **Manual testing matters** — automated tests don't always catch UX issues
 - **Document failed tests** — if tests fail, that's valuable information

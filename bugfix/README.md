@@ -154,27 +154,28 @@ The Bug Fix Workflow follows this approach:
 
 - Review fix strategy from diagnosis phase
 - Create feature branch (or use one if specified)
-- Implement minimal code changes to fix the bug
+- Write a regression test and see it fail (red)
+- Implement the minimal code changes that make it pass (green)
 - Address similar patterns identified in analysis
 - Run linters and formatters
 - Document implementation choices
 
-**Output**: Modified code files + `.artifacts/bugfix/{issue}/implementation-notes.md`
+**Output**: Regression tests and modified code files + `.artifacts/bugfix/{issue}/red-green.md` and `implementation-notes.md`
 
 **When to use**: After diagnosis phase, or jump here if you already know the root cause.
 
 ### Phase 5: Test (`/test`)
 
-**Purpose**: Verify the fix and create regression tests.
+**Purpose**: Check the red-green evidence and verify the fix.
 
-- Create regression test that fails without fix, passes with fix
-- Write comprehensive unit tests for modified code
+- Confirm the regression test failed before the fix and passes now
+- Add unit tests where coverage of the modified code is missing
 - Run integration tests in realistic scenarios
 - Execute full test suite to catch side effects
 - Perform manual verification of original reproduction steps
 - Check for performance or security impacts
 
-**Output**: New test files + `.artifacts/bugfix/{issue}/verification.md`
+**Output**: Additional test files + `.artifacts/bugfix/{issue}/verification.md`
 
 **When to use**: After implementing the fix.
 
@@ -317,6 +318,7 @@ All workflow artifacts are organized in the `.artifacts/bugfix/{issue}/` directo
 ├── reproduction.md           # Bug reproduction report
 ├── root-cause.md             # Root cause analysis
 ├── implementation-notes.md   # Implementation notes
+├── red-green.md              # Failing and passing test results for each behavior
 ├── verification.md           # Test results and verification
 ├── review.md                 # Review findings and verdict
 ├── issue-update.md           # Text for issue/ticket comment
@@ -354,8 +356,8 @@ All workflow artifacts are organized in the `.artifacts/bugfix/{issue}/` directo
 
 ### Testing
 
-- Regression tests are mandatory — every fix must include a test
-- Test the test — verify it fails without the fix
+- Red-green is mandatory — every fix starts with a test that fails on the bug
+- This applies to review feedback and unattended runs too; if no check can fail, the workflow stops
 - Run the full test suite, not just new tests
 - Manual verification matters
 
