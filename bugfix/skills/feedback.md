@@ -230,9 +230,10 @@ parameters:
 | MAX_ROUNDS | `3` |
 | CONTEXT_FILES | `.artifacts/bugfix/{issue}/root-cause.md`, `.artifacts/bugfix/{issue}/implementation-notes.md` (if they exist) |
 
-When the gate leads you to fix a finding that changes behavior, follow
-`../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
-`.artifacts/bugfix/{issue}/red-green.md` before editing production code.
+Run the gate as described in "Fixes from Reviews" in
+`../../_shared/recipes/red-green.md`, with `EVIDENCE_FILE` =
+`.artifacts/bugfix/{issue}/red-green.md`: review tools report findings only,
+and a test fails before you fix a finding that changes behavior.
 
 If the gate reports FLAG (unfixed CRITICAL or HIGH findings), stop and
 present the findings to the user. Do not commit until the user decides how

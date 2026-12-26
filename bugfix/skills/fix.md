@@ -76,8 +76,9 @@ production code until the regression test has failed for the right reason.
 - Write the test from the Behavioral Contract in `root-cause.md`. If that
   file or section is missing, take the contract from the bug report. If
   `/reproduce` or `/diagnose` already left a failing test, use it.
-- If a correct test passes before the fix, and the recipe's check for
-  intermittent bugs does not turn it red, the diagnosis is wrong. Stop and
+- If the bug is intermittent, follow the recipe's "Intermittent Bugs" section
+  for both red and green.
+- If a correct test passes before the fix, the diagnosis is wrong. Stop and
   return to `/diagnose`.
 - If the working tree already contains a fix, use the recipe's "When the Code
   Already Exists" section.
@@ -137,7 +138,8 @@ Create `.artifacts/bugfix/{issue}/implementation-notes.md` containing:
 
 ## Output
 
-- **Test files**: Regression tests in working tree
+- **Regression test**: Test files in working tree, or the existing executable
+  check named in the red-green evidence when the recipe allows one
 - **Modified code files**: Bug fix implementation in working tree
 - **Red-green evidence**: `.artifacts/bugfix/{issue}/red-green.md`
 - **Implementation notes**: `.artifacts/bugfix/{issue}/implementation-notes.md`

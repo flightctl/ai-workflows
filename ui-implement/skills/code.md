@@ -165,6 +165,13 @@ includes Task 0 for introducing a unit test framework, execute it as
 specified in the plan (install, configure, smoke test). This task does
 not follow TDD since it is infrastructure setup, not behavioral code.
 
+**Tasks that preserve behavior** (for example, a planned refactor) have
+nothing to turn red. After Step 3a, skip Step 3b: run the tests that cover the
+affected code, make the change under the Step 3c rules, and run the same tests
+again in Step 3d. If the code has no coverage, first add tests that pin its
+current behavior. If the task also changes behavior, use the full cycle for
+that part.
+
 #### 3a: Read Affected Files
 
 Before making any changes, read:
@@ -340,9 +347,10 @@ does, verify each mapped TC ID before proceeding to commit:
    test case. The match is behavioral, not textual — the test must
    exercise the described scenario and assert the described outcomes.
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 3b). The
-   implementation already exists, so follow "When the Code Already
-   Exists" in `../../_shared/recipes/red-green.md`. Then run
+   sufficient assertion depth, write the missing test. If this task
+   changed the tested behavior, follow "When the Code Already Exists"
+   in `../../_shared/recipes/red-green.md`. If not, a passing test is
+   enough. Then run
    it (Step 3d), run the fast quality checks (Step 3e), stage the new
    files (`git add`), re-run the review gate, then re-check.
 

@@ -256,6 +256,13 @@ tests rather than the behavioral contract. If a task's Files section
 lists both test files and implementation files, always create or modify
 the test files before the implementation files.
 
+**Tasks that preserve behavior** (for example, a planned refactor) have
+nothing to turn red. After Step 4a, skip Step 4b: run the tests that cover the
+affected code, make the change under the Step 4c rules, and run the same tests
+again in Step 4d. If the code has no coverage, first add tests that pin its
+current behavior. If the task also changes behavior, use the full cycle for
+that part.
+
 #### 4a: Read Affected Files
 
 Before making any changes, read:
@@ -486,9 +493,10 @@ does, verify each mapped TC ID before proceeding to commit:
    The test may use project-specific assertion mechanisms (e.g.,
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
-   sufficient assertion depth, write the missing test (Step 4b). The
-   implementation already exists, so follow "When the Code Already
-   Exists" in `../../_shared/recipes/red-green.md`. Then run
+   sufficient assertion depth, write the missing test. If this task
+   changed the tested behavior, follow "When the Code Already Exists"
+   in `../../_shared/recipes/red-green.md`. If not, a passing test is
+   enough. Then run
    it (Step 4d), run the fast quality checks (Step 4e); if any check
    modified files, re-run Step 4d (same sequencing as the gate-fix
    path above). Once the required checks pass and all mutating

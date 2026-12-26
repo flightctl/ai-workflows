@@ -72,24 +72,43 @@ Run the test and read the failure.
   is not red. Fix the test setup, or add an empty skeleton so the test can
   run, then run it again.
 - **It passes, for a bug:** the test does not capture the bug. Correct the
-  test. If the bug is intermittent, make the test force the failing condition
-  (ordering, timing, or data), or repeat the run enough times to see it fail.
-  If a correct test still passes, the diagnosis is wrong: return to it.
+  test. If a correct test still passes, the diagnosis is wrong: return to it.
+  For an intermittent bug, first follow "Intermittent Bugs" below.
 - **It passes, for new behavior:** the behavior already exists. Do not change
   production code for it.
 
 ### Step 3: Green
 
 Write the minimal production code that makes the test pass. Do not add code for
-behavior that no test covers yet. Run the same
-command, then the tests for the affected package. Append the result to
-`{EVIDENCE_FILE}`.
+behavior that no test covers yet. Run the same command, then the tests for the
+affected package. Append the result to `{EVIDENCE_FILE}`.
 
 Do not weaken, skip, or rewrite the test to get to green. If the test itself
 is wrong, undo the production change, correct the test, and repeat Step 2.
 
 Do not refactor inside the cycle. Leave cleanup for review, after all cycles
 are green, and treat it as a change that preserves behavior.
+
+## Intermittent Bugs
+
+One passing run proves neither that the diagnosis is wrong nor that the fix
+works.
+
+1. Prefer a test that forces the failing condition through ordering, timing, or
+   data, so that it fails every time.
+2. If that is not possible, make the check a fixed number of repeated runs, high
+   enough that it fails reliably before the fix. Use the same number for red and
+   green, and record it with the failure count in both results.
+
+If repeated runs were used, state in `{EVIDENCE_FILE}` that green is strong
+evidence, not proof.
+
+## Fixes from Reviews
+
+Run review tools and reviewers in findings-only mode, so that they report
+problems and do not edit code. If a tool cannot do that, use the review gate's
+subagent or inline review instead. Then fix each finding that changes behavior
+with its own red-green cycle.
 
 ## When the Code Already Exists
 
