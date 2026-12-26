@@ -481,7 +481,9 @@ reviewed_candidate = null
    is both reviewed and validated. Proceed to Step 7.
 
 5. The gate made code fixes, so the reviewed candidate differs from
-   the validated one. Re-run **Step 5** (validation gate) on the
+   the validated one. Any fix that changed behavior needs a red-green
+   entry in `.artifacts/bugfix/{issue}/red-green.md`; if it has none,
+   follow `../../_shared/recipes/red-green.md` first. Re-run **Step 5** (validation gate) on the
    current working tree. After Step 5 passes, update:
    `validated_candidate = snapshot_candidate()`.
 

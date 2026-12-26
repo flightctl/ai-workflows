@@ -1,6 +1,6 @@
 ---
 name: bugfix:test
-description: "Verify the fix and create regression tests"
+description: "Check the red-green evidence and verify the fix"
 ---
 # /test
 

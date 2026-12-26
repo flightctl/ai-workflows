@@ -28,8 +28,8 @@ Present the bugfix workflow phases to the user. Use the table below exactly:
 | `/assess`     | Structured assessment with source-code context         | You have a bug report, issue URL, or vague description   |
 | `/reproduce`  | Confirm the bug exists with minimal reproduction     | You already understand the bug and want to reproduce it  |
 | `/diagnose`   | Trace root cause through code and history            | You can reproduce it and need to find the cause          |
-| `/fix`        | Implement the minimal code change                    | You already know the root cause                          |
-| `/test`       | Write regression tests and verify the fix            | You have a fix and need to verify it                     |
+| `/fix`        | Write a failing test, then the minimal fix           | You already know the root cause                          |
+| `/test`       | Check red-green evidence and verify the fix          | You have a fix and need to verify it                     |
 | `/review`     | Critically evaluate the fix and tests *(optional)*   | You want a second opinion before submitting              |
 | `/document`   | Release notes, changelog, PR description             | Fix is verified and you need documentation               |
 | `/pr`         | Push branch and create a draft pull request          | Everything is ready to submit                            |
