@@ -117,8 +117,8 @@ used it for this step.
 | Answer | When | What to do |
 |---|---|---|
 | Yes | A line is wrong, missing, unclear or contradicts another, and it leads to what happened without anything special about this user | Continue with [issue.md](issue.md) |
-| No | Local setup, access, the network, the AI tool itself, another repository's skill, or an agent that ignored a clear instruction once | Explain the cause and what the user can do now. File nothing |
-| Unsure | The evidence is incomplete, or fits more than one cause | Say what is missing. File nothing, and offer the zip |
+| No | Local setup, access, the network, the AI tool itself, another repository's skill, or an agent that ignored a clear instruction once | Explain the cause and what the user can do now. File nothing, and offer [the private zip](private-zip.md) |
+| Unsure | The evidence is incomplete, or fits more than one cause | Say what is missing. File nothing, and offer [the private zip](private-zip.md) |
 
 A missing instruction counts only when the workflow promises the result, or when
 its absence would cause the same problem for others. A preference about style or
