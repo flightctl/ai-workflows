@@ -333,5 +333,5 @@ When a workflow or simple skill invokes commands that could affect shared system
 - **Git operations**: Always verify with `git status` before destructive operations
 - **PR/MR creation**: Confirm branch and base before pushing
 - **Jira writes**: cve-fix `/close`, design `/sync`, ui-design `/sync`, sizing `/apply`, `report-bug`, and `docs-handoff` may write to Jira; all require explicit approval. `report-bug` may create only the fully previewed issue and approved follow-up links/attachments. `docs-handoff` may add only approved PR Remote Links and eligible metadata to the target DOCS issue
-- **GitHub issue writes**: `report-workflow-problem` may create one issue, or comment on a matching one, in the public `flightctl/ai-workflows` repository; it requires explicit approval of the exact text and never attaches the chat
+- **GitHub issue writes**: `report-workflow-problem` may create one issue, or comment on a matching one, in the public `flightctl/ai-workflows` repository; one run posts at most one of them, chosen by the user; it requires explicit approval of the exact text and destination, and never attaches the chat
 - **Documentation changes**: Run Vale validation before applying changes to repository files

@@ -181,7 +181,8 @@ chat `<link or ID>`", then describe what went wrong. The skill reads that chat a
 compares it with the workflow's instructions.
 
 - If others would hit the same problem, it drafts a GitHub issue for this
-  repository, or a comment on an existing one. You see the exact text first.
+  repository, or a comment on an existing one. You see the exact text and where it
+  goes first. It posts one at most; if there are several drafts, you choose.
 - If it is already fixed, it tells you to update.
 - If the cause is local or unclear, it explains that and files nothing.
 

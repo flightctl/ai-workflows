@@ -65,8 +65,8 @@ gh api repos/flightctl/ai-workflows/compare/<fix>...<session commit> --jq .statu
 
 ## Draft
 
-Write one issue per cause. Put problems together only when the same lines need the
-fix. Give the user a verdict on every problem they described, including those that
+Write one draft per cause. Put problems together only when the same lines need the
+fix. Only one draft can be posted, as "Preview and post" explains. Give the user a verdict on every problem they described, including those that
 you do not file.
 
 Follow [the shared content rules](../../../_shared/content-rules.md). Describe
@@ -128,17 +128,26 @@ possible, keep the report private: post nothing, and offer the zip.
 
 ## Preview and post
 
-Ask these one after the other, since the answer to the first changes the text:
+Post at most one new issue or one comment. Go through these one at a time, since
+each answer changes what comes next:
 
 1. Tell the user, in plain words, what you found and why it affects others. Ask
    whether to save [the private zip](private-zip.md), and save it if they agree.
-2. Show the complete title and text, say that it will be public under their GitHub
-   account, and ask whether you may post it.
+2. If there is more than one draft, list them, each with where it would go. Let the
+   user choose one, or none. Do not post the others: offer their text for the user
+   to keep.
+3. Show all of this together, then ask whether you may post it:
+   - **What it is:** a new issue, or a comment on an existing one.
+   - **Where it goes:** the repository `flightctl/ai-workflows` for a new issue, or
+     the number, title and link of the exact issue for a comment.
+   - **The full text**, with the title for a new issue.
+   - That it will be public under their GitHub account.
 
-Approval covers only the text shown. After any other change, show it again and
-ask again. Silence, or approval of the zip, is not approval to post.
+Approval covers only what was shown. If the kind, the destination or the text
+changes, show all of it again and ask again. Silence, choosing a draft, or approval
+of the zip is not approval to post.
 
-Post once, from a file, so that the text stays exactly as approved:
+Post once, to the approved place, from a file, so that the text stays as approved:
 
 ```bash
 gh issue create --repo flightctl/ai-workflows --title "<title>" --body-file <file>
