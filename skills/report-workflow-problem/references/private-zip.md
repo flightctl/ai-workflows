@@ -1,7 +1,15 @@
 # The Private Zip
 
 Offer this whatever the outcome, also when nothing is general or nothing will be
-posted. The zip holds the masked chat, for the user to send to the maintainers.
+posted. Before asking, tell the user:
+
+- **What is in it:** the masked chat with its logs, details of the tool and
+  computer, and a short summary of what you found. Say in a sentence or two what
+  the summary will say.
+- **Where it goes:** a file on their own computer, normally on the Desktop, or in
+  Downloads or the home folder if that does not work. Nothing is sent.
+- **What it is for:** they can send it privately to the maintainers.
+
 If the user does not want it, skip to "Clean up".
 
 ## Save it

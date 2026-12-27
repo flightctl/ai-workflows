@@ -183,6 +183,8 @@ compares it with the workflow's instructions.
 - If others would hit the same problem, it drafts a GitHub issue for this
   repository, or a comment on an existing one. You see the exact text and where it
   goes first. It posts one at most; if there are several drafts, you choose.
+- If an open issue already covers it and your chat adds nothing new, or an open pull
+  request fixes it, it gives you the link instead of a draft.
 - If it is already fixed, it tells you to update.
 - If the cause is local or unclear, it explains that and files nothing.
 
