@@ -605,7 +605,8 @@ class MaskerTests(unittest.TestCase):
         value = {
             "password": {"value": PLANTED, "type": "string"},
             "credentials": {"items": [{"name": "main", "data": {"pin": 1234}}]},
-            "token": {"name": PLANTED, "type": PLANTED},
+            "token": {"name": PLANTED, "type": PLANTED, "$ref": PLANTED},
+            "api_key": {"type": "string", "name": PLANTED, "description": PLANTED},
             "secret": {"secretName": "app-login"},
             "passphrase": 0,
         }
@@ -615,7 +616,12 @@ class MaskerTests(unittest.TestCase):
                 {
                     "password": {"value": "[masked secret]", "type": "string"},
                     "credentials": {"items": "[masked secret]"},
-                    "token": {"name": "[masked secret]", "type": "[masked secret]"},
+                    "token": dict.fromkeys(("name", "type", "$ref"), "[masked secret]"),
+                    "api_key": {
+                        "type": "string",
+                        "name": "[masked secret]",
+                        "description": "[masked secret]",
+                    },
                     "secret": {"secretName": "app-login"},
                     "passphrase": "[masked secret]",
                 },
@@ -703,6 +709,21 @@ class TranscriptTests(unittest.TestCase):
             conversation.add({"message": {"role": "assistant", "content": [block]}})
             self.assertNotIn(PLANTED, conversation.render())
             self.assertFalse(masker.counts)
+
+    def test_secrets_after_an_escape_are_masked(self):
+        secrets = (f"ghp_{'a1' * 12}", f"Bearer {PLANTED}", f"Cookie: {PLANTED}", "janedoe")
+        for secret in secrets:
+            for space in ("\n", "\t", "\r\n", "\x01"):
+                command = {"command": f"echo{space}{secret}"}
+                for arguments in (command, json.dumps(command)):
+                    masker = share_session.Masker("janedoe")
+                    conversation = share_session.Transcript("pi", masker)
+                    block = {"type": "toolCall", "name": "bash", "arguments": arguments}
+                    record = {"message": {"role": "assistant", "content": [block]}}
+                    conversation.add(record)
+                    raw = share_session.dump_record("pi", record, masker)
+                    for output in (conversation.render(), raw):
+                        self.assertNotIn(secret.split()[-1], output, (space, arguments))
 
     def test_login_that_matches_a_field_name(self):
         conversation = share_session.Transcript("pi", share_session.Masker("message"))

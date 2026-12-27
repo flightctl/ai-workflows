@@ -67,8 +67,10 @@ Allow the command two minutes, since very long conversations can take about one.
 The zip goes to the Desktop, then Downloads, then the home folder, whichever is
 the first that works. If a sandbox blocks all three, request permission to write
 there, or pass `--out <folder>` with a folder the user chooses outside any Git
-repository. The output is JSON with the zip's `path`, its `files`, the count of
-`redactions` by type, and any `warnings`.
+repository. The output is JSON with the zip's `path`, its `files`, the
+`redactions` by type, and any `warnings`. For Codex, read each redaction count as
+"at least": the zip can hold two copies of the chat, and text that is in both is
+not counted twice.
 
 The zip contains:
 

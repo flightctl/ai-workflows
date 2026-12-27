@@ -67,12 +67,13 @@ SECRET_FIELD = re.compile(
     re.IGNORECASE,
 )
 
-# Fields of an API schema, which describe a secret and do not hold its value.
-SCHEMA_DETAILS = {
-    "$ref", "description", "format", "in", "maxLength", "minLength", "name", "required", "title",
-    "type",
-}
+# Values of "type" in an API schema, which describe a secret and do not hold it.
 SCHEMA_TYPES = {"array", "boolean", "integer", "null", "number", "object", "string"}
+
+
+# Where a word starts. Text inside JSON can have an escape, such as \n, right before it.
+AFTER_ESCAPE = r"(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})"
+START = rf"(?:\b|{AFTER_ESCAPE})"
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,7 @@ RULES = (
     Rule(
         "credential",
         re.compile(
-            r"\b(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{16,}"
+            START + r"(?:sk-[\w-]{16,}|gh[pousr]_\w{16,}|github_pat_\w{16,}|glpat-[\w-]{16,}"
             r"|xox[a-z]-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}"
             r"|ya29\.[\w-]{16,}|ATATT[\w=-]{16,}|npm_\w{20,}|hf_\w{20,}|figd_[\w-]{16,}"
             r"|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)"
@@ -116,7 +117,7 @@ RULES = (
     ),
     Rule(
         "credential",
-        re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9+/=._~-]{12,}", re.IGNORECASE),
+        re.compile(START + r"(bearer|basic)\s+[A-Za-z0-9+/=._~-]{12,}", re.IGNORECASE),
         r"\1 [masked secret]",
         ("bearer", "basic"),
     ),
@@ -124,7 +125,7 @@ RULES = (
         "credential",
         # The name can be a quoted key, also inside JSON that is itself quoted.
         re.compile(
-            r"\b((?:(?:set-)?cookie(?:\\*[\"'])?|authorization\\*[\"'])\s*:\s*(?:\\*[\"'])?)"
+            START + r"((?:(?:set-)?cookie(?:\\*[\"'])?|authorization\\*[\"'])\s*:\s*(?:\\*[\"'])?)"
             r"(?!\[masked|(?:bearer|basic)\s)[^\r\n\"'\\]+",
             re.IGNORECASE,
         ),
@@ -183,7 +184,7 @@ def login_rule(name: str) -> Rule | None:
     words = [re.escape(word) for word in re.split(r"[^A-Za-z0-9]+", name) if word]
     if not words:
         return None
-    pattern = rf"(?<![A-Za-z0-9]){'[^A-Za-z0-9]'.join(words)}(?![A-Za-z0-9])"
+    pattern = rf"(?:(?<![A-Za-z0-9])|{AFTER_ESCAPE}){'[^A-Za-z0-9]'.join(words)}(?![A-Za-z0-9])"
     return Rule(
         "user name", re.compile(pattern, re.IGNORECASE), "[user]", (words[0].lower(),)
     )
@@ -202,12 +203,11 @@ def is_secret_field(key: str) -> bool:
     return bool(SECRET_FIELD.match(key))
 
 
-def is_schema_detail(block: dict[str, Any], key: str) -> bool:
+def describes_secret(key: str, item: Any) -> bool:
+    """Whether a field below a secret name is known not to hold the secret itself."""
     if key == "secretName":
         return True  # Kubernetes: the name of an object that holds the secret.
-    kind = block.get("type")
-    described = isinstance(kind, str) and kind in SCHEMA_TYPES or "$ref" in block
-    return described and key in SCHEMA_DETAILS
+    return key == "type" and isinstance(item, str) and item in SCHEMA_TYPES
 
 
 def removed_field(
@@ -217,7 +217,7 @@ def removed_field(
     item = block[key]
     if item in (None, "", []) or isinstance(item, (bool, dict)):
         return None
-    if is_secret_field(key) or (inside_secret and not is_schema_detail(block, key)):
+    if is_secret_field(key) or (inside_secret and not describes_secret(key, item)):
         return "credential", "[masked secret]"
     if isinstance(item, str) and is_media_field(block, key):
         return "image or binary data", "[removed image or binary data]"
@@ -1129,7 +1129,7 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
                 raise ShareError("The session log is empty.")
             if thread:
                 # It can hold output that the log does not. Most text is in both, so
-                # keep the higher count of each type instead of adding them up.
+                # keep the higher count of each type, as a lower bound, instead of a sum.
                 log_counts, masker.counts = masker.counts, Counter()
                 write_lines(archive, "raw/codex-thread.json", [dump_record(tool, thread, masker)])
                 masker.counts |= log_counts
