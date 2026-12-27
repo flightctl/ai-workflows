@@ -2,14 +2,17 @@
 
 ## The session script
 
-This skill uses the script of the share-session skill. The installer links the
-whole repository, so it is there even when only this skill was selected:
+This skill uses the script of the share-session skill. Its path, relative to this
+file's folder, is:
 
-```bash
-python3 ~/.ai-workflows/skills/share-session/scripts/share_session.py
+```text
+../../share-session/scripts/share_session.py
 ```
 
-It needs Python 3.10 or later, and is `{script}` below. Read
+If that does not resolve, use the same file under `~/.ai-workflows/skills/`. The
+installer links the whole repository there, even when only this skill was selected.
+
+The script needs Python 3.10 or later, and is `{script}` below. Read
 [collecting.md](../../share-session/references/collecting.md) for finding a chat
 by link, ID or list, and for what to do when the script fails. If the script is
 missing, ask the user to update ai-workflows, and stop.
@@ -95,16 +98,20 @@ ai-workflows package has the same fault. Packages sometimes move here from
 another repository. In that case judge the published copy by reading it, and say
 in the report that the session ran a different copy.
 
-Then find the version that ran, using the time of the problem. The records in
-`raw/` have timestamps, except in Cursor:
+Then find the version that the chat **loaded**. An agent keeps using the
+instructions it read, even if the repository is updated before the problem
+happens. So find where the chat read the file, and use the time of that record,
+not of the problem. The records in `raw/` have timestamps, except in Cursor:
 
 ```bash
 git -C ~/.ai-workflows rev-parse "HEAD@{<date and time>}"
 git -C ~/.ai-workflows show <commit>:<path of the file>
 ```
 
-Git warns when its history does not go back that far. The version is then
-unknown, unless the chat itself shows it.
+Check it against the text that the chat read, when `raw/` has it: the text decides.
+The version is unknown when the chat does not show when or what it read, when the
+two do not match any commit, or when Git warns that its history does not go back
+that far.
 
 ## Decide whether it is general
 
