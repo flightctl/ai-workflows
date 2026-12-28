@@ -5,7 +5,9 @@ description: Save the problem chat as a private, masked zip at a path the user a
 
 # Share
 
-Save one zip that the user can send to whoever helps them. The skill never sends it.
+Save one zip with the raw data, which the user can send to whoever helps them. The
+workflow never sends it. When reporting a problem this step is optional: if the user does
+not want it, continue without it.
 
 ## Step 1: Agree on what is saved, and where
 
@@ -14,7 +16,7 @@ name. Before asking, tell the user:
 
 - **What is in it:** the masked chat with its logs, details of the tool and computer,
   and a short summary. Say in a sentence or two what the summary will say.
-- **Where it goes:** the full path of the file on their own computer. The skill does not
+- **Where it goes:** the full path of the file on their own computer. The workflow does not
   send it, but a cloud service that syncs that folder would.
 - **What it is for:** they can send it privately to the person helping.
 
@@ -33,9 +35,7 @@ Write `{ws}/summary.md` with `../templates/summary.md`. Base it on `01-chat.md` 
 the end of the chat, as printed by `python3 "{script}" show --session '<session id>'`.
 The maintainer has the log for the rest.
 
-For a report, start with the line `Reference: {ref}`. If `02-findings.md` exists, add the
-verdicts from it. If the draft phase ran, add the draft text or why nothing was drafted.
-The zip can be saved before either of them.
+For a report, start with the line `Reference: {ref}`, which the issue mentions too.
 
 ## Step 3: Save the zip
 

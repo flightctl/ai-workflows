@@ -2,10 +2,10 @@
 name: share-session
 version: 0.1.0
 description: >-
-  Turns a chat that went wrong into a private zip for a maintainer, or into a
-  suggested GitHub issue for a problem in an ai-workflows workflow. Use when a user
-  wants to share, export or send a chat, or to report a problem with a workflow.
-  Activated by commands: /collect, /share, /investigate, /draft, /publish.
+  Saves a chat that went wrong as a private zip for a maintainer, and can describe a
+  problem in an ai-workflows workflow as a GitHub issue. Use when a user wants to
+  share, export or send a chat, or to report a problem with a workflow.
+  Activated by commands: /collect, /share, /draft, /publish.
 ---
 # Share Session Workflow
 

@@ -4,8 +4,9 @@ For when a chat with an AI assistant went wrong. It does one of two things:
 
 - **Share the chat:** saves it as one private, masked zip that you can send to whoever
   is helping you.
-- **Report a problem:** checks whether one of these workflows caused it, and suggests a
-  GitHub issue if others would hit it too.
+- **Report a problem:** describes a problem with one of these workflows as a GitHub
+  issue, and saves the chat for the maintainers if you allow it. You only say what went
+  wrong; finding the cause is their job.
 
 You don't need to be technical, and you don't need to type commands: answer in your own
 words and the assistant runs the steps.
@@ -26,9 +27,8 @@ in a different tool. T3 Code thread links work too, on the computer that ran the
 ```mermaid
 flowchart LR
   collect --> share
-  collect --> investigate --> draft --> publish
-  investigate -.-> share
-  draft -.-> share
+  collect --> draft --> publish
+  share -. to report a problem .-> draft
 ```
 
 The assistant stops after each step and asks before the next one. If you prefer
@@ -39,19 +39,12 @@ or `/share-session-collect <link or ID>` in Cursor. The other steps work the sam
 |------|--------------|
 | `/collect` | Finds the chat, and asks what you were trying to do and what went wrong if that isn't clear |
 | `/share` | Shows what the zip will contain and the exact path, and saves it only there once you agree |
-| `/investigate` | Reads the chat and compares it with the workflow's own instructions. It never runs the failed workflow again |
-| `/draft` | Searches existing issues and pull requests, then drafts a new issue or a comment |
-| `/publish` | Shows the exact text and where it goes, and posts it only after you approve. One post at most for each chat |
+| `/draft` | Checks whether the problem was already reported, then describes it as a new issue or a comment |
+| `/publish` | Shows the exact text and where it goes, and posts it only after you approve. One post at most for each report |
 
-To share a chat, only the first two steps run. Sharing never leads to an issue.
-
-When reporting a problem:
-
-- If an open issue already covers it and your chat adds nothing new, or an open pull
-  request fixes it, you get the link instead of a draft.
-- If it is already fixed, you are told to update.
-- If the cause is local or unclear, nothing is drafted, and you can still save the zip
-  for a maintainer.
+To share a chat, only the first two steps run. Sharing never leads to an issue. When
+reporting a problem, `/share` is optional. If the problem was already reported and your
+chat adds nothing new, you get the link instead of a draft.
 
 For bugs in your own product, use `report-bug` instead.
 
@@ -67,8 +60,7 @@ For bugs in your own product, use `report-bug` instead.
 
 ## Files
 
-Notes, the masked copy that the assistant reads, and drafts are kept in
-`.artifacts/share-session/{reference}/`. The masked copy is deleted at the end.
+Notes and drafts are kept in `.artifacts/share-session/{reference}/`.
 
 ## Prerequisites
 

@@ -77,7 +77,7 @@ Reusable AI coding workflows and focused skills a team member can install global
 - **Sizing** -- Pre-cycle Feature sizing: ingest Features from Jira (single or batch by Fix Version), assess against a T-shirt size rubric (XS–XXL) with per-team effort breakdowns (DEV, QE, UX, UI, DOCS), and write results back to Jira.
   See [sizing/README.md](sizing/README.md).
 
-- **Share Session** -- For a chat that went wrong: save it as a private, masked zip for whoever is helping, or investigate the problem and suggest a GitHub issue if one of these workflows caused it and others would hit it too. Works with chats from Claude Code, Codex, Cursor, OpenCode, and Pi.
+- **Share Session** -- For a chat that went wrong: save it as a private, masked zip for whoever is helping, and describe a problem with one of these workflows as a GitHub issue. Works with chats from Claude Code, Codex, Cursor, OpenCode, and Pi.
   See [share-session/README.md](share-session/README.md).
 
 - **Skill Reviewer** -- Meta-workflow that audits AI skill directories against eight quality dimensions.

@@ -22,8 +22,7 @@ Do this instead:
 3. Stop. If no entry matches, give the line without an ID; the new chat can offer a
    list.
 
-Continue here only to share the chat, and only when the user says they cannot or do
-not want to open a new one. Never investigate a report here.
+Continue here only when the user says they cannot or do not want to open a new one.
 
 ## Step 2: Find the problem chat
 
@@ -72,7 +71,7 @@ exact error.
 - Does the user want to **share the chat** or **report a problem** with a workflow?
   Most requests already say.
 - What were they trying to do, and what went wrong? Accept "I don't know". There can be
-  several problems.
+  several problems. Do not ask them for the cause.
 
 ## Step 5: Save the workspace
 

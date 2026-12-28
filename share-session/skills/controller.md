@@ -11,11 +11,9 @@ description: Dispatches the share-session phases and recommends the next one.
    user wanted and what went wrong.
 2. **Share** (`/share`), `share.md`: save the chat as a private, masked zip at a path
    the user approves.
-3. **Investigate** (`/investigate`), `investigate.md`: compare the chat with the
-   workflow's own instructions, and decide whether others would hit the problem.
-4. **Draft** (`/draft`), `draft.md`: search existing issues, and draft a new issue or
-   a comment. Also changes a draft after feedback.
-5. **Publish** (`/publish`), `publish.md`: post the draft the user chose, after they
+3. **Draft** (`/draft`), `draft.md`: describe the problem as a new issue, or as a
+   comment on an issue that already covers it. Also changes a draft after feedback.
+4. **Publish** (`/publish`), `publish.md`: post the draft the user chose, after they
    approve its exact text and place.
 
 ## Workspace
@@ -29,10 +27,8 @@ Python 3.10 or later.
 |------|------------|---------|
 | `01-chat.md` | collect | The chat, the request, and the problems in the user's words |
 | `summary.md` | share | The summary that goes into the zip |
-| `chat/` | investigate | A masked copy of the chat, for reading |
-| `02-findings.md` | investigate | The cause and the verdict for each problem |
-| `03-issue-{n}.md` | draft | One draft per cause |
-| `04-published.md` | publish | The link to what was posted |
+| `02-issue-{n}.md` | draft | One draft for each problem |
+| `03-published.md` | publish | The link to what was posted |
 
 The files are private. Create the workspace with `mkdir -p -m 700`. In a Git
 repository, first run `git check-ignore -q .artifacts/share-session/x`. If it fails,
@@ -55,27 +51,24 @@ there first. Tell the user that later phases must then run in this chat.
 ## What to recommend
 
 ```text
-collect -> share                                          (share a chat)
-collect -> investigate -> draft -> publish                (report a problem)
-                 |__________|_________|-> share           (the zip is always offered)
+collect -> share                                (share a chat)
+collect -> [share] -> draft -> publish          (report a problem)
 ```
 
 | After | Recommend |
 |-------|-----------|
-| Collect, to share a chat | `/share`. Do not suggest investigating |
-| Collect, to report a problem | `/investigate` |
-| Investigate: general problem | `/draft`. Mention that the private zip is available too |
-| Investigate: not general, or unsure | `/share`, so that a maintainer can look at the chat |
-| Draft | `/share` first if the user wants the zip, since the issue can then mention it. Then `/publish` |
-| Draft: nothing to post | `/share`, if they still want a maintainer to look |
-| Publish | `/share` if there is no zip yet and the user wants one. Otherwise done |
-| Share, during a report | The next phase of the report that is still open |
+| Collect, to share a chat | `/share`. Do not suggest an issue |
+| Collect, to report a problem | `/share`: ask whether they allow saving the chat, to send it to the maintainers privately. If not, `/draft` |
+| Share, to share a chat | Done |
+| Share, to report a problem | `/draft` |
+| Draft | `/publish`, or another `/draft` round for changes |
+| Draft: already reported | Done. If the zip was saved, it can help with that issue |
+| Publish | Done. If the zip was saved, remind the user to send it privately |
 
-Ask in plain words, such as "Shall I look into what went wrong?". A "yes" to that
-question starts the phase. It never counts as approval for a path or a public text that
-the user has not seen.
+Ask in plain words, such as "May I save a copy of that chat for the maintainers?". A
+"yes" starts the phase. It never counts as approval for a path or a public text that the
+user has not seen.
 
 ## When the user is done
 
-Delete `chat/` from the workspace, also when they stop halfway, since it is a copy of
-a private conversation. Tell them where the rest is, and delete that too if they ask.
+Tell them where the workspace is, and delete it if they ask.
