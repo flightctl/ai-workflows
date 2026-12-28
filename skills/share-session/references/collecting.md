@@ -63,7 +63,11 @@ python3 scripts/share_session.py save-path
 
 This prints the exact `path` it suggests, in Downloads or the home folder, and
 saves nothing. Show the user that full path and ask whether to save the zip there.
-They can choose another folder, outside any Git repository.
+They can choose another folder, outside any Git repository. Then add the file name,
+show the full path again, and ask for approval of that.
+
+Exit code 2 here means that neither folder can be used, because it is synced or not
+writable. Ask the user to choose a folder that is not synced.
 
 Syncing can upload the zip before the user decides to share it. The script refuses
 folders it knows are synced, such as OneDrive, but cannot recognize every service.
@@ -99,7 +103,8 @@ The zip contains:
 
 ## If it fails
 
-Exit code 2 means the session could not be found or read; the message says why.
+Exit code 2 means that the session could not be found or read, or that the zip could
+not be saved; the message says which. If saving failed, agree on another path.
 Explain it in plain words and offer the nearest alternative, such as choosing
 from the list. If Python is missing or the tool keeps no log, say that the full
 log could not be collected and give the user the summary text to send instead.

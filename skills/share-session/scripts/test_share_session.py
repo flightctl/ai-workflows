@@ -801,6 +801,25 @@ class SavePathTests(HomeTest):
                 self.assertIn("synced", message)
         self.assertEqual(list(self.home.rglob("*.zip")), [])
 
+    def test_similar_names_are_not_synced_folders(self):
+        for name in ("OneDriveFan", "onedriveuser", "dropboxes"):
+            self.assertFalse(share_session.is_synced(self.home / name), name)
+        for name in ("Dropbox", "Dropbox (Work)", "OneDrive - Example", "iCloudDrive"):
+            self.assertTrue(share_session.is_synced(self.home / name), name)
+
+    def test_cancelling_leaves_nothing_behind(self):
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE)
+        with mock.patch.object(share_session, "add_extra_logs", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.bundle("claude", "abc")
+        self.assertEqual(list((self.home / "Desktop").iterdir()), [])
+        self.assertEqual(self.bundle("claude", "abc")[0], 0)
+
+    def test_no_copy_is_written_outside_the_approved_path(self):
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE)
+        with mock.patch.object(tempfile, "mkdtemp", side_effect=AssertionError("staged")):
+            self.assertEqual(self.bundle("claude", "abc")[0], 0)
+
     def test_needs_a_path(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             share_session.main(["bundle", "--session", "abc", "--summary-file", "x"])

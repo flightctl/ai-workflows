@@ -47,10 +47,11 @@ from urllib.parse import unquote
 
 TOOLS = ("claude", "codex", "cursor", "opencode", "pi")
 TOOL_OUTPUT_LIMIT = 2000
-# How the folders of common cloud services start, in lower case.
-SYNCED_FOLDERS = (
-    "onedrive", "dropbox", "google drive", "googledrive", "my drive", "icloud",
-    "mobile documents", "cloudstorage", "nextcloud", "owncloud",
+# Folder names of common cloud services, also with a suffix such as "OneDrive - Company".
+SYNCED_FOLDER = re.compile(
+    r"(?:onedrive|dropbox|google ?drive|my drive|icloud ?(?:drive)?|mobile documents|"
+    r"cloudstorage|nextcloud|owncloud)(?![a-z0-9])",
+    re.IGNORECASE,
 )
 ONEDRIVE_VARIABLES = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
 TITLE_LIMIT = 160
@@ -1067,7 +1068,7 @@ def add_extra_logs(archive: zipfile.ZipFile, session: Session, masker: Masker) -
 def is_synced(folder: Path) -> bool:
     """Tell whether a cloud service is known to copy this folder off the computer."""
     folder = folder.resolve()
-    if any(part.lower().startswith(SYNCED_FOLDERS) for part in folder.parts):
+    if any(SYNCED_FOLDER.match(part) for part in folder.parts):
         return True
     roots = [os.environ.get(name) for name in ONEDRIVE_VARIABLES]
     return any(folder.is_relative_to(Path(root).resolve()) for root in roots if root)
@@ -1097,7 +1098,9 @@ def output_path(out: str, tool: str) -> Path:
     return target
 
 
-def save_copy(source: Path, target: Path) -> None:
+@contextlib.contextmanager
+def new_zip(target: Path) -> Iterator[zipfile.ZipFile]:
+    """Write straight to the approved path, and leave nothing there if it fails."""
     try:
         descriptor = os.open(
             target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
@@ -1105,11 +1108,12 @@ def save_copy(source: Path, target: Path) -> None:
     except OSError as error:
         raise ShareError(f"The zip could not be saved: {error}") from error
     try:
-        with os.fdopen(descriptor, "wb") as output, source.open("rb") as content:
-            shutil.copyfileobj(content, output)
-    except OSError as error:
+        with os.fdopen(descriptor, "wb") as output:
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+                yield archive
+    except BaseException:  # Also when the user cancels.
         target.unlink(missing_ok=True)
-        raise ShareError(f"The zip could not be saved: {error}") from error
+        raise
 
 
 def show(tool: str | None, wanted: str) -> str:
@@ -1150,48 +1154,45 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str) -> dict[s
             yield dump_record(tool, record, masker)
 
     suffix = ".json" if session.path is None else session.path.suffix
-    with tempfile.TemporaryDirectory(prefix="share-session-") as temporary:
-        draft = Path(temporary) / "session.zip"
-        with zipfile.ZipFile(draft, "w", zipfile.ZIP_DEFLATED) as archive:
-            if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
-                raise ShareError("The session log is empty.")
-            if thread:
-                # It can hold output that the log does not. Most text is in both, so
-                # keep the higher count of each type, as a lower bound, instead of a sum.
-                log_counts, masker.counts = masker.counts, Counter()
-                write_lines(archive, "raw/codex-thread.json", [dump_record(tool, thread, masker)])
-                masker.counts |= log_counts
-            warnings = add_extra_logs(archive, session, masker)
-            if session.note:
-                warnings.append(session.note)
-            if not conversation.has_user:
-                warnings.append(
-                    "No user messages were recognized, so transcript.md may be incomplete. "
-                    "The log in raw/ is still included."
-                )
-            if tool == "cursor":
-                warnings.append("Cursor does not save tool results, models or versions in its logs.")
-            updated = datetime.fromtimestamp(session.updated).astimezone()
-            environment = {
-                "tool": tool,
-                "session_id": session.id,
-                "transcript_source": "codex app-server" if thread else "session log",
-                "last_updated": updated.isoformat("T", "seconds"),
-                "models": list(versions.models),
-                "tool_versions": list(versions.versions),
-                "operating_system": platform.platform(),
-                "ai_workflows": ai_workflows_info(Path(__file__).resolve().parents[3]),
-                "warnings": warnings,
-            }
-            archive.writestr("summary.md", masker.text(summary) + "\n")
-            archive.writestr(
-                "transcript.md", conversation.render().encode("utf-8", errors="replace")
+    with new_zip(target) as archive:
+        if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
+            raise ShareError("The session log is empty.")
+        if thread:
+            # It can hold output that the log does not. Most text is in both, so
+            # keep the higher count of each type, as a lower bound, instead of a sum.
+            log_counts, masker.counts = masker.counts, Counter()
+            write_lines(archive, "raw/codex-thread.json", [dump_record(tool, thread, masker)])
+            masker.counts |= log_counts
+        warnings = add_extra_logs(archive, session, masker)
+        if session.note:
+            warnings.append(session.note)
+        if not conversation.has_user:
+            warnings.append(
+                "No user messages were recognized, so transcript.md may be incomplete. "
+                "The log in raw/ is still included."
             )
-            archive.writestr(
-                "environment.json", json.dumps(masker.data(environment), indent=2) + "\n"
-            )
-            files = archive.namelist()
-        save_copy(draft, target)
+        if tool == "cursor":
+            warnings.append("Cursor does not save tool results, models or versions in its logs.")
+        updated = datetime.fromtimestamp(session.updated).astimezone()
+        environment = {
+            "tool": tool,
+            "session_id": session.id,
+            "transcript_source": "codex app-server" if thread else "session log",
+            "last_updated": updated.isoformat("T", "seconds"),
+            "models": list(versions.models),
+            "tool_versions": list(versions.versions),
+            "operating_system": platform.platform(),
+            "ai_workflows": ai_workflows_info(Path(__file__).resolve().parents[3]),
+            "warnings": warnings,
+        }
+        archive.writestr("summary.md", masker.text(summary) + "\n")
+        archive.writestr(
+            "transcript.md", conversation.render().encode("utf-8", errors="replace")
+        )
+        archive.writestr(
+            "environment.json", json.dumps(masker.data(environment), indent=2) + "\n"
+        )
+        files = archive.namelist()
     return {
         "path": str(target.resolve()),
         "size_kb": max(1, target.stat().st_size // 1024),

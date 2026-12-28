@@ -21,7 +21,8 @@ technical: use plain words, and run every command yourself.
    wrong? Accept "I don't know".
 4. Show the exact path where the zip will be saved, and get the user's approval.
 5. Write the summary from [references/summary.md](references/summary.md) to a
-   temporary file, create the zip, then delete the temporary file.
+   temporary file and create the zip. Delete the temporary file at the end, also
+   when no zip was saved.
 6. Tell the user where the zip is, and pass on the privacy note.
 
 **Boundaries:** The zip stays on the user's computer; the user sends it. Package
