@@ -135,7 +135,7 @@ each answer changes what comes next:
 
 1. Tell the user, in plain words, what you found and why it affects others. Ask
    whether to save [the private zip](private-zip.md), after saying what is in it
-   and where it goes, and save it if they agree.
+   and showing its exact path, and save it only there if they agree.
 2. If there is more than one draft, list them, each with where it would go. Let the
    user choose one, or none. Do not post the others: offer their text for the user
    to keep.
