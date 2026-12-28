@@ -49,4 +49,7 @@ Say what changed. Show it in full, as the user decides from this whether to publ
 - **The full text**, with the title for a new issue.
 - That publishing makes it public under their GitHub account, without another question.
 
+Right after showing it, copy the file to `{ws}/shown/` under the same name. `/publish` posts
+only a draft that is the same as that copy.
+
 Then return to the controller for the next step.

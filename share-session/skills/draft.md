@@ -25,11 +25,12 @@ Use one or two words at a time, because every word must match:
 
 ```bash
 gh search issues --repo flightctl/ai-workflows --state open "<words>" \
-  --limit 30 --json number,title,url
+  --limit 100 --json number,title,url
 ```
 
 Without `gh`, the same search works without signing in:
-`https://api.github.com/search/issues?q=repo:flightctl/ai-workflows+is:issue+is:open+<words>`.
+`https://api.github.com/search/issues?per_page=100&q=repo:flightctl/ai-workflows+is:issue+is:open+<words>`.
+If a search returns 100 results, there may be more: narrow it with another word.
 
 Read the likely matches. If one describes the same problem, show it to the user and ask
 whether it is theirs. If so, draft a comment only when this case adds something new, and
@@ -61,5 +62,8 @@ Show it in full, as the user decides from this whether to publish:
   number, title and link of the exact issue for a comment.
 - **The full text**, with the title for a new issue.
 - That publishing makes it public under their GitHub account, without another question.
+
+Right after showing it, copy the file to `{ws}/shown/` under the same name. `/publish` posts
+only a draft that is the same as that copy.
 
 Then return to the controller for the next step.

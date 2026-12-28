@@ -5,13 +5,20 @@ description: Post the draft that the user has seen.
 
 # Publish
 
-Post at most one new issue or one comment for this report. If `{ws}/03-published.md`
-exists, one was already posted: give the user what it says, and stop.
+Post at most one new issue or one comment for this report.
 
 Starting this phase is the user's approval to post the draft that `/draft` or `/revise`
 showed them. Do not ask for it again.
 
-## Step 1: Pick the draft
+## Step 1: Check for an earlier attempt
+
+If `{ws}/03-published.md` exists:
+
+- **It has a link:** the report was already posted. Give the user the link, and stop.
+- **It says "Pending":** an earlier attempt did not finish, so its result is unknown.
+  Look for it as Step 4 explains. Go on only when it is confirmed that nothing was posted.
+
+## Step 2: Pick the draft
 
 With one `{ws}/02-issue-<n>.md`, use it. With several, use the one that the user named, or
 ask which one. Do not post the others: offer their text for the user to keep. Without a
@@ -22,27 +29,43 @@ can edit it directly. The sentence about the private log belongs in it only if
 `{ws}/01-chat.md` says that the zip was saved. If anything has to change, post nothing:
 say what is wrong, recommend `/revise`, and stop.
 
-## Step 2: Post it
+Then compare it with what the user last saw:
 
-Post once, to the place in the first two lines of the draft, from a file with exactly the
-text below them:
+```bash
+cmp "{ws}/02-issue-<n>.md" "{ws}/shown/02-issue-<n>.md"
+```
+
+If they differ, or there is no copy, post nothing. Show the draft as `/revise` does, with
+its place and full text, update the copy, and stop. The user can then start `/publish`
+again.
+
+## Step 3: Post it
+
+If you have no GitHub access, do not try. Say that nothing was posted, and give the user
+the text.
+
+First write `{ws}/03-published.md` with "Pending", the time, the title, and where it goes.
+Then post once, to the place in the first two lines of the draft, from a file with exactly
+the text below them:
 
 ```bash
 gh issue create --repo flightctl/ai-workflows --title "<title>" --body-file <file>
 gh issue comment <number> --repo flightctl/ai-workflows --body-file <file>
 ```
 
-If you have no GitHub access, do not try. Say that nothing was posted, and give the user
-the text.
+Replace the content of `03-published.md` with the link. If GitHub clearly refused the post,
+delete the file and tell the user why.
 
-If the result is unclear, for example after a timeout, it may still have been posted.
-Look for a new issue by the user with the same title, or for a comment by the user with
-the same text on that issue. Try again only when you have confirmed that it is not there.
-If you cannot check, tell the user that you do not know whether it was posted, and where
-to look.
+## Step 4: If the result is unclear
 
-Write the link to `{ws}/03-published.md`, or "Unknown" and the place to look when you
-could not check.
+After a timeout or an interrupted attempt, it may still have been posted. Look on GitHub
+for an issue by the user with the same title and text, or for a comment by the user with the
+same text on that issue.
+
+- **Found:** write its link to `03-published.md`, and give it to the user.
+- **Confirmed that it is not there:** delete `03-published.md`. You can try again.
+- **Cannot check:** leave the file as it is. Tell the user that you do not know whether it
+  was posted, and where to look. The next `/publish` checks again.
 
 ## When this phase is done
 

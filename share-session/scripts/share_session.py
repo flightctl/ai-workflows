@@ -102,12 +102,15 @@ def quoted_value() -> str:
     them than the opening one is part of the value.
     """
     options = []
-    for n in (0, 1, 3, 7):
-        quote = f"(?P=q{n})"
-        escaped = rf"\\{{{2 * n + 2}}}|\\{{{n + 1}}}{quote}"
-        options.append(
-            rf"(?P<q{n}>\\{{{n}}}[\"'])(?:{escaped}|(?!{escaped}|{quote}).)+{quote}"
-        )
+    # First on one line. Then across lines, with a limit in case the quote never ends.
+    for name, any_character, length in (("q", ".", "+"), ("m", r"[\s\S]", "{1,4000}")):
+        for n in (0, 1, 3, 7):
+            quote = f"(?P={name}{n})"
+            escaped = rf"\\{{{2 * n + 2}}}|\\{{{n + 1}}}{quote}"
+            options.append(
+                rf"(?P<{name}{n}>\\{{{n}}}[\"'])"
+                rf"(?:{escaped}|(?!{escaped}|{quote}){any_character}){length}{quote}"
+            )
     # Otherwise, end at the first matching quote.
     options.append(r"(?P<q>\\*[\"'])(?:(?!(?P=q)).)+(?P=q)")
     return "(?:" + "|".join(options) + ")"

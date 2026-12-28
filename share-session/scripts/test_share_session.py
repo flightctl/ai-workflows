@@ -853,6 +853,16 @@ class QuotedSecretTests(unittest.TestCase):
         for value in ("'hunter2 very hidden'", '"hunter2 very hidden"', r"hunter2\ very\ hidden"):
             self.check(f"login --password {value} run-it", ("hunter2", "hidden"), ("run-it",))
 
+    def test_quoted_secrets_across_lines(self):
+        for command in (
+            'PASSWORD="hunter2\n very hidden" run-it',
+            "login --password 'hunter2\n very hidden' run-it",
+            'PASSWORD="hunter2\\" x\n very hidden" run-it',
+        ):
+            self.check(command, ("hunter2", "hidden"), ("run-it",))
+        text = 'password="unfinished\n' + "a line\n" * 2000 + 'a "word"'
+        self.assertIn("a line", share_session.Masker("janedoe").text(text))
+
     def test_registry_logins(self):
         encoded = "amFuZTpodW50ZXIyLXZlcnk="
         config = json.dumps({"auths": {"registry.example.com": {"auth": encoded}}})
@@ -893,6 +903,7 @@ class QuotedSecretBundleTests(HomeTest):
         r'login --password "hunter2\" very hidden" run-it',
         r"login --password hunter2\ very\ hidden run-it",
         r'PASSWORD="hunter2\" very hidden" run-it',
+        'PASSWORD="hunter2\n very hidden" run-it',
     )
 
     def check(self, tool, path, session, records):

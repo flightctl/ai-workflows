@@ -30,13 +30,17 @@ Python 3.10 or later.
 | `01-chat.md` | ingest | The chat, the request, and the problems in the user's words |
 | `summary.md` | share | The summary that goes into the zip |
 | `02-issue-{n}.md` | draft, revise | One draft for each problem |
-| `03-published.md` | publish | The link to what was posted |
+| `shown/02-issue-{n}.md` | draft, revise, publish | A copy of the draft as the user last saw it |
+| `03-published.md` | publish | The attempt to post, then the link to what was posted |
 
 The files are private. Create the workspace with `mkdir -p -m 700`. In a Git
 repository, first run `git check-ignore -q .artifacts/share-session/x`. If it fails,
-add `.artifacts/` to the file that `git rev-parse --git-path info/exclude` names. Use a
-new folder from `mktemp -d` as the workspace instead when the current folder is synced
-to a cloud service or cannot be written to. If a workspace already exists, move its files
+add `.artifacts/` to the file that `git rev-parse --git-path info/exclude` names, and run
+the check again, since a rule in the repository can override it. Write nothing private
+before the check passes.
+
+Use a new folder from `mktemp -d` as the workspace instead when that check still fails, or
+when the current folder is synced to a cloud service or cannot be written to. If a workspace already exists, move its files
 there first. Tell the user that later phases must then run in this chat.
 
 ## Executing a phase
