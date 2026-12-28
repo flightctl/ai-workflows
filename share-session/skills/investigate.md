@@ -16,13 +16,13 @@ have different causes and answers.
 If `{ws}/chat/` does not exist yet, make a masked copy to read:
 
 ```bash
-python3 {script} bundle --session "<link or id>" \
+python3 "{script}" bundle --session '<session id>' \
   --summary-file "{ws}/01-chat.md" --out "{ws}/chat.zip"
 python3 -m zipfile -e "{ws}/chat.zip" "{ws}/chat"
 ```
 
-Then delete `chat.zip`. If the script says that the folder is synced, use a temporary
-workspace as the controller describes.
+Then delete `chat.zip`. If the script says that the folder is synced, move to a
+temporary workspace as the controller describes, and retry there.
 
 - `transcript.md` has the whole conversation, with long tool output shortened.
 - `raw/` has the full tool output, and the logs of any subagents.
@@ -120,6 +120,8 @@ Write `{ws}/02-findings.md`, with one section per problem:
 - **Version the session loaded:** <package version and commit, or "unknown">
 - **What the user can do now:** <or "Nothing">
 ```
+
+If an earlier `03-issue-<n>.md` covers a problem that is no longer "general", delete it.
 
 ## When this phase is done
 

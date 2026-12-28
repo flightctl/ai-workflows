@@ -6,7 +6,7 @@ description: Post the draft the user chose, after they approve its exact text an
 # Publish
 
 Post at most one new issue or one comment for this chat. If `{ws}/04-published.md`
-exists, one was already posted: give the user that link, and stop.
+exists, one was already posted: give the user what it says, and stop.
 
 ## Step 1: Choose the draft
 
@@ -40,10 +40,17 @@ gh issue create --repo flightctl/ai-workflows --title "<title>" --body-file <fil
 gh issue comment <number> --repo flightctl/ai-workflows --body-file <file>
 ```
 
-If the result is unclear, look for the issue before trying again. Without GitHub
-access, say that nothing was posted, and give the user the text.
+If you have no GitHub access, do not try. Say that nothing was posted, and give the user
+the text.
 
-Write the link to `{ws}/04-published.md`.
+If the result is unclear, for example after a timeout, it may still have been posted.
+Look for a new issue by the user with the same title, or for a comment by the user with
+the same text on that issue. Try again only when you have confirmed that it is not there.
+If you cannot check, tell the user that you do not know whether it was posted, and where
+to look.
+
+Write the link to `{ws}/04-published.md`, or "Unknown" and the place to look when you
+could not check.
 
 ## When this phase is done
 

@@ -38,8 +38,8 @@ The files are private. Create the workspace with `mkdir -p -m 700`. In a Git
 repository, first run `git check-ignore -q .artifacts/share-session/x`. If it fails,
 add `.artifacts/` to the file that `git rev-parse --git-path info/exclude` names. Use a
 new folder from `mktemp -d` as the workspace instead when the current folder is synced
-to a cloud service or cannot be written to, and tell the user that later phases must
-then run in this chat.
+to a cloud service or cannot be written to. If a workspace already exists, move its files
+there first. Tell the user that later phases must then run in this chat.
 
 ## Executing a phase
 

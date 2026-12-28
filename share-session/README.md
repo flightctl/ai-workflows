@@ -31,7 +31,9 @@ flowchart LR
   draft -.-> share
 ```
 
-The assistant stops after each step and asks before the next one.
+The assistant stops after each step and asks before the next one. If you prefer
+commands, use the installed name: `/share-session:collect <link or ID>` in Claude Code,
+or `/share-session-collect <link or ID>` in Cursor. The other steps work the same way.
 
 | Step | What happens |
 |------|--------------|
@@ -71,5 +73,6 @@ Notes, the masked copy that the assistant reads, and drafts are kept in
 ## Prerequisites
 
 - Python 3.10 or later
+- For OpenCode chats: the `opencode` command, which the script uses to read them
 - For searching and posting issues: `gh`, or another GitHub integration that you are
   signed in to

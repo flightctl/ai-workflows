@@ -4,7 +4,7 @@
 Usage:
   share_session.py list   [--tool TOOL] [--limit N]
   share_session.py show   [--tool TOOL] --session SESSION
-  share_session.py save-path
+  share_session.py save-path [--tool TOOL] --session SESSION
   share_session.py bundle [--tool TOOL] --session SESSION --summary-file FILE
                           --out PATH
 
@@ -13,7 +13,8 @@ SESSION is an ID, or any link, path or command that contains one, including a
 T3 Code thread link.
 PATH is the exact .zip file to create, or a folder. The zip is saved there or
 not at all, and never in a folder known to be synced to a cloud service.
-"save-path" suggests one without saving anything.
+"save-path" suggests one without saving anything, or null if no folder is suitable, and
+names the session.
 "show" prints the masked end of a conversation; the other commands print JSON.
 Nothing is uploaded, and the original session files are only read.
 
@@ -38,7 +39,7 @@ import tempfile
 import threading
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -69,9 +70,11 @@ class ShareError(Exception):
 
 SECRET_WORD = (
     r"(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|"
-    r"private[_-]?key|secret[_-]?key|credentials?)"
+    r"private[_-]?key|secret[_-]?key|credentials?|docker[_-]?auth[_-]?config)"
 )
-SECRET_HINTS = ("pass", "secret", "token", "key", "credential")
+SECRET_HINTS = ("pass", "secret", "token", "key", "credential", "docker")
+# The user and password of a container registry, in the "auth" field of its config.
+REGISTRY_LOGIN = r"[A-Za-z0-9+/=_-]{12,}"
 SECRET_FIELD = re.compile(
     rf"(?:^|.*[_-])(?:{SECRET_WORD}|authorization|cookie|set-cookie)$"
     r"|.*(?:Token|Secret|Password|ApiKey|AccessKey|PrivateKey)$|^apikey$",
@@ -87,15 +90,41 @@ AFTER_ESCAPE = r"(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})"
 START = rf"(?:\b|{AFTER_ESCAPE})"
 
 
+def quoted_value() -> str:
+    """Match a quoted value, also when it is inside JSON text once, twice or three times.
+
+    Each time, the backslashes before a quote grow from n to 2n + 1. A quote with more of
+    them than the opening one is part of the value.
+    """
+    options = []
+    for n in (0, 1, 3, 7):
+        quote = f"(?P=q{n})"
+        escaped = rf"\\{{{2 * n + 2}}}|\\{{{n + 1}}}{quote}"
+        options.append(
+            rf"(?P<q{n}>\\{{{n}}}[\"'])(?:{escaped}|(?!{escaped}|{quote}).)+{quote}"
+        )
+    # Otherwise, end at the first matching quote.
+    options.append(r"(?P<q>\\*[\"'])(?:(?!(?P=q)).)+(?P=q)")
+    return "(?:" + "|".join(options) + ")"
+
+
+def mask_value(match: re.Match[str]) -> str:
+    """Keep the name in the first group, and the quotes around the value."""
+    quote = next((q for q in match.groupdict().values() if q), "")
+    return f"{match[1]}{quote}[masked secret]{quote}"
+
+
 @dataclass(frozen=True)
 class Rule:
     label: str
     pattern: re.Pattern[str]
-    replacement: str
+    replacement: str | Callable[[re.Match[str]], str]
     # Lowercase text of which at least one must be present; saves most scans.
     hints: tuple[str, ...]
 
 
+WINDOWS_USERS = r"\b[A-Za-z]:(?:\\+|/)Users(?:\\+|/)"
+FOLDER_WORD = r"[^/\\\s\"'`:<>|]+"
 RULES = (
     Rule(
         "private key",
@@ -153,19 +182,27 @@ RULES = (
         "credential",
         re.compile(
             rf"({SECRET_WORD}(?:\\*[\"'])?\s*(?:=|:)\s*)"
-            r"(?!\[masked)(?:(\\*[\"'])(?:(?!\2).)+\2|[^\s\"'\\,;&)}\]]{6,})",
+            rf"(?!\[masked)(?:{quoted_value()}|[^\s\"'\\,;&)}}\]]{{6,}})",
             re.IGNORECASE,
         ),
-        r"\1\2[masked secret]\2",
+        mask_value,
         SECRET_HINTS,
     ),
     Rule(
         "credential",
         re.compile(
-            rf"(--(?:[\w-]*-)?{SECRET_WORD}\s+)(?!\[masked|-)[^\s\"'\\]+", re.IGNORECASE
+            rf"(--(?:[\w-]*-)?{SECRET_WORD}\s+)(?!\[masked|-)"
+            rf"(?:{quoted_value()}|(?:\\+[ ]|[^\s\"'\\])+)",
+            re.IGNORECASE,
         ),
-        r"\1[masked secret]",
+        mask_value,
         SECRET_HINTS,
+    ),
+    Rule(
+        "credential",
+        re.compile(rf"((\\*[\"'])auth\2\s*:\s*\2){REGISTRY_LOGIN}(?=\2)"),
+        r"\1[masked secret]",
+        ("auth",),
     ),
     Rule(
         "email address",
@@ -173,11 +210,19 @@ RULES = (
         "[masked email]",
         ("@",),
     ),
+    # User folders. These rules come last, so that the login name is masked before them.
     Rule(
         "user name",
+        # On Windows the name can have spaces, when a folder follows it.
         re.compile(
-            r"((?:/home/|/Users/|\b[A-Za-z]:(?:\\+|/)Users(?:\\+|/)))(?!\[)[^/\\\s\"'`:<>|]+"
+            rf"({WINDOWS_USERS})(?!\[){FOLDER_WORD}(?:[ ]{FOLDER_WORD}){{1,3}}(?=[\\/])"
         ),
+        r"\1[user]",
+        ("users",),
+    ),
+    Rule(
+        "user name",
+        re.compile(rf"(/home/|/Users/|{WINDOWS_USERS})(?!\[){FOLDER_WORD}"),
         r"\1[user]",
         ("/home/", "users"),
     ),
@@ -230,6 +275,8 @@ def removed_field(
         return None
     if is_secret_field(key) or (inside_secret and not describes_secret(key, item)):
         return "credential", "[masked secret]"
+    if key == "auth" and isinstance(item, str) and re.fullmatch(REGISTRY_LOGIN, item):
+        return "credential", "[masked secret]"
     if isinstance(item, str) and is_media_field(block, key):
         return "image or binary data", "[removed image or binary data]"
     return None
@@ -241,7 +288,7 @@ class Masker:
     def __init__(self, login: str | None = None) -> None:
         self.counts: Counter[str] = Counter()
         extra = login_rule(Path.home().name if login is None else login)
-        self.rules = (*RULES, extra) if extra else RULES
+        self.rules = (*RULES[:-2], extra, *RULES[-2:]) if extra else RULES
         # Logs repeat the same long strings many times.
         self.cache: dict[str, tuple[str, Counter[str]]] = {}
         self.cache_size = 0
@@ -1078,12 +1125,12 @@ def zip_name(prefix: str = "ai-session") -> str:
     return f"{prefix}-{datetime.now():%Y%m%d-%H%M%S}.zip"
 
 
-def suggest_path() -> Path:
+def suggest_path() -> Path | None:
     # Not the Desktop: OneDrive and iCloud often sync it.
     for folder in (Path.home() / "Downloads", Path.home()):
         if folder.is_dir() and os.access(folder, os.W_OK) and not is_synced(folder):
             return folder.resolve() / zip_name()
-    raise ShareError("No suitable folder was found. Ask the user to choose one.")
+    return None
 
 
 def output_path(out: str, tool: str) -> Path:
@@ -1208,20 +1255,26 @@ def main(argv: list[str] | None = None) -> int:
     list_parser = commands.add_parser("list", help="show recent sessions")
     list_parser.add_argument("--limit", type=int, default=10)
     show_parser = commands.add_parser("show", help="print the end of a conversation")
-    commands.add_parser("save-path", help="suggest where to save the zip")
+    path_parser = commands.add_parser("save-path", help="suggest where to save the zip")
     bundle_parser = commands.add_parser("bundle", help="create the zip")
     bundle_parser.add_argument("--summary-file", required=True)
     bundle_parser.add_argument("--out", required=True, help="the zip to create, or its folder")
-    for command in (show_parser, bundle_parser):
+    for command in (show_parser, path_parser, bundle_parser):
         command.add_argument("--session", required=True, help="ID, or a link that contains it")
-    for command in (list_parser, show_parser, bundle_parser):
+    for command in (list_parser, show_parser, path_parser, bundle_parser):
         command.add_argument("--tool", choices=TOOLS, help="search one tool only")
     args = parser.parse_args(argv)
     try:
         if args.command == "list":
             result: Any = list_sessions(args.tool, args.limit)
         elif args.command == "save-path":
-            result = {"path": str(suggest_path())}
+            session, path = pick_session(args.tool, args.session), suggest_path()
+            result = {
+                "path": str(path) if path else None,
+                "tool": session.tool,
+                "session_id": session.id,
+                "note": session.note,
+            }
         elif args.command == "show":
             print(show(args.tool, args.session))
             return 0
@@ -1234,5 +1287,12 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def stop(*_: object) -> None:
+    sys.exit(143)  # An ordinary exit, so that new_zip removes an unfinished zip.
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, stop)
     sys.exit(main())

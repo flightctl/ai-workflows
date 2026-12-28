@@ -6,8 +6,10 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -519,6 +521,9 @@ class T3CodeTests(HomeTest):
         _, result = self.share(self.link(self.THREAD))
         self.assertIn("ai-session-codex", result["path"])
         self.assertIn("Earlier: claude abc.", result["warnings"][0])
+        _, result = self.run_script("save-path", "--session", self.link(self.THREAD))
+        self.assertEqual(result["session_id"], UUID)
+        self.assertIn("Earlier: claude abc.", result["note"])
 
     def test_problems_are_explained(self):
         self.add("empty", "codex", None)
@@ -749,7 +754,8 @@ class TranscriptTests(unittest.TestCase):
 
 class SavePathTests(HomeTest):
     def suggested(self):
-        code, result = self.run_script("save-path")
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE)
+        code, result = self.run_script("save-path", "--session", "abc")
         self.assertEqual(code, 0, result)
         return Path(result["path"])
 
@@ -823,6 +829,80 @@ class SavePathTests(HomeTest):
     def test_needs_a_path(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             share_session.main(["bundle", "--session", "abc", "--summary-file", "x"])
+
+
+class QuotedSecretTests(unittest.TestCase):
+    """Each secret is checked as plain text, and inside JSON text once and twice."""
+
+    def check(self, command, hidden, kept=()):
+        masker = share_session.Masker("janedoe")
+        for depth in range(3):
+            masked = masker.text(command)
+            for part in hidden:
+                self.assertNotIn(part, masked, (depth, command))
+            for part in kept:
+                self.assertIn(part, masked, (depth, command))
+            command = json.dumps({"command": command})
+
+    def test_escaped_quotes_do_not_end_a_secret(self):
+        self.check(r'PASSWORD="hunter2\" very hidden" run-it', ("hunter2", "hidden"), ("run-it",))
+        self.check(r'PASSWORD="hunter2\\" run-it "x"', ("hunter2",), ("run-it",))
+        self.check(r"PASSWORD='hunter2\' run-it", ("hunter2",), ("run-it",))
+
+    def test_quoted_arguments(self):
+        for value in ("'hunter2 very hidden'", '"hunter2 very hidden"', r"hunter2\ very\ hidden"):
+            self.check(f"login --password {value} run-it", ("hunter2", "hidden"), ("run-it",))
+
+    def test_registry_logins(self):
+        encoded = "amFuZTpodW50ZXIyLXZlcnk="
+        config = json.dumps({"auths": {"registry.example.com": {"auth": encoded}}})
+        self.check(f"DOCKER_AUTH_CONFIG='{config}' run-it", (encoded,), ("run-it",))
+        self.check(f"echo '{config}' > config.json", (encoded,), ("config.json",))
+        masker = share_session.Masker("janedoe")
+        for data in ({"env": {"DOCKER_AUTH_CONFIG": config}}, json.loads(config)):
+            self.assertNotIn(encoded, json.dumps(masker.data(data)))
+        self.assertEqual(masker.data({"auth": "none"}), {"auth": "none"})
+
+    def test_long_runs_of_backslashes_stay_fast(self):
+        started = time.monotonic()
+        share_session.Masker("janedoe").text('password="' + "\\" * 50_000)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_windows_user_folder_with_a_space(self):
+        for login in ("Some One", "other"):
+            text = share_session.Masker(login).text(r"open C:\Users\Some One\app now")
+            self.assertEqual(text, r"open C:\Users\[user]\app now")
+        text = share_session.Masker("other").text("C:/Users/Some One/app and /home/sam/x y/z")
+        self.assertEqual(text, "C:/Users/[user]/app and /home/[user]/x y/z")
+        text = share_session.Masker("Some One").text(r"cd C:\Users\Some One")
+        self.assertEqual(text, r"cd C:\Users\[user]")
+
+
+class InterruptedTests(HomeTest):
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_being_stopped_leaves_no_partial_zip(self):
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE * 60_000)
+        target = self.home / "Desktop" / "a.zip"
+        process = subprocess.Popen(
+            [sys.executable, share_session.__file__, "bundle", "--tool", "claude", "--session",
+             "abc", "--summary-file", str(self.summary), "--out", str(target)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + 30
+        while not target.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(target.exists())
+        process.terminate()
+        self.assertNotEqual(process.wait(30), 0)
+        self.assertFalse(target.exists())
+
+    def test_save_path_names_the_chat(self):
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE)
+        code, result = self.run_script("save-path", "--session", "abc")
+        self.assertEqual((code, result["session_id"], result["tool"]), (0, "abc", "claude"))
+        with mock.patch.object(share_session, "is_synced", return_value=True):
+            code, result = self.run_script("save-path", "--session", "abc")
+        self.assertEqual((code, result["path"]), (0, None))
 
 
 if __name__ == "__main__":

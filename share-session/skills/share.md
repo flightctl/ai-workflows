@@ -30,16 +30,17 @@ Mac.
 ## Step 2: Write the summary
 
 Write `{ws}/summary.md` with `../templates/summary.md`. Base it on `01-chat.md` and on
-the end of the chat, as printed by `python3 {script} show --session "<link or id>"`.
+the end of the chat, as printed by `python3 "{script}" show --session '<session id>'`.
 The maintainer has the log for the rest.
 
-For a report, start with the line `Reference: {ref}`, and add what you found: the
-verdict from `02-findings.md`, and the draft text or why nothing was filed.
+For a report, start with the line `Reference: {ref}`. If `02-findings.md` exists, add the
+verdicts from it. If the draft phase ran, add the draft text or why nothing was drafted.
+The zip can be saved before either of them.
 
 ## Step 3: Save the zip
 
 ```bash
-python3 {script} bundle --session "<link or id>" \
+python3 "{script}" bundle --session '<session id>' \
   --summary-file "{ws}/summary.md" --out "<approved path>"
 ```
 
@@ -49,6 +50,10 @@ sandbox blocks the approved path, request permission to write there.
 The zip is saved at that path or not at all. With exit code 2, explain the message in
 plain words. If saving failed, show another exact path and ask again before using it.
 If the log cannot be read, give the user the summary text to send instead.
+
+Only when the command is killed by force, or the computer stops, can an unfinished file
+stay behind. Then the same path is refused as taken. If you know that the file is from
+that attempt, ask the user whether to delete it, or suggest another path.
 
 The output is JSON with the zip's `path`, its `files`, the `redactions` by type, and any
 `warnings`. For Codex, read each redaction count as "at least": the zip can hold two
@@ -75,7 +80,8 @@ and in your own words:
 - They should send it privately to the person helping, and keep it off public places
   such as GitHub issues.
 
-Mention every entry in `warnings`, since it means something is missing.
+Mention every entry in `warnings`, and the note in `01-chat.md`, since they mean that
+something is missing.
 
 ## When this phase is done
 
