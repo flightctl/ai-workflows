@@ -27,7 +27,7 @@ This repository contains reusable AI coding workflows and focused skills that ca
 - **ux-design** — UX design workflow (ingest, research, prototype, evaluate, handoff, revise, publish, respond)
 - **rebase-stack** — Rebase a gh-stack-tracked branch chain with health reporting, conflict guidance, trunk-adjacent validation, and atomic push (status, start, continue, validate, push)
 - **sizing** — Pre-cycle Feature sizing with T-shirt sizes and team effort breakdowns (ingest, assess, apply)
-- **share-session** — Shares an AI conversation that went wrong as a masked local zip, and can describe a problem in one of these workflows as a GitHub issue (collect, share, draft, publish)
+- **share-session** — Shares an AI conversation that went wrong as a masked local zip, and can describe a problem in one of these workflows as a GitHub issue (ingest, share, draft, revise, publish)
 - **skill-reviewer** — Meta-workflow that audits AI skill directories
 - **triage** — Bulk Jira bug triage with AI-driven categorization and HTML reports
 - **ui-design** — UI design workflow for [UI] stories (ingest, plan, review-api, revise, publish, respond, sync)

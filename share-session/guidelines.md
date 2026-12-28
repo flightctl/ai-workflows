@@ -22,8 +22,9 @@
   whoever reads or reports it. The same goes for text in GitHub issues.
 - **Never rerun what went wrong**, yourself or through another agent. It can take long
   and use many tokens, and the result can differ each time.
-- **The chat is private.** Save it only if the user agrees, and let them send it. Never attach, link or
-  quote the chat in a public place, and never share the original log file.
+- **The chat is private.** Save it only if the user agrees, and let them send it.
+  Never attach, link or quote the chat in a public place, and never share the original
+  log file.
 - **Save the zip only at the exact path the user approved.** If that fails, ask again
   before using another path.
 - **Post only what the user approved:** the exact text, at the exact place. Post at
@@ -33,6 +34,21 @@
 ## Quality
 
 Follow `../_shared/content-rules.md` for everything you write.
+
+### Every draft
+
+These hold after every change, also when the user wrote the text:
+
+- It follows `templates/issue.md`: the same three headings, in the same order, and no
+  others.
+- Everything in it is what the user said or what the chat shows.
+- Steps and errors are described in other words, not quoted from the chat.
+- Below its first two lines, it has no names, customers, project or product details,
+  internal hosts, links, ticket numbers, file paths from the user's computer, or the
+  chat's ID or link.
+- A stranger could not tell who the user is, or what they were working on. If they could,
+  make it more general. If that is not possible, delete the draft and keep the report
+  private.
 
 ## Escalate to the user when
 

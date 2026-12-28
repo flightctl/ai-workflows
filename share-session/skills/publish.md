@@ -14,8 +14,10 @@ If there is more than one `{ws}/02-issue-<n>.md`, list them, each with where it 
 go. Let the user choose one, or none. Do not post the others: offer their text for the
 user to keep.
 
-Check the sentence about the private log: it belongs in the text only if
-`{ws}/01-chat.md` says that the zip was saved.
+Read the file again and check it against "Every draft" in `../guidelines.md`, since the user
+can edit it directly. The sentence about the private log belongs in it only if
+`{ws}/01-chat.md` says that the zip was saved. If anything has to change, recommend
+`/revise` and stop.
 
 ## Step 2: Preview, and ask
 
@@ -26,6 +28,8 @@ Show all of this together, then ask whether you may post it:
   the number, title and link of the exact issue for a comment.
 - **The full text**, with the title for a new issue.
 - That it will be public under their GitHub account.
+
+If the user wants a change, use `/revise`, then come back to this step.
 
 Approval covers only what was shown. If the kind, the destination or the text
 changes, show all of it again and ask again. Silence, choosing a draft, starting this

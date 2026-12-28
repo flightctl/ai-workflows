@@ -1,9 +1,9 @@
 ---
-name: collect
+name: ingest
 description: Find the chat that went wrong, and learn what the user wanted and what happened.
 ---
 
-# Collect
+# Ingest
 
 Find the problem chat. The script searches Claude Code, Codex, Cursor, OpenCode, and
 Pi, so this chat can be in a different tool from the problem chat.
@@ -54,8 +54,8 @@ problem happened.
 
 Exit code 2 means that the chat could not be found or read; the message says why.
 Explain it in plain words and offer the nearest alternative, such as choosing from the
-list. If Python is missing or the tool keeps no log, say that the log cannot be
-collected, and offer to write a summary from what the user tells you.
+list. If Python is missing or the tool keeps no log, say that the log cannot be read,
+and offer to write a summary from what the user tells you.
 
 ## Step 3: See how it ended
 
@@ -70,8 +70,8 @@ exact error.
 
 - Does the user want to **share the chat** or **report a problem** with a workflow?
   Most requests already say.
-- What were they trying to do, and what went wrong? Accept "I don't know". There can be
-  several problems. Do not ask them for the cause.
+- What were they trying to do, what went wrong, and what did they expect instead? Accept
+  "I don't know". There can be several problems. Do not ask them for the cause.
 
 ## Step 5: Save the workspace
 
@@ -105,7 +105,7 @@ Write `01-chat.md`:
 
 ## What went wrong
 
-1. <One entry per problem, in the user's words>
+1. <One entry per problem, in the user's words, with what they expected instead>
 ```
 
 ## When this phase is done

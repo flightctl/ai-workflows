@@ -1,7 +1,8 @@
-# Issue Format
+# Bug Report Format
 
-The first two lines are for the workflow only. Post what is below them, with the title
-passed separately. A comment needs only what is new, the version and the closing lines.
+Use exactly these three headings, in this order, for a new issue and for a comment.
+Do not add others. The first two lines are for the workflow only: post what is below
+them, with the title passed separately.
 
 The title names the workflow and the problem, such as `demo-video: <what went wrong>`.
 
@@ -9,35 +10,26 @@ The title names the workflow and the problem, such as `demo-video: <what went wr
 Title: <title, or "none" for a comment>
 Goes to: <new issue in flightctl/ai-workflows, or the number, title and link of an issue>
 
-## What I was trying to do
+**Description of the problem:**
 
-<The goal, in general words, with the workflow and phase.>
+<What the problem is and how it came up: the workflow and phase, what the user was trying
+to do in general words, and what they already tried, if anything.>
 
-## What happened
+<Workflow> <version>, ai-workflows commit <short hash>, <AI tool>. A private log is
+available from the reporter, reference `<reference code>`.
 
-<What the user saw, step by step, including any error in your own words.>
+**Actual results:**
 
-## What I expected
+<What the user saw, step by step, with any error in your own words.>
+
+**Expected results:**
 
 <What should have happened instead, or "Unknown".>
-
-## Already tried
-
-<Retries and workarounds, with their results. Leave out if there were none.>
-
-## Version
-
-- <workflow> <version>, ai-workflows commit <short hash>, as installed when reporting
-- <AI tool>
-
-Drafted by an AI assistant with share-session <version>, and approved
-by the reporter. A private log is available from the reporter, reference
-`<reference code>`.
 ```
 
 Take the version from the `SKILL.md` of the workflow in `~/.ai-workflows/`, and the
-commit from `git -C ~/.ai-workflows rev-parse --short HEAD`. Write "unknown" when you
-cannot tell.
+commit from `git -C ~/.ai-workflows rev-parse --short HEAD`. They show what is installed
+now. Write "unknown" when you cannot tell.
 
 Include the sentence about the private log only when `01-chat.md` says that the zip was
 saved.

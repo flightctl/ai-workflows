@@ -1,0 +1,44 @@
+---
+name: revise
+description: Change a draft as the user asks, and keep it in the bug report template.
+---
+
+# Revise
+
+Apply the user's changes to a draft from `/draft`. This phase can be repeated. Nothing is
+posted in it.
+
+## Step 1: Read the current draft
+
+Read `{ws}/02-issue-<n>.md`, or ask which one when there are several. Read it again even
+if you wrote it in this chat, since the user can also edit the file directly. Without a
+draft, recommend `/draft` and stop.
+
+If `{ws}/03-published.md` exists, one was already posted: say so and give the user what it
+says. A change here does not change what was posted.
+
+## Step 2: Apply the changes
+
+Change only what the user asked for, and keep it in `../templates/issue.md`:
+
+- **Keep the three headings**, with the same words and in the same order. Do not add,
+  rename, merge or remove any, also when the user's own text has other headings or none.
+- **Put each statement where it belongs:** what the problem is and how it came up under
+  the description, what the user saw under the actual results, and what should have
+  happened under the expected results. Split the user's text when it covers more than one.
+- **Keep the user's meaning.** Do not drop part of their text to fit the template. If you
+  cannot tell where something belongs, ask.
+- **If a section becomes empty**, ask the user what belongs there. Write "Unknown" if they
+  do not know.
+
+A change to the title, or to where the draft would go, goes in the first two lines.
+
+## Step 3: Check the draft
+
+Check the whole draft against "Every draft" in `../guidelines.md`, also when the user
+wrote the text or edited the file. If something they asked for is private, say what you
+left out or made more general, and why.
+
+## When this phase is done
+
+Show the full draft and say what changed. Then return to the controller for the next step.

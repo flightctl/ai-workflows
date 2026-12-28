@@ -1,11 +1,11 @@
 ---
-name: share-session:collect
+name: share-session:ingest
 description: "Find the chat that went wrong and what the user wanted"
 ---
-# /collect
+# /ingest
 
 Read `../skills/controller.md` and follow it.
 
-Dispatch the **collect** phase. Context:
+Dispatch the **ingest** phase. Context:
 
 $ARGUMENTS

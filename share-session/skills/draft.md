@@ -9,8 +9,7 @@ Describe what the user saw, so that a maintainer can take it from there. Do not 
 the cause, read the workflow's instructions to explain it, or suggest a fix. Nothing is
 posted in this phase.
 
-If the user gave feedback on an existing draft, change that draft, repeat the checks in
-Step 3, and go to "When this phase is done".
+To change an existing draft, use `/revise` instead.
 
 The repository is `flightctl/ai-workflows` on GitHub. It is public. Use `gh` or
 another GitHub integration that the user has already signed in to.
@@ -47,19 +46,9 @@ Write `{ws}/02-issue-<n>.md` with `../templates/issue.md`, one file for each sep
 problem. Only one can be posted, as `/publish` explains. Delete earlier drafts that no
 longer apply, so that they cannot be posted.
 
-Describe steps and errors in your own words instead of quoting the chat. Leave out
-names, customers, project and product details, internal hosts, links, ticket numbers,
-file paths from the user's computer, and the chat's ID or link.
-
 ## Step 3: Check the draft
 
-Do this after every change, also when the user asked for the change or wrote the text.
-
-- Everything in it is what the user said or what the chat shows.
-- Nothing private from the list in Step 2 is in it.
-- A stranger could not tell who the user is, or what they were working on. If they
-  could, make it more general. If that is not possible, delete the draft and keep the
-  report private.
+Check it against "Every draft" in `../guidelines.md`.
 
 ## When this phase is done
 
