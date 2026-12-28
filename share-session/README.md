@@ -22,33 +22,78 @@ Open a **new** chat, so that the problem chat stays as it was, and say one of th
 It finds chats from Claude Code, Codex, Cursor, OpenCode and Pi, and the new chat can be
 in a different tool. T3 Code thread links work too, on the computer that ran the thread.
 
-## Steps
+## Phase Flow
 
 ```mermaid
-flowchart LR
-  ingest --> share
-  ingest --> draft --> publish
-  draft -. changes .-> revise --> publish
-  share -. to report a problem .-> draft
+graph TD
+    ingest([ingest]) --> share
+    ingest --> draft
+    share -->|to report a problem| draft
+    draft --> revise
+    revise --> revise
+    draft --> publish
+    revise --> publish
 ```
 
-The assistant stops after each step and asks before the next one. If you prefer
-commands, use the installed name: `/share-session:ingest <link or ID>` in Claude Code,
-or `/share-session-ingest <link or ID>` in Cursor. The other steps work the same way.
+## Phases
 
-| Step | What happens |
-|------|--------------|
-| `/ingest` | Finds the chat, and asks what you were trying to do and what went wrong if that isn't clear |
-| `/share` | Shows what the zip will contain and the exact path, and saves it only there once you agree |
-| `/draft` | Checks whether the problem was already reported, then describes it as a new issue or a comment, and shows the exact text and where it would go |
-| `/revise` | Changes the draft as you ask, as often as you like, and keeps it in the template below |
-| `/publish` | Posts the draft that you have seen, without asking again. One post at most for each report |
+| Phase | Command | Purpose | Artifact(s) |
+|-------|---------|---------|-------------|
+| Ingest | `/ingest` | Find the chat, and learn what you were trying to do and what went wrong | `01-chat.md` |
+| Share | `/share` | Save the chat as a private zip at a path you agree to | The zip, `summary.md` |
+| Draft | `/draft` | Check whether the problem was already reported, then write the bug report | `02-issue-{n}.md` |
+| Revise | `/revise` | Change the draft as you ask, and keep it in the template | Updated `02-issue-{n}.md` |
+| Publish | `/publish` | Post the draft you have seen as a GitHub issue or comment | `03-published.md` |
 
-To share a chat, only the first two steps run. Sharing never leads to an issue. When
-reporting a problem, `/share` is optional. If the problem was already reported and your
-chat adds nothing new, you get the link instead of a draft.
+The assistant stops after each phase and asks before the next one, so you can also just
+answer "yes". To type the commands, use their installed names, such as
+`/share-session:ingest` in Claude Code or `/share-session-ingest` in Cursor.
 
-### The bug report
+## Typical Flow
+
+**To share a chat:**
+
+```text
+/ingest <link or ID of the chat>
+  → finds the chat, or shows recent ones to choose from
+  → asks what you were trying to do and what went wrong, if that isn't clear
+
+/share
+  → shows what the zip will contain and the exact path
+  → saves it there once you agree
+  → you send the zip privately to whoever is helping
+```
+
+**To report a problem with a workflow:**
+
+```text
+/ingest <link or ID of the chat>
+  → finds the chat, and asks what went wrong and what you expected
+
+/share (optional)
+  → asks whether you allow saving the chat for the maintainers
+  → if you do, saves the zip for you to send privately
+
+/draft
+  → checks whether the problem was already reported
+  → writes the bug report: description of the problem, actual results, expected results
+  → shows the exact text and where it would go
+
+/revise (as needed)
+  → changes the draft as you ask, and keeps the three parts
+  → shows the new version
+  → repeatable
+
+/publish
+  → posts the draft you have seen, without asking again
+  → gives you the link
+```
+
+Sharing a chat never leads to an issue. If the problem was already reported and your chat
+adds nothing new, you get the link instead of a draft. One report posts one issue or
+comment at most.
+
+## Bug Report Template
 
 Every report has the same three parts, also after your edits:
 
@@ -72,7 +117,7 @@ For bugs in your own product, use `report-bug` instead.
   confidential and keep it out of public issues.
 - GitHub issues are public, so they describe the problem without quoting your chat.
 
-## Files
+## Artifacts
 
 Notes and drafts are kept in `.artifacts/share-session/{reference}/`.
 
