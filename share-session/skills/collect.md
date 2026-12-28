@@ -29,7 +29,8 @@ not want to open a new one. Never investigate a report here.
 
 **With a link or ID:** pass what the user gave you, unchanged, as `--session`. Always put
 it in single quotes, since the shell runs commands inside double quotes. If it contains a
-single quote itself, pass only the ID. An ID works, and so does a link, a path, or a command such as
+single quote itself, pass only the ID. IDs have only letters, digits, `-`, `_` and `.`; the
+script ignores any other chat, so never pass an ID with other characters. An ID works, and so does a link, a path, or a command such as
 `claude --resume <id>`, as long as it contains the ID. So does a T3 Code thread link
 (`t3-thread://...`), which leads to the tool that ran the thread. T3 Code links
 work only on the computer that ran the thread; the script says so when it is a

@@ -55,6 +55,7 @@ SYNCED_FOLDER = re.compile(
     re.IGNORECASE,
 )
 ONEDRIVE_VARIABLES = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
+SAFE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
 TITLE_LIMIT = 160
 SHOW_LIMIT = 8000
 CODEX_READ_SECONDS = 45
@@ -657,6 +658,8 @@ def find_sessions(tool: str | None) -> list[Session]:
                 Session(name, session_id(name, path), path.stat().st_mtime, path)
                 for path in session_files(name)
             ]
+    # IDs end up in shell commands. No tool creates one with other characters.
+    found = [session for session in found if SAFE_ID.fullmatch(session.id)]
     return sorted(found, key=lambda session: session.updated, reverse=True)
 
 

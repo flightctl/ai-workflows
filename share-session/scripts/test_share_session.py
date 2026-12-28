@@ -878,6 +878,58 @@ class QuotedSecretTests(unittest.TestCase):
         self.assertEqual(text, r"cd C:\Users\[user]")
 
 
+class QuotedSecretBundleTests(HomeTest):
+    COMMANDS = (
+        "login --password 'hunter2 very hidden' run-it",
+        r'login --password "hunter2\" very hidden" run-it',
+        r"login --password hunter2\ very\ hidden run-it",
+        r'PASSWORD="hunter2\" very hidden" run-it',
+    )
+
+    def check(self, tool, path, session, records):
+        self.write(path, records)
+        code, result = self.bundle(tool, session)
+        self.assertEqual(code, 0, result)
+        files = self.contents(result)
+        for name in ("transcript.md", "raw/session.jsonl"):
+            self.assertNotIn("hunter2", files[name], name)
+            self.assertNotIn("hidden", files[name], name)
+            self.assertEqual(files[name].count("run-it"), len(self.COMMANDS), name)
+
+    def test_claude_arguments(self):
+        calls = [
+            {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+            for command in self.COMMANDS
+        ]
+        record = {"type": "assistant", "message": {"role": "assistant", "content": calls}}
+        self.check("claude", ".claude/projects/p/abc.jsonl", "abc", [record])
+
+    def test_codex_arguments_that_are_json_text(self):
+        records = [
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "function_call",
+                    "name": "shell",
+                    "arguments": json.dumps({"command": command}),
+                },
+            }
+            for command in self.COMMANDS
+        ]
+        path = f".codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-{UUID}.jsonl"
+        self.check("codex", path, UUID, records)
+
+
+class SessionNameTests(HomeTest):
+    @unittest.skipIf(os.name == "nt", "names that Windows does not allow")
+    def test_ids_with_shell_characters_are_ignored(self):
+        for name in ("a'; touch x; '", "$(touch x)", "a b", "-option"):
+            self.write(f".claude/projects/p/{name}.jsonl", CLAUDE)
+            if name[0] != "-":  # Those are refused before the search.
+                self.assertEqual(self.bundle("claude", name)[0], 2, name)
+        self.assertEqual(self.run_script("list", "--tool", "claude")[1], [])
+
+
 class InterruptedTests(HomeTest):
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_being_stopped_leaves_no_partial_zip(self):
