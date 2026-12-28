@@ -61,7 +61,8 @@ that the user describes. Then read those parts closely, and note:
   read the workflow's `SKILL.md`, and the commit if the chat shows it.
 
 Delete `{ws}/transcript.md` as soon as you have your notes, before you ask the user
-anything, since it is a copy of a private conversation. Write it again if you need it.
+anything, since it is a copy of a private conversation. Delete it also when you stop early,
+such as after an error. Write it again if you need it.
 
 If the chat is not available, or the user does not want it used, skip this step. Draft from
 their account alone, and say in the draft that the session was not checked.
