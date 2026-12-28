@@ -33,4 +33,5 @@ in a public text.
 
 ## Clean up
 
-When the zip and any issue are done, delete the temporary folder.
+At the end, delete the temporary folder and any summary file outside it, also when no
+zip was saved or the user stopped.
