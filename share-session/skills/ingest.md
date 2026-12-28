@@ -87,6 +87,9 @@ This saves nothing. It prints the chat's `tool` and `session_id`, and a suggeste
 for the zip, which is `null` when no folder is suitable. If `note` is not empty, tell the
 user, since it can mean that part of the conversation is in another chat.
 
+Without a chat, there is no ID to compare: always create a new workspace, unless the user
+wants to go on with an earlier report. Skip the search below.
+
 Search the existing `.artifacts/share-session/*/01-chat.md` files for that `session_id`.
 If one has it, use that workspace and update its file, so that what was already saved or
 posted for this chat stays known.

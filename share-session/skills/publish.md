@@ -12,10 +12,11 @@ showed them. Do not ask for it again.
 
 ## Step 1: Check for an earlier attempt
 
-If `{ws}/03-published.md` exists:
+If `{ws}/03-published.md` exists, go by its first line only. A pending comment also has a
+link, to the issue it was meant for.
 
-- **It has a link:** the report was already posted. Give the user the link, and stop.
-- **It says "Pending":** an earlier attempt did not finish, so its result is unknown.
+- **`Status: Posted`:** the report was already posted. Give the user the link, and stop.
+- **`Status: Pending`:** an earlier attempt did not finish, so its result is unknown.
   Look for it as Step 4 explains. Go on only when it is confirmed that nothing was posted.
 
 ## Step 2: Pick the draft
@@ -44,7 +45,7 @@ again.
 If you have no GitHub access, do not try. Say that nothing was posted, and give the user
 the text.
 
-First write `{ws}/03-published.md` with "Pending", the time, where it goes, the title, and
+First write `{ws}/03-published.md` with `Status: Pending` as its first line, then the time, where it goes, the title, and
 the full text that you are about to post.
 Then post once, to the place in the first two lines of the draft, from a file with exactly
 the text below them:
@@ -54,7 +55,7 @@ gh issue create --repo flightctl/ai-workflows --title "<title>" --body-file <fil
 gh issue comment <number> --repo flightctl/ai-workflows --body-file <file>
 ```
 
-Replace the content of `03-published.md` with the link. If GitHub clearly refused the post,
+Replace the content of `03-published.md` with `Status: Posted` and the link. If GitHub clearly refused the post,
 delete the file and tell the user why.
 
 ## Step 4: If the result is unclear
@@ -63,7 +64,8 @@ After a timeout or an interrupted attempt, it may still have been posted. Look o
 for an issue by the user with the title and text in `03-published.md`, or for a comment by
 the user with that text on that issue.
 
-- **Found:** write its link to `03-published.md`, and give it to the user.
+- **Found:** replace the content of `03-published.md` with `Status: Posted` and its link, and
+  give the user the link.
 - **Confirmed that it is not there:** delete `03-published.md`. You can try again.
 - **Cannot check:** leave the file as it is. Tell the user that you do not know whether it
   was posted, and where to look. The next `/publish` checks again.

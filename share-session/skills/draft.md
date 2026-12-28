@@ -39,10 +39,11 @@ nothing was found.
 
 ## Step 2: Read the relevant parts of the chat
 
-The problem can be anywhere in the chat, not only at its end. If `{ws}/transcript.md` does
-not exist yet, write the whole masked conversation to it:
+The problem can be anywhere in the chat, not only at its end. Write the whole
+masked conversation to a new file each time, since the chat can have gone on:
 
 ```bash
+rm -f "{ws}/transcript.md"
 python3 "{script}" show --session '<session id>' --out "{ws}/transcript.md"
 ```
 
@@ -58,6 +59,9 @@ that the user describes. Then read those parts closely, and note:
   none, so say when a result is missing.
 - **The version of the workflow** that the chat loaded, from the `version` line where it
   read the workflow's `SKILL.md`, and the commit if the chat shows it.
+
+Delete `{ws}/transcript.md` as soon as you have your notes, before you ask the user
+anything, since it is a copy of a private conversation. Write it again if you need it.
 
 If the chat is not available, or the user does not want it used, skip this step. Draft from
 their account alone, and say in the draft that the session was not checked.

@@ -128,7 +128,7 @@ For bugs in your own product, use `report-bug` instead.
 ## Artifacts
 
 Notes and drafts are kept in `.artifacts/share-session/{reference}/`. For a report, the
-masked conversation is also kept there while you work on it, and deleted at the end.
+masked conversation is also there while `/draft` reads it, and is deleted right after.
 
 ## Prerequisites
 
