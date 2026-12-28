@@ -77,6 +77,9 @@ Reusable AI coding workflows and focused skills a team member can install global
 - **Sizing** -- Pre-cycle Feature sizing: ingest Features from Jira (single or batch by Fix Version), assess against a T-shirt size rubric (XS–XXL) with per-team effort breakdowns (DEV, QE, UX, UI, DOCS), and write results back to Jira.
   See [sizing/README.md](sizing/README.md).
 
+- **Share Session** -- For a chat that went wrong: save it as a private, masked zip for whoever is helping, and describe a problem with one of these workflows as a GitHub issue. Works with chats from Claude Code, Codex, Cursor, OpenCode, and Pi.
+  See [share-session/README.md](share-session/README.md).
+
 - **Skill Reviewer** -- Meta-workflow that audits AI skill directories against eight quality dimensions.
   See [skill-reviewer/README.md](skill-reviewer/README.md).
 
@@ -197,6 +200,11 @@ cd ai-workflows
 ./install.sh codex --project /path/to/project
 ```
 
+### OpenCode and Pi
+
+Both tools read the same `.agents/skills/` folders as Codex, so use the Codex
+commands above.
+
 ### All Environments at Once
 
 ```bash
@@ -227,6 +235,7 @@ Each workflow or skill is intended for a specific project or use case:
 - **docs-handoff** -- post-delivery documentation handoff for [DOCS] Jira issues with evidence gathering and PR Remote Link enrichment
 - **gh-stack** -- managing stacked PRs with `gh stack` in any project using stacked branches
 - **report-bug** -- filing complete Jira bugs with consumer-configurable targets and templates while leaving Priority for triage
+- **share-session** -- anyone who needs to show a maintainer an AI conversation that went wrong, or report a problem in one of these workflows, including non-technical users
 
 Use `--packages` to install only the named workflows or skills:
 
