@@ -26,37 +26,46 @@ ask which one. Do not post the others: offer their text for the user to keep. Wi
 draft, recommend `/draft` and stop.
 
 Read the file again and check it against "Every draft" in `../guidelines.md`, since the user
-can edit it directly. The sentence about the private log belongs in it only if
-`{ws}/01-chat.md` says that the zip was saved. If anything has to change, post nothing:
+can edit it directly. Check the title and the text separately for private details. The
+sentence about the private log belongs in it only if `{ws}/01-chat.md` says that the zip was
+saved. If anything has to change, post nothing:
 say what is wrong, recommend `/revise`, and stop.
 
-Then compare it with what the user last saw:
+Then prepare exactly what the user last saw:
 
 ```bash
-cmp "{ws}/02-issue-<n>.md" "{ws}/shown/02-issue-<n>.md"
+rm -f "{ws}/payload.json"
+python3 "{script}" payload --draft "{ws}/02-issue-<n>.md" \
+  --shown "{ws}/shown/02-issue-<n>.md" --out "{ws}/payload.json"
 ```
 
-If they differ, or there is no copy, post nothing. Show the draft as `/revise` does, with
-its place and full text, update the copy, and stop. The user can then start `/publish`
-again.
+It writes the title and the text to `payload.json`, and prints the `endpoint` to post to.
+With exit code 2, post nothing. If the first two lines are not in the form that
+`../templates/issue.md` gives, recommend `/revise` and stop. If the draft differs from the
+copy, or there is no copy, show the draft as `/revise` does, with its place and full
+text, update the copy, and stop. The user can then start `/publish` again.
 
 ## Step 3: Post it
 
 If you have no GitHub access, do not try. Say that nothing was posted, and give the user
 the text.
 
-First write `{ws}/03-published.md` with `Status: Pending` as its first line, then the time, where it goes, the title, and
-the full text that you are about to post.
-Then post once, to the place in the first two lines of the draft, from a file with exactly
-the text below them:
+First write `{ws}/03-published.md` with `Status: Pending` as its first line, then the time,
+where it goes, the title, and the full text that you are about to post.
+
+Then post `payload.json` once, with the `endpoint` that the script printed:
 
 ```bash
-gh issue create --repo flightctl/ai-workflows --title "<title>" --body-file <file>
-gh issue comment <number> --repo flightctl/ai-workflows --body-file <file>
+gh api --hostname github.com --method POST "<endpoint>" \
+  --input "{ws}/payload.json" --jq .html_url
 ```
 
-Replace the content of `03-published.md` with `Status: Posted` and the link. If GitHub clearly refused the post,
-delete the file and tell the user why.
+Never put the title or the text into a command, since the shell can change them or run
+parts of them. With another GitHub integration, pass the `title` and `body` from
+`payload.json` unchanged.
+
+Replace the content of `03-published.md` with `Status: Posted` and the link. If GitHub
+clearly refused the post, delete the file and tell the user why.
 
 ## Step 4: If the result is unclear
 

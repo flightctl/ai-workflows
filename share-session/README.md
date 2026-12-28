@@ -56,7 +56,8 @@ answer "yes". To type the commands, use their installed names, such as
 
 ```text
 /ingest <link or ID of the chat>
-  → finds the chat, or shows recent ones to choose from
+  → finds the chat, or lists recent ones by tool and time to choose from
+  → asks whether it may read the chat
   → asks what you were trying to do and what went wrong, if that isn't clear
   → writes .artifacts/share-session/{reference}/01-chat.md
 
@@ -70,7 +71,8 @@ answer "yes". To type the commands, use their installed names, such as
 
 ```text
 /ingest <link or ID of the chat>
-  → finds the chat, and asks what went wrong and what you expected
+  → finds the chat, and asks whether it may read it
+  → asks what went wrong and what you expected
   → writes .artifacts/share-session/{reference}/01-chat.md
 
 /share (optional)
@@ -79,7 +81,7 @@ answer "yes". To type the commands, use their installed names, such as
 
 /draft
   → checks whether the problem was already reported
-  → reads the relevant parts of the chat, and asks only about what is missing
+  → reads the relevant parts of the chat if you allowed it, and asks only about what is missing
   → writes the bug report using templates/issue.md: description of the problem,
     actual results, expected results
   → shows the exact text and where it would go
@@ -117,6 +119,8 @@ For bugs in your own product, use `report-bug` instead.
 
 ## Privacy
 
+- The assistant asks before it reads the chat, and separately before it saves a zip. If you
+  don't want it read, it works from what you tell it.
 - The zip stays on your computer, and you send it yourself. The skill never uploads it.
   It avoids folders it knows are synced to the cloud, such as OneDrive, but cannot
   recognize every sync service.

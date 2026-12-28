@@ -39,6 +39,11 @@ nothing was found.
 
 ## Step 2: Read the relevant parts of the chat
 
+Do this only if `{ws}/01-chat.md` says that reading the chat is **allowed**. That the user
+agreed to a zip is not enough. If it says "declined", or there is no chat, skip this step:
+do not open the chat or an existing copy of it. Draft from the user's account alone, and
+say in the draft that the session was not checked.
+
 The problem can be anywhere in the chat, not only at its end. Write the whole
 masked conversation to a new file each time, since the chat can have gone on:
 
@@ -63,9 +68,6 @@ that the user describes. Then read those parts closely, and note:
 Delete `{ws}/transcript.md` as soon as you have your notes, before you ask the user
 anything, since it is a copy of a private conversation. Delete it also when you stop early,
 such as after an error. Write it again if you need it.
-
-If the chat is not available, or the user does not want it used, skip this step. Draft from
-their account alone, and say in the draft that the session was not checked.
 
 ## Step 3: Ask about the gaps
 
@@ -92,7 +94,7 @@ Show it in full, as the user decides from this whether to publish:
 - **What it is:** a new issue, or a comment on an existing one.
 - **Where it goes:** the repository `flightctl/ai-workflows` for a new issue, or the
   number, title and link of the exact issue for a comment.
-- **The full text**, with the title for a new issue.
+- **The full text**, exactly as it is in the file, with the title for a new issue.
 - That publishing makes it public under their GitHub account, without another question.
 
 Right after showing it, copy the file to `{ws}/shown/` under the same name. `/publish` posts

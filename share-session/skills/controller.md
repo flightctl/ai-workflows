@@ -32,6 +32,7 @@ Python 3.10 or later.
 | `transcript.md` | draft | The whole masked conversation. Deleted as soon as it has been read |
 | `02-issue-{n}.md` | draft, revise | One draft for each problem |
 | `shown/02-issue-{n}.md` | draft, revise, publish | A copy of the draft as the user last saw it |
+| `payload.json` | publish | The title and text of the approved draft, as sent to GitHub |
 | `03-published.md` | publish | The attempt to post, then the link to what was posted |
 
 The files are private. Create the workspace with `mkdir -p -m 700`. Before writing
@@ -75,8 +76,8 @@ ingest -> [share] -> draft -> [revise] -> publish        (report a problem)
 | Publish | Done. If the zip was saved, remind the user to send it privately |
 
 Ask in plain words, such as "May I save a copy of that chat for the maintainers?". A
-"yes" starts the phase. It never counts as approval for a path or a public text that the
-user has not seen.
+"yes" starts the phase. It never counts as approval for reading the chat, or for a path or
+a public text that the user has not seen.
 
 Any change to a draft goes through `/revise`, also a small one, one given in chat, or one
 that comes up while publishing. That keeps the draft in the template and checked.

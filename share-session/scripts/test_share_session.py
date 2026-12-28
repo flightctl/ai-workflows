@@ -195,13 +195,17 @@ class HomeTest(unittest.TestCase):
         with zipfile.ZipFile(result["path"]) as archive:
             return {name: archive.read(name).decode("utf-8") for name in archive.namelist()}
 
+    def shared_tool(self, result):
+        return json.loads(self.contents(result)["environment.json"])["tool"]
+
 
 class ToolTests(HomeTest):
     def check(self, tool, session, model=None):
         code, rows = self.run_script("list", "--tool", tool)
         self.assertEqual(code, 0, rows)
         self.assertEqual([row["id"] for row in rows], [session])
-        self.assertEqual(rows[0]["first_message"], "make a prototype")
+        # The user has not agreed yet that the assistant reads any of these chats.
+        self.assertEqual(set(rows[0]), {"tool", "id", "updated", "current"})
 
         code, result = self.bundle(tool, session)
         self.assertEqual(code, 0, result)
@@ -335,12 +339,9 @@ class ToolTests(HomeTest):
         ending = {"type": "turn_ended", "status": "error", "error": "E99 no connection"}
         self.write(f"{base}/c1.jsonl", [ending])
         rows = self.run_script("list", "--tool", "cursor")[1]
-        self.assertIn("[no message saved] error E99", rows[0]["first_message"])
+        self.assertEqual([row["id"] for row in rows], ["c1"])
         _, result = self.bundle("cursor", "c1")
         self.assertIn("E99 no connection", self.contents(result)["transcript.md"])
-        self.write(f"{base}/c1.jsonl", [ending, *CURSOR])
-        rows = self.run_script("list", "--tool", "cursor")[1]
-        self.assertEqual(rows[0]["first_message"], "make a prototype")
 
     def test_cursor_flat_layouts(self):
         base = self.home / ".cursor/projects/work-app/agent-transcripts"
@@ -373,7 +374,7 @@ class ToolTests(HomeTest):
         os.environ["PATH"] = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
         self.check("opencode", "ses_1", "oc-test")
         # A session from another project is not listed, but can be exported.
-        code, result = self.bundle("opencode", "opencode -s ses_other", "--out", str(self.home))
+        code, result = self.bundle("opencode", "opencode -s ses_other")
         self.assertEqual(code, 0, result)
 
     def test_opencode_missing(self):
@@ -393,10 +394,10 @@ class BundleTests(HomeTest):
         for wanted in (UUID, f"codex resume {UUID}", f"codex://threads/{UUID}?x=1"):
             code, result = self.run_script(
                 "bundle", "--session", wanted, "--summary-file", str(self.summary),
-                "--out", tempfile.mkdtemp(dir=self.home),
+                "--out", str(Path(tempfile.mkdtemp(dir=self.home)) / "a.zip"),
             )
             self.assertEqual(code, 0, result)
-            self.assertIn("ai-session-codex", result["path"])
+            self.assertEqual(self.shared_tool(result), "codex")
         # An ID this short could match by accident, so it must be exact.
         self.assertEqual(self.bundle("claude", "see abc")[0], 2)
 
@@ -448,12 +449,14 @@ class BundleTests(HomeTest):
         _, result = self.bundle("claude", "abc")
         self.assertEqual(stat.S_IMODE(Path(result["path"]).stat().st_mode), 0o600)
 
-    def test_output_folder_choice(self):
-        target = self.home / "elsewhere"
-        target.mkdir()
-        _, result = self.bundle("claude", "abc", "--out", str(target))
-        self.assertEqual(Path(result["path"]).parent, target)
-        self.assertEqual(self.bundle("claude", "abc", "--out", str(target / "no"))[0], 2)
+    def test_never_picks_another_name(self):
+        for name in ("elsewhere", "report.zip"):
+            target = self.home / name
+            target.mkdir()
+            for out in (target, target / "no" / "a.zip", self.home / "no-extension"):
+                self.assertEqual(self.bundle("claude", "abc", "--out", str(out))[0], 2, out)
+            self.assertEqual(list(target.iterdir()), [])
+        self.assertFalse((self.home / "no-extension").exists())
 
     def test_unrecognized_log_warns(self):
         self.write(".claude/projects/-work-app/abc.jsonl", [{"type": "new-format"}])
@@ -494,7 +497,7 @@ class T3CodeTests(HomeTest):
     def share(self, wanted):
         return self.run_script(
             "bundle", "--session", wanted, "--summary-file", str(self.summary),
-            "--out", tempfile.mkdtemp(dir=self.home),
+            "--out", str(Path(tempfile.mkdtemp(dir=self.home)) / "a.zip"),
         )
 
     def test_link_id_and_web_address(self):
@@ -504,7 +507,7 @@ class T3CodeTests(HomeTest):
         for wanted in (self.link(self.THREAD), self.THREAD, address):
             code, result = self.share(wanted)
             self.assertEqual(code, 0, result)
-            self.assertIn("ai-session-codex", result["path"])
+            self.assertEqual(self.shared_tool(result), "codex")
             self.assertEqual(result["warnings"], [])
 
     def test_escaped_thread_id(self):
@@ -519,7 +522,7 @@ class T3CodeTests(HomeTest):
         self.add(self.THREAD, "claudeAgent", "abc", ordinal=1)
         self.add(self.THREAD, "codex", UUID, ordinal=2)
         _, result = self.share(self.link(self.THREAD))
-        self.assertIn("ai-session-codex", result["path"])
+        self.assertEqual(self.shared_tool(result), "codex")
         self.assertIn("Earlier: claude abc.", result["warnings"][0])
         _, result = self.run_script("save-path", "--session", self.link(self.THREAD))
         self.assertEqual(result["session_id"], UUID)
@@ -976,6 +979,76 @@ class ShowToFileTests(HomeTest):
         code, message = self.show()
         self.assertEqual((code, self.target.exists()), (2, False))
         self.assertIn("synced", message)
+
+
+NEW_ISSUE = "new issue in flightctl/ai-workflows"
+ISSUE_LINK = "https://github.com/flightctl/ai-workflows/issues/12"
+
+
+class PayloadTests(HomeTest):
+    """What is posted is exactly what the user saw, whatever characters it has."""
+
+    TITLE = """prd: "done" $(touch pwned) `touch pwned` 'x' \\ $HOME"""
+    BODY = "**Actual results:**\n\n- The user reports: $(touch pwned) \"no\" `id` é\n- Second"
+
+    def setUp(self):
+        super().setUp()
+        self.draft = self.home / "02-issue-1.md"
+        self.shown = self.home / "shown.md"
+        self.out = self.home / "payload.json"
+
+    def payload(self, title=TITLE, place=NEW_ISSUE, body=BODY, shown=None):
+        text = f"Title: {title}\nGoes to: {place}\n\n{body}\n"
+        self.draft.write_text(text, encoding="utf-8")
+        self.shown.write_text(text if shown is None else shown, encoding="utf-8")
+        self.out.unlink(missing_ok=True)
+        return self.run_script(
+            "payload", "--draft", str(self.draft), "--shown", str(self.shown),
+            "--out", str(self.out),
+        )
+
+    def test_new_issue(self):
+        code, result = self.payload()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["endpoint"], "repos/flightctl/ai-workflows/issues")
+        sent = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(sent, {"title": self.TITLE, "body": self.BODY})
+
+    def test_comment(self):
+        code, result = self.payload("none", f"comment on {ISSUE_LINK} (Some title #99)")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["endpoint"], "repos/flightctl/ai-workflows/issues/12/comments")
+        self.assertEqual(json.loads(self.out.read_text(encoding="utf-8")), {"body": self.BODY})
+
+    def test_refuses_anything_the_user_has_not_seen(self):
+        code, message = self.payload(shown="Title: other\n")
+        self.assertEqual(code, 2)
+        self.assertIn("last saw", message)
+        self.assertFalse(self.out.exists())
+        self.shown.unlink()
+        self.assertEqual(
+            self.run_script(
+                "payload", "--draft", str(self.draft), "--shown", str(self.shown),
+                "--out", str(self.out),
+            )[0],
+            2,
+        )
+        self.assertFalse(self.out.exists())
+
+    def test_refuses_other_places_and_incomplete_drafts(self):
+        other = ISSUE_LINK.replace("flightctl", "someone")
+        for title, place, body in (
+            ("x", "new issue in someone/ai-workflows", "text"),
+            ("none", f"comment on {other}", "text"),
+            ("none", f"comment on {ISSUE_LINK}/../13", "text"),
+            ("none", NEW_ISSUE, "text"),
+            ("", NEW_ISSUE, "text"),
+            ("x", f"comment on {ISSUE_LINK}", "text"),
+            ("x", NEW_ISSUE, ""),
+        ):
+            code, message = self.payload(title, place, body)
+            self.assertEqual(code, 2, (title, place, body, message))
+            self.assertFalse(self.out.exists())
 
 
 class SessionNameTests(HomeTest):

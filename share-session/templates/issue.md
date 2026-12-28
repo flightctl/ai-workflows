@@ -4,11 +4,16 @@ Use exactly these three headings, in this order, for a new issue and for a comme
 Do not add others. The first two lines are for the workflow only: post what is below
 them, with the title passed separately.
 
-The title names the workflow and the problem, such as `demo-video: <what went wrong>`.
+`<place>` is one of these, written exactly like this:
+
+- `new issue in flightctl/ai-workflows`
+- `comment on https://github.com/flightctl/ai-workflows/issues/<number> (<its title>)`
+
+The title is as public as the text. It names the workflow and the problem, such as `demo-video: <what went wrong>`.
 
 ```markdown
 Title: <title, or "none" for a comment>
-Goes to: <new issue in flightctl/ai-workflows, or the number, title and link of an issue>
+Goes to: <place>
 
 **Description of the problem:**
 

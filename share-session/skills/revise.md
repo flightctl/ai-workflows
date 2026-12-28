@@ -15,8 +15,9 @@ if you wrote it in this chat, since the user can also edit the file directly. Wi
 draft, recommend `/draft` and stop.
 
 If the first line of `{ws}/03-published.md` is `Status: Posted`, one was already posted: say
-so and give the user the link. A change here does not change what was posted. If it is `Status: Pending`, change nothing
-yet: recommend `/publish`, which first finds out whether that attempt was posted, and stop.
+so and give the user the link. A change here does not change what was posted. If it is
+`Status: Pending`, change nothing yet: recommend `/publish`, which first finds out whether
+that attempt was posted, and stop.
 
 ## Step 2: Apply the changes
 

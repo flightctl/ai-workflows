@@ -7,14 +7,17 @@ Usage:
   share_session.py save-path [--tool TOOL] --session SESSION
   share_session.py bundle [--tool TOOL] --session SESSION --summary-file FILE
                           --out PATH
+  share_session.py payload --draft FILE --shown FILE --out FILE
 
 TOOL is claude, codex, cursor, opencode or pi; without it, all are searched.
 SESSION is an ID, or any link, path or command that contains one, including a
 T3 Code thread link.
-PATH is the exact .zip file to create, or a folder. The zip is saved there or
+PATH is the exact .zip file to create. The zip is saved there or
 not at all, and never in a folder known to be synced to a cloud service.
 "save-path" suggests one without saving anything, or null if no folder is suitable, and
 names the session.
+"list" shows no text of the chats. "payload" writes the title and text of a draft as a
+GitHub request, only if the draft is the same as the copy that the user saw.
 "show" prints the masked end of a conversation, or writes all of it to a new FILE. The
 other commands print JSON.
 Nothing is uploaded, and the original session files are only read.
@@ -57,7 +60,6 @@ SYNCED_FOLDER = re.compile(
 )
 ONEDRIVE_VARIABLES = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
 SAFE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
-TITLE_LIMIT = 160
 SHOW_LIMIT = 8000
 CODEX_READ_SECONDS = 45
 # Account details that never help with debugging.
@@ -381,8 +383,6 @@ class Session:
     id: str
     updated: float
     path: Path | None = None  # OpenCode keeps sessions in a database.
-    folder: str = ""
-    title: str = ""
     export: Any = None  # OpenCode data that was already read.
     note: str = ""  # A warning for the user about this choice of session.
 
@@ -643,8 +643,6 @@ def opencode_sessions() -> list[Session]:
                 tool="opencode",
                 id=row["id"],
                 updated=row.get("updated", 0) / 1000,
-                folder=row.get("directory", ""),
-                title=row.get("title", ""),
             )
             for row in rows
         ]
@@ -679,39 +677,22 @@ def is_codex_subagent(record: Any) -> bool:
     return isinstance(source, dict) and "subagent" in source
 
 
-def describe(session: Session) -> bool:
-    """Fill in folder and title; return False for sessions not worth listing."""
+def worth_listing(session: Session) -> bool:
+    """Whether the chat has a user message, or an error that ended it at once."""
     if session.path is None:
         return True
+    is_text = session.path.suffix == ".txt"
 
     def watched() -> Iterator[Any]:
         for record in read_records(session.path):
-            if isinstance(record, dict) and not session.folder:
-                payload = record.get("payload")
-                source = payload if isinstance(payload, dict) else record
-                session.folder = str(source.get("cwd") or "")
             if is_codex_subagent(record):
                 return
             yield record
 
-    for event in events(session.tool, watched()):
-        if event.role == "user" or session.path.suffix == ".txt":
-            session.title = event.text
-            break
-        if event.name == "turn ended":
-            # A chat that failed at once may hold nothing but its error.
-            session.title = session.title or f"[no message saved] {event.text}"
-    if session.tool == "cursor":
-        folder = next(p for p in session.path.parents if p.name == "agent-transcripts")
-        session.folder = folder.parent.name
-    return bool(session.title)
-
-
-def same_folder(folder: str) -> bool:
-    def encode(value: str) -> str:
-        return re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-").lower()
-
-    return bool(folder) and encode(folder) == encode(os.getcwd())
+    return any(
+        event.text and (is_text or event.role == "user" or event.name == "turn ended")
+        for event in events(session.tool, watched())
+    )
 
 
 # T3 Code runs the other tools and records which of their sessions a thread uses.
@@ -799,7 +780,7 @@ def pick_t3_session(wanted: str) -> Session | None:
 
 
 def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
-    masker = Masker()
+    """Recent chats without any of their text, which the user has not agreed to show yet."""
     rows: list[dict[str, Any]] = []
     t3_session = t3_current()
     for session in find_sessions(tool):
@@ -808,17 +789,13 @@ def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
         current = (
             session.id == current_id(session.tool) or (session.tool, session.id) == t3_session
         )
-        if not describe(session) and not current:
+        if not worth_listing(session) and not current:
             continue
-        title = " ".join(masker.text(session.title).split())
         rows.append(
             {
                 "tool": session.tool,
                 "id": session.id,
                 "updated": datetime.fromtimestamp(session.updated).strftime("%Y-%m-%d %H:%M"),
-                "folder": masker.text(session.folder),
-                "same_folder": same_folder(session.folder),
-                "first_message": title[:TITLE_LIMIT],
                 "current": current,
             }
         )
@@ -1133,22 +1110,20 @@ def is_synced(folder: Path) -> bool:
     return any(folder.is_relative_to(Path(root).resolve()) for root in roots if root)
 
 
-def zip_name(prefix: str = "ai-session") -> str:
-    return f"{prefix}-{datetime.now():%Y%m%d-%H%M%S}.zip"
-
-
 def suggest_path() -> Path | None:
     # Not the Desktop: OneDrive and iCloud often sync it.
     for folder in (Path.home() / "Downloads", Path.home()):
         if folder.is_dir() and os.access(folder, os.W_OK) and not is_synced(folder):
-            return folder.resolve() / zip_name()
+            return folder.resolve() / f"ai-session-{datetime.now():%Y%m%d-%H%M%S}.zip"
     return None
 
 
-def output_path(out: str, tool: str) -> Path:
+def output_path(out: str) -> Path:
     target = Path(out).expanduser()
-    if target.suffix.lower() != ".zip" or target.is_dir():
-        target = target / zip_name(f"ai-session-{tool}")
+    if target.is_dir():
+        raise ShareError(f"{target} is a folder. Give the full path of a new .zip file.")
+    if target.suffix.lower() != ".zip":
+        raise ShareError(f"{target} does not end in .zip. Give the full path of a new .zip file.")
     refuse_synced(target.parent)
     return target
 
@@ -1200,7 +1175,7 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str) -> dict[s
 
     session = pick_session(tool, wanted)
     tool = session.tool
-    target = output_path(out, tool)
+    target = output_path(out)
     masker = Masker()
     conversation = Transcript(tool, masker)
     versions = Versions(tool)
@@ -1266,6 +1241,42 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str) -> dict[s
     }
 
 
+REPOSITORY = "flightctl/ai-workflows"
+NEW_ISSUE_PLACE = f"new issue in {REPOSITORY}"
+COMMENT_PLACE = re.compile(
+    rf"comment on https://github\.com/{REPOSITORY}/issues/([0-9]+)(?: \(.*\))?"
+)
+
+
+def payload(draft: str, shown: str, out: str) -> dict[str, Any]:
+    """Turn the draft that the user saw into a GitHub request, with its text unchanged."""
+    try:
+        text = Path(draft).read_text(encoding="utf-8")
+        seen = Path(shown).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ShareError(f"The draft could not be read: {error}") from error
+    if text != seen:
+        raise ShareError("The draft is not the same as the one that the user last saw.")
+    match = re.fullmatch(r"Title:(.*)\nGoes to:(.*)\n((?s:.*))", text)
+    title, place, body = match.groups() if match else ("", "", "")
+    title, place, body = title.strip(), place.strip(), body.strip("\n")
+    if not title or not body.strip():
+        raise ShareError("The draft needs a title line, a place line, and text below them.")
+    comment = COMMENT_PLACE.fullmatch(place)
+    if (not comment and place != NEW_ISSUE_PLACE) or bool(comment) != (title == "none"):
+        raise ShareError(
+            f'The place must be "{NEW_ISSUE_PLACE}" with a title, or '
+            f'"comment on https://github.com/{REPOSITORY}/issues/<number>" with the title "none".'
+        )
+    endpoint = f"repos/{REPOSITORY}/issues"
+    if comment:
+        endpoint += f"/{comment[1]}/comments"
+    request = {"body": body} if comment else {"title": title, "body": body}
+    with new_file(Path(out)) as output:
+        output.write(json.dumps(request, ensure_ascii=False, indent=2).encode("utf-8"))
+    return {"path": str(Path(out).resolve()), "endpoint": endpoint}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Package an AI assistant session for debugging.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1276,7 +1287,10 @@ def main(argv: list[str] | None = None) -> int:
     path_parser = commands.add_parser("save-path", help="suggest where to save the zip")
     bundle_parser = commands.add_parser("bundle", help="create the zip")
     bundle_parser.add_argument("--summary-file", required=True)
-    bundle_parser.add_argument("--out", required=True, help="the zip to create, or its folder")
+    bundle_parser.add_argument("--out", required=True, help="the exact .zip file to create")
+    payload_parser = commands.add_parser("payload", help="prepare the approved draft for GitHub")
+    for name in ("--draft", "--shown", "--out"):
+        payload_parser.add_argument(name, required=True)
     for command in (show_parser, path_parser, bundle_parser):
         command.add_argument("--session", required=True, help="ID, or a link that contains it")
     for command in (list_parser, show_parser, path_parser, bundle_parser):
@@ -1303,6 +1317,8 @@ def main(argv: list[str] | None = None) -> int:
             with new_file(target) as output:
                 output.write(text.encode("utf-8", errors="replace"))
             result = {"path": str(target.resolve())}
+        elif args.command == "payload":
+            result = payload(args.draft, args.shown, args.out)
         else:
             result = bundle(args.tool, args.session, args.summary_file, args.out)
     except (ShareError, OSError) as error:

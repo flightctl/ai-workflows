@@ -12,7 +12,8 @@ not want it, continue without it.
 ## Step 1: Agree on what is saved, and where
 
 Start from the suggested path in `{ws}/01-chat.md`, keeping `{ref}.zip` as the file
-name. Before asking, tell the user:
+name. The user can agree to this also when they declined that you read the chat: the script
+makes the zip without showing you its text. Before asking, tell the user:
 
 - **What is in it:** the masked chat with its logs, details of the tool and computer,
   and a short summary. Say in a sentence or two what the summary will say.
@@ -32,7 +33,8 @@ Mac.
 ## Step 2: Write the summary
 
 Write `{ws}/summary.md` with `../templates/summary.md`. Base it on `01-chat.md` and on
-the end of the chat, as printed by `python3 "{script}" show --session '<session id>'`.
+the end of the chat, as printed by `python3 "{script}" show --session '<session id>'`. If
+`01-chat.md` says that reading the chat was declined, use only what the user told you.
 The maintainer has the log for the rest.
 
 For a report, start with the line `Reference: {ref}`, which the issue mentions too.
@@ -47,7 +49,7 @@ python3 "{script}" bundle --session '<session id>' \
 Allow the command two minutes, since very long conversations can take about one. If a
 sandbox blocks the approved path, request permission to write there.
 
-The zip is saved at that path or not at all. With exit code 2, explain the message in
+The zip is saved at that path or not at all, so give the whole path, with the file name. With exit code 2, explain the message in
 plain words. If saving failed, show another exact path and ask again before using it.
 If the log cannot be read, give the user the summary text to send instead.
 

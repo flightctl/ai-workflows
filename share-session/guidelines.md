@@ -28,13 +28,16 @@
   whoever reads or reports it. The same goes for text in GitHub issues.
 - **Never rerun what went wrong**, yourself or through another agent. It can take long
   and use many tokens, and the result can differ each time.
+- **Read the chat only if the user agreed to that.** Until then, show chats by tool and
+  time only. This is a separate question from saving a zip. If they decline, never open the
+  chat or a copy of it, and work from their account.
 - **The chat is private.** Save it only if the user agrees, and let them send it.
   Never attach, link or quote the chat in a public place, and never share the original
   log file.
 - **Save the zip only at the exact path the user approved.** If that fails, ask again
   before using another path.
 - **Post only when the user starts `/publish`**, or clearly says to post, after seeing the
-  exact text and place. Then post exactly that, without asking again. Approval of the zip
+  exact title, text and place. Then post exactly that, without asking again. Approval of the zip
   or a comment such as "looks good" is not a request to post. Post at most one issue or
   comment for each report.
 - **Fixing the problem is a separate request.**
@@ -52,8 +55,8 @@ These hold after every change, also when the user wrote the text:
 - Everything in it is what the user said or what the chat shows, and it says which of the
   two. What is not known is called unknown.
 - Steps and errors are described in other words, not quoted from the chat.
-- Below its first two lines, it has no names, customers, project or product details,
-  internal hosts, links, ticket numbers, file paths from the user's computer, or the
+- Its title and its text, each checked separately, have no names, customers, project or product details,
+  internal hosts, private links, ticket numbers, file paths from the user's computer, or the
   chat's ID or link.
 - A stranger could not tell who the user is, or what they were working on. If they could,
   make it more general. If that is not possible, delete the draft and keep the report

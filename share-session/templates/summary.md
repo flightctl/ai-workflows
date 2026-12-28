@@ -6,8 +6,8 @@ The summary lets a maintainer understand the problem before opening the log.
 Follow [the shared content rules](../../_shared/content-rules.md), and leave
 out credentials.
 
-Base it on what the user tells you and on the end of the chat, as printed by the
-`show` command. The maintainer has the log for the rest.
+Base it on what the user tells you and, only if they allowed reading the chat, on its end,
+as printed by the `show` command. The maintainer has the log for the rest.
 
 ## Template
 
