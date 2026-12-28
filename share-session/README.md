@@ -57,10 +57,11 @@ answer "yes". To type the commands, use their installed names, such as
 /ingest <link or ID of the chat>
   → finds the chat, or shows recent ones to choose from
   → asks what you were trying to do and what went wrong, if that isn't clear
+  → writes .artifacts/share-session/{reference}/01-chat.md
 
 /share
   → shows what the zip will contain and the exact path
-  → saves it there once you agree
+  → saves {reference}.zip there once you agree
   → you send the zip privately to whoever is helping
 ```
 
@@ -69,15 +70,18 @@ answer "yes". To type the commands, use their installed names, such as
 ```text
 /ingest <link or ID of the chat>
   → finds the chat, and asks what went wrong and what you expected
+  → writes .artifacts/share-session/{reference}/01-chat.md
 
 /share (optional)
   → asks whether you allow saving the chat for the maintainers
-  → if you do, saves the zip for you to send privately
+  → if you do, saves {reference}.zip for you to send privately
 
 /draft
   → checks whether the problem was already reported
-  → writes the bug report: description of the problem, actual results, expected results
+  → writes the bug report using templates/issue.md: description of the problem,
+    actual results, expected results
   → shows the exact text and where it would go
+  → writes 02-issue-1.md
 
 /revise (as needed)
   → changes the draft as you ask, and keeps the three parts
@@ -87,6 +91,7 @@ answer "yes". To type the commands, use their installed names, such as
 /publish
   → posts the draft you have seen, without asking again
   → gives you the link
+  → writes 03-published.md
 ```
 
 Sharing a chat never leads to an issue. If the problem was already reported and your chat
