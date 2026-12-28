@@ -161,10 +161,11 @@ previous chat". To name a specific one, add its link or ID: "use share-session t
 share my chat `<id>`". T3 Code thread links work too, on the computer that ran the
 thread. The new chat can be in a different tool.
 
-`share-session` asks up to two questions and saves a zip on your computer, usually
-on the Desktop, and tells you where it is. Send it privately to the person
-helping. Masking catches common secrets only, so treat the zip as confidential
-and keep it out of public issues. The skill needs Python 3.10 or later.
+`share-session` asks up to two questions, shows the exact place where it will save
+the zip, and saves it only there once you agree. It avoids folders it knows are
+synced to the cloud, such as OneDrive. Send the zip privately to the person helping.
+Masking catches common secrets only, so treat the zip as confidential and keep it out
+of public issues. The skill needs Python 3.10 or later.
 
 ## Installation
 

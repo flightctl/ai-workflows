@@ -4,13 +4,17 @@
 Usage:
   share_session.py list   [--tool TOOL] [--limit N]
   share_session.py show   [--tool TOOL] --session SESSION
+  share_session.py save-path
   share_session.py bundle [--tool TOOL] --session SESSION --summary-file FILE
-                          [--out FOLDER]
+                          --out PATH
 
 TOOL is claude, codex, cursor, opencode or pi; without it, all are searched.
 SESSION is an ID, or any link, path or command that contains one, including a
 T3 Code thread link.
-"list" and "bundle" print JSON; "show" prints the masked end of a conversation.
+PATH is the exact .zip file to create, or a folder. The zip is saved there or
+not at all, and never in a folder known to be synced to a cloud service.
+"save-path" suggests one without saving anything.
+"show" prints the masked end of a conversation; the other commands print JSON.
 Nothing is uploaded, and the original session files are only read.
 
 Exit codes: 0 = success, 2 = the session, summary or output was unusable.
@@ -43,6 +47,12 @@ from urllib.parse import unquote
 
 TOOLS = ("claude", "codex", "cursor", "opencode", "pi")
 TOOL_OUTPUT_LIMIT = 2000
+# How the folders of common cloud services start, in lower case.
+SYNCED_FOLDERS = (
+    "onedrive", "dropbox", "google drive", "googledrive", "my drive", "icloud",
+    "mobile documents", "cloudstorage", "nextcloud", "owncloud",
+)
+ONEDRIVE_VARIABLES = ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")
 TITLE_LIMIT = 160
 SHOW_LIMIT = 8000
 CODEX_READ_SECONDS = 45
@@ -1054,34 +1064,52 @@ def add_extra_logs(archive: zipfile.ZipFile, session: Session, masker: Masker) -
     return []
 
 
-def output_folders(out: str | None) -> list[Path]:
-    if out:
-        return [Path(out).expanduser()]
-    home = Path.home()
-    folders = [home / "Desktop", home / "OneDrive" / "Desktop", home / "Downloads", home]
-    return [folder for folder in folders if folder.is_dir()]
+def is_synced(folder: Path) -> bool:
+    """Tell whether a cloud service is known to copy this folder off the computer."""
+    folder = folder.resolve()
+    if any(part.lower().startswith(SYNCED_FOLDERS) for part in folder.parts):
+        return True
+    roots = [os.environ.get(name) for name in ONEDRIVE_VARIABLES]
+    return any(folder.is_relative_to(Path(root).resolve()) for root in roots if root)
 
 
-def save_copy(source: Path, folders: list[Path], name: str) -> Path:
-    problem = "no folder is available"
-    for folder in folders:
-        target = folder / name
-        try:
-            descriptor = os.open(
-                target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
-            )
-        except OSError as error:
-            problem = str(error)
-            continue
-        try:
-            with os.fdopen(descriptor, "wb") as output, source.open("rb") as content:
-                shutil.copyfileobj(content, output)
-        except OSError as error:
-            target.unlink(missing_ok=True)
-            problem = str(error)
-            continue
-        return target
-    raise ShareError(f"The zip could not be saved: {problem}")
+def zip_name(prefix: str = "ai-session") -> str:
+    return f"{prefix}-{datetime.now():%Y%m%d-%H%M%S}.zip"
+
+
+def suggest_path() -> Path:
+    # Not the Desktop: OneDrive and iCloud often sync it.
+    for folder in (Path.home() / "Downloads", Path.home()):
+        if folder.is_dir() and os.access(folder, os.W_OK) and not is_synced(folder):
+            return folder.resolve() / zip_name()
+    raise ShareError("No suitable folder was found. Ask the user to choose one.")
+
+
+def output_path(out: str, tool: str) -> Path:
+    target = Path(out).expanduser()
+    if target.suffix.lower() != ".zip" or target.is_dir():
+        target = target / zip_name(f"ai-session-{tool}")
+    if is_synced(target.parent):
+        raise ShareError(
+            f"{target.parent} is synced to a cloud service, which would upload the zip. "
+            "Choose another folder."
+        )
+    return target
+
+
+def save_copy(source: Path, target: Path) -> None:
+    try:
+        descriptor = os.open(
+            target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
+        )
+    except OSError as error:
+        raise ShareError(f"The zip could not be saved: {error}") from error
+    try:
+        with os.fdopen(descriptor, "wb") as output, source.open("rb") as content:
+            shutil.copyfileobj(content, output)
+    except OSError as error:
+        target.unlink(missing_ok=True)
+        raise ShareError(f"The zip could not be saved: {error}") from error
 
 
 def show(tool: str | None, wanted: str) -> str:
@@ -1096,7 +1124,7 @@ def show(tool: str | None, wanted: str) -> str:
     return f"[... earlier conversation hidden ...]\n{text[-SHOW_LIMIT:]}"
 
 
-def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) -> dict[str, Any]:
+def bundle(tool: str | None, wanted: str, summary_file: str, out: str) -> dict[str, Any]:
     try:
         summary = Path(summary_file).read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError) as error:
@@ -1106,6 +1134,7 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
 
     session = pick_session(tool, wanted)
     tool = session.tool
+    target = output_path(out, tool)
     masker = Masker()
     conversation = Transcript(tool, masker)
     versions = Versions(tool)
@@ -1120,10 +1149,9 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
             versions.add(record)
             yield dump_record(tool, record, masker)
 
-    name = f"ai-session-{tool}-{datetime.now():%Y%m%d-%H%M%S}.zip"
     suffix = ".json" if session.path is None else session.path.suffix
     with tempfile.TemporaryDirectory(prefix="share-session-") as temporary:
-        draft = Path(temporary) / name
+        draft = Path(temporary) / "session.zip"
         with zipfile.ZipFile(draft, "w", zipfile.ZIP_DEFLATED) as archive:
             if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
                 raise ShareError("The session log is empty.")
@@ -1163,7 +1191,7 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str | None) ->
                 "environment.json", json.dumps(masker.data(environment), indent=2) + "\n"
             )
             files = archive.namelist()
-        target = save_copy(draft, output_folders(out), name)
+        save_copy(draft, target)
     return {
         "path": str(target.resolve()),
         "size_kb": max(1, target.stat().st_size // 1024),
@@ -1179,9 +1207,10 @@ def main(argv: list[str] | None = None) -> int:
     list_parser = commands.add_parser("list", help="show recent sessions")
     list_parser.add_argument("--limit", type=int, default=10)
     show_parser = commands.add_parser("show", help="print the end of a conversation")
+    commands.add_parser("save-path", help="suggest where to save the zip")
     bundle_parser = commands.add_parser("bundle", help="create the zip")
     bundle_parser.add_argument("--summary-file", required=True)
-    bundle_parser.add_argument("--out", help="folder for the zip (default: Desktop)")
+    bundle_parser.add_argument("--out", required=True, help="the zip to create, or its folder")
     for command in (show_parser, bundle_parser):
         command.add_argument("--session", required=True, help="ID, or a link that contains it")
     for command in (list_parser, show_parser, bundle_parser):
@@ -1190,6 +1219,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "list":
             result: Any = list_sessions(args.tool, args.limit)
+        elif args.command == "save-path":
+            result = {"path": str(suggest_path())}
         elif args.command == "show":
             print(show(args.tool, args.session))
             return 0

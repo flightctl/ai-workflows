@@ -182,9 +182,11 @@ class HomeTest(unittest.TestCase):
         return code, json.loads(output.getvalue()) if code == 0 else errors.getvalue()
 
     def bundle(self, tool, session, *extra):
+        self.saves = getattr(self, "saves", 0) + 1
+        out = self.home / "Desktop" / f"{self.saves}.zip"
         return self.run_script(
             "bundle", "--tool", tool, "--session", session,
-            "--summary-file", str(self.summary), *extra,
+            "--summary-file", str(self.summary), "--out", str(out), *extra,
         )
 
     def contents(self, result):
@@ -450,10 +452,6 @@ class BundleTests(HomeTest):
         _, result = self.bundle("claude", "abc", "--out", str(target))
         self.assertEqual(Path(result["path"]).parent, target)
         self.assertEqual(self.bundle("claude", "abc", "--out", str(target / "no"))[0], 2)
-        (self.home / "Desktop").rmdir()
-        (self.home / "Downloads").mkdir()
-        _, result = self.bundle("claude", "abc")
-        self.assertEqual(Path(result["path"]).parent.name, "Downloads")
 
     def test_unrecognized_log_warns(self):
         self.write(".claude/projects/-work-app/abc.jsonl", [{"type": "new-format"}])
@@ -747,6 +745,65 @@ class TranscriptTests(unittest.TestCase):
     def test_slash_command_is_readable(self):
         value = "<command-name>/prd:draft</command-name><command-args>EDM-1</command-args>"
         self.assertEqual(share_session.human_text(value), "/prd:draft EDM-1")
+
+
+class SavePathTests(HomeTest):
+    def suggested(self):
+        code, result = self.run_script("save-path")
+        self.assertEqual(code, 0, result)
+        return Path(result["path"])
+
+    def test_suggests_downloads_then_home_but_never_the_desktop(self):
+        self.assertEqual(self.suggested().parent, self.home)
+        (self.home / "Downloads").mkdir()
+        path = self.suggested()
+        self.assertEqual(path.parent, self.home / "Downloads")
+        self.assertEqual(path.suffix, ".zip")
+        self.assertFalse(path.exists())
+
+    def test_does_not_suggest_a_synced_folder(self):
+        synced = self.home / "OneDrive - Example" / "Downloads"
+        synced.mkdir(parents=True)
+        try:
+            (self.home / "Downloads").symlink_to(synced, target_is_directory=True)
+        except OSError:
+            self.skipTest("this computer does not allow symbolic links")
+        self.assertEqual(self.suggested().parent, self.home)
+
+    def test_saves_only_to_the_approved_path(self):
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE)
+        (self.home / "Downloads").mkdir()
+        wanted = self.home / "Downloads" / "report.zip"
+        code, result = self.bundle("claude", "abc", "--out", str(wanted))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(Path(result["path"]), wanted)
+        saved = wanted.read_bytes()
+
+        # Neither a taken name nor a missing folder makes it save somewhere else.
+        for out in (wanted, self.home / "missing" / "report.zip"):
+            self.assertEqual(self.bundle("claude", "abc", "--out", str(out))[0], 2)
+        self.assertEqual(wanted.read_bytes(), saved)
+        self.assertEqual(list(self.home.rglob("*.zip")), [wanted])
+
+    def test_refuses_synced_folders(self):
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE)
+        company = self.home / "Company files"
+        with mock.patch.dict(os.environ, {"OneDriveCommercial": str(company)}):
+            for folder in (
+                self.home / "OneDrive" / "Desktop",
+                self.home / "Dropbox",
+                self.home / "Library" / "CloudStorage" / "GoogleDrive-x",
+                company / "Desktop",
+            ):
+                folder.mkdir(parents=True)
+                code, message = self.bundle("claude", "abc", "--out", str(folder / "a.zip"))
+                self.assertEqual(code, 2, folder)
+                self.assertIn("synced", message)
+        self.assertEqual(list(self.home.rglob("*.zip")), [])
+
+    def test_needs_a_path(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            share_session.main(["bundle", "--session", "abc", "--summary-file", "x"])
 
 
 if __name__ == "__main__":

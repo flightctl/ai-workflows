@@ -19,9 +19,10 @@ technical: use plain words, and run every command yourself.
    from a list, as [references/collecting.md](references/collecting.md) explains.
 3. Ask only what is still unclear: what were you trying to do, and what went
    wrong? Accept "I don't know".
-4. Write the summary from [references/summary.md](references/summary.md) to a
+4. Show the exact path where the zip will be saved, and get the user's approval.
+5. Write the summary from [references/summary.md](references/summary.md) to a
    temporary file, create the zip, then delete the temporary file.
-5. Tell the user where the zip is, and pass on the privacy note.
+6. Tell the user where the zip is, and pass on the privacy note.
 
 **Boundaries:** The zip stays on the user's computer; the user sends it. Package
 the problem as it is, and leave fixing it to a separate request.
