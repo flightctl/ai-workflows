@@ -113,6 +113,7 @@ def quoted_value() -> str:
             )
     # Otherwise, end at the first matching quote.
     options.append(r"(?P<q>\\*[\"'])(?:(?!(?P=q)).)+(?P=q)")
+    options.append(r"(?P<m>\\*[\"'])(?:(?!(?P=m))[\s\S]){1,4000}(?P=m)")
     return "(?:" + "|".join(options) + ")"
 
 

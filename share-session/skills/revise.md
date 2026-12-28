@@ -14,8 +14,9 @@ Read `{ws}/02-issue-<n>.md`, or ask which one when there are several. Read it ag
 if you wrote it in this chat, since the user can also edit the file directly. Without a
 draft, recommend `/draft` and stop.
 
-If `{ws}/03-published.md` exists, one was already posted: say so and give the user what it
-says. A change here does not change what was posted.
+If `{ws}/03-published.md` has a link, one was already posted: say so and give the user the
+link. A change here does not change what was posted. If it says "Pending", change nothing
+yet: recommend `/publish`, which first finds out whether that attempt was posted, and stop.
 
 ## Step 2: Apply the changes
 

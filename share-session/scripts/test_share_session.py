@@ -860,6 +860,10 @@ class QuotedSecretTests(unittest.TestCase):
             'PASSWORD="hunter2\\" x\n very hidden" run-it',
         ):
             self.check(command, ("hunter2", "hidden"), ("run-it",))
+        # An unusual number of backslashes before the quotes.
+        self.check(
+            'PASSWORD=\\\\"hunter2\n very hidden\\\\" run-it', ("hunter2", "hidden"), ("run-it",)
+        )
         text = 'password="unfinished\n' + "a line\n" * 2000 + 'a "word"'
         self.assertIn("a line", share_session.Masker("janedoe").text(text))
 

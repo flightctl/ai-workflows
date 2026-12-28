@@ -30,7 +30,8 @@ gh search issues --repo flightctl/ai-workflows --state open "<words>" \
 
 Without `gh`, the same search works without signing in:
 `https://api.github.com/search/issues?per_page=100&q=repo:flightctl/ai-workflows+is:issue+is:open+<words>`.
-If a search returns 100 results, there may be more: narrow it with another word.
+If a search returns 100 results, there may be more: narrow it with another word. If you
+cannot, tell the user that a report of the same problem may have been missed.
 
 Read the likely matches. If one describes the same problem, show it to the user and ask
 whether it is theirs. If so, draft a comment only when this case adds something new, and

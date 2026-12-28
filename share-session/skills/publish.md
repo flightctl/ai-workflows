@@ -44,7 +44,8 @@ again.
 If you have no GitHub access, do not try. Say that nothing was posted, and give the user
 the text.
 
-First write `{ws}/03-published.md` with "Pending", the time, the title, and where it goes.
+First write `{ws}/03-published.md` with "Pending", the time, where it goes, the title, and
+the full text that you are about to post.
 Then post once, to the place in the first two lines of the draft, from a file with exactly
 the text below them:
 
@@ -59,8 +60,8 @@ delete the file and tell the user why.
 ## Step 4: If the result is unclear
 
 After a timeout or an interrupted attempt, it may still have been posted. Look on GitHub
-for an issue by the user with the same title and text, or for a comment by the user with the
-same text on that issue.
+for an issue by the user with the title and text in `03-published.md`, or for a comment by
+the user with that text on that issue.
 
 - **Found:** write its link to `03-published.md`, and give it to the user.
 - **Confirmed that it is not there:** delete `03-published.md`. You can try again.
