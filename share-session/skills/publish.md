@@ -1,6 +1,6 @@
 ---
 name: publish
-description: Post the draft the user chose, after they approve its exact text and place.
+description: Post the draft that the user has seen.
 ---
 
 # Publish
@@ -8,36 +8,24 @@ description: Post the draft the user chose, after they approve its exact text an
 Post at most one new issue or one comment for this report. If `{ws}/03-published.md`
 exists, one was already posted: give the user what it says, and stop.
 
-## Step 1: Choose the draft
+Starting this phase is the user's approval to post the draft that `/draft` or `/revise`
+showed them. Do not ask for it again.
 
-If there is more than one `{ws}/02-issue-<n>.md`, list them, each with where it would
-go. Let the user choose one, or none. Do not post the others: offer their text for the
-user to keep.
+## Step 1: Pick the draft
+
+With one `{ws}/02-issue-<n>.md`, use it. With several, use the one that the user named, or
+ask which one. Do not post the others: offer their text for the user to keep. Without a
+draft, recommend `/draft` and stop.
 
 Read the file again and check it against "Every draft" in `../guidelines.md`, since the user
 can edit it directly. The sentence about the private log belongs in it only if
-`{ws}/01-chat.md` says that the zip was saved. If anything has to change, recommend
-`/revise` and stop.
+`{ws}/01-chat.md` says that the zip was saved. If anything has to change, post nothing:
+say what is wrong, recommend `/revise`, and stop.
 
-## Step 2: Preview, and ask
+## Step 2: Post it
 
-Show all of this together, then ask whether you may post it:
-
-- **What it is:** a new issue, or a comment on an existing one.
-- **Where it goes:** the repository `flightctl/ai-workflows` for a new issue, or
-  the number, title and link of the exact issue for a comment.
-- **The full text**, with the title for a new issue.
-- That it will be public under their GitHub account.
-
-If the user wants a change, use `/revise`, then come back to this step.
-
-Approval covers only what was shown. If the kind, the destination or the text
-changes, show all of it again and ask again. Silence, choosing a draft, starting this
-phase, or approval of the zip is not approval to post.
-
-## Step 3: Post it
-
-Post once, to the approved place, from a file with exactly the approved text:
+Post once, to the place in the first two lines of the draft, from a file with exactly the
+text below them:
 
 ```bash
 gh issue create --repo flightctl/ai-workflows --title "<title>" --body-file <file>
@@ -58,4 +46,5 @@ could not check.
 
 ## When this phase is done
 
-Give the user the link. Then return to the controller for the next step.
+Give the user the link, and say whether it is a new issue or a comment. Then return to the
+controller for the next step.

@@ -1,6 +1,6 @@
 ---
 name: share-session:publish
-description: "Post the draft the user chose, after they approve its exact text and place"
+description: "Post the draft as a GitHub issue or comment, without asking again"
 ---
 # /publish
 

@@ -15,8 +15,8 @@ description: Dispatches the share-session phases and recommends the next one.
    comment on an issue that already covers it.
 4. **Revise** (`/revise`), `revise.md`: change a draft as the user asks, and keep it in
    the bug report template. Repeatable.
-5. **Publish** (`/publish`), `publish.md`: post the draft the user chose, after they
-   approve its exact text and place.
+5. **Publish** (`/publish`), `publish.md`: post the draft that the user has seen,
+   without asking again. Never start it unless the user asks for it.
 
 ## Workspace
 

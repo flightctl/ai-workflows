@@ -52,4 +52,14 @@ Check it against "Every draft" in `../guidelines.md`.
 
 ## When this phase is done
 
-Show each draft and where it would go. Then return to the controller for the next step.
+For each draft:
+
+Show it in full, as the user decides from this whether to publish:
+
+- **What it is:** a new issue, or a comment on an existing one.
+- **Where it goes:** the repository `flightctl/ai-workflows` for a new issue, or the
+  number, title and link of the exact issue for a comment.
+- **The full text**, with the title for a new issue.
+- That publishing makes it public under their GitHub account, without another question.
+
+Then return to the controller for the next step.

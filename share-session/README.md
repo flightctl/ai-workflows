@@ -40,9 +40,9 @@ or `/share-session-ingest <link or ID>` in Cursor. The other steps work the same
 |------|--------------|
 | `/ingest` | Finds the chat, and asks what you were trying to do and what went wrong if that isn't clear |
 | `/share` | Shows what the zip will contain and the exact path, and saves it only there once you agree |
-| `/draft` | Checks whether the problem was already reported, then describes it as a new issue or a comment |
+| `/draft` | Checks whether the problem was already reported, then describes it as a new issue or a comment, and shows the exact text and where it would go |
 | `/revise` | Changes the draft as you ask, as often as you like, and keeps it in the template below |
-| `/publish` | Shows the exact text and where it goes, and posts it only after you approve. One post at most for each report |
+| `/publish` | Posts the draft that you have seen, without asking again. One post at most for each report |
 
 To share a chat, only the first two steps run. Sharing never leads to an issue. When
 reporting a problem, `/share` is optional. If the problem was already reported and your

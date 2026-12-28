@@ -27,8 +27,10 @@
   log file.
 - **Save the zip only at the exact path the user approved.** If that fails, ask again
   before using another path.
-- **Post only what the user approved:** the exact text, at the exact place. Post at
-  most one issue or comment for each report.
+- **Post only when the user starts `/publish`**, or clearly says to post, after seeing the
+  exact text and place. Then post exactly that, without asking again. Approval of the zip
+  or a comment such as "looks good" is not a request to post. Post at most one issue or
+  comment for each report.
 - **Fixing the problem is a separate request.**
 
 ## Quality
