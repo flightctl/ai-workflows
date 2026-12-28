@@ -47,7 +47,9 @@ Show up to five others by tool and time only, and let the user choose. If no ent
 `current`, say that the newest one can be this chat. Use `--limit` to look further back and
 `--tool` to search only `claude`, `codex`, `cursor`, `opencode`, or `pi`.
 
-Do not open chats to help the user choose. Ask when it was and which tool they used.
+The script lists chats without opening them, so the list can include an empty chat or one
+that a tool started by itself. Do not open chats to help the user choose. Ask when it was
+and which tool they used.
 
 OpenCode lists only the current project's chats. If a chat is missing, run the command from
 the folder where the problem happened.

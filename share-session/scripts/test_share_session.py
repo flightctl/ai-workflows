@@ -195,6 +195,28 @@ class HomeTest(unittest.TestCase):
         with zipfile.ZipFile(result["path"]) as archive:
             return {name: archive.read(name).decode("utf-8") for name in archive.namelist()}
 
+    def codex_index(self, sources):
+        connection = sqlite3.connect(self.home / ".codex" / "state_5.sqlite")
+        connection.execute("CREATE TABLE threads (id TEXT, source TEXT)")
+        connection.executemany("INSERT INTO threads VALUES (?, ?)", sources.items())
+        connection.commit()
+        connection.close()
+
+    def fake_opencode(self):
+        listing = [{"id": "ses_1", "title": "make a prototype", "updated": 1, "directory": "/w"}]
+        self.write("list.json", [listing])
+        self.write("export.json", [OPENCODE])
+        command = self.home / "bin" / "opencode"
+        command.parent.mkdir()
+        command.write_text(
+            '#!/bin/sh\ncase "$1" in\n'
+            f'session) cat "{self.home}/list.json" ;;\n'
+            f'export) echo "Exporting session" >&2; cat "{self.home}/export.json" ;;\nesac\n',
+            encoding="utf-8",
+        )
+        command.chmod(0o755)
+        os.environ["PATH"] = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
+
     def shared_tool(self, result):
         return json.loads(self.contents(result)["environment.json"])["tool"]
 
@@ -246,8 +268,12 @@ class ToolTests(HomeTest):
         self.write(f"{folder}/rollout-2026-01-02T00-00-00-{UUID}.jsonl", CODEX)
         child = [{"type": "session_meta", "payload": {"source": {"subagent": "x"}}}, *CODEX[1:]]
         self.write(f"{folder}/rollout-2026-01-02T00-00-01-{UUID[:-1]}0.jsonl", child)
+        self.codex_index({UUID: "cli", f"{UUID[:-1]}0": '{"subagent":"x"}'})
         _, files = self.check("codex", UUID, "gpt-test")
         self.assertFalse([name for name in files if "subagents" in name])
+        # Without an index that can be read, they are listed rather than opened.
+        (self.home / ".codex" / "state_5.sqlite").write_text("not a database")
+        self.assertEqual(len(self.run_script("list", "--tool", "codex")[1]), 2)
 
     def test_codex_subagent_logs_are_included(self):
         folder = ".codex/sessions/2026/01/02"
@@ -258,6 +284,8 @@ class ToolTests(HomeTest):
             child = [{"type": "session_meta", "payload": {"source": source}}, *CODEX[1:]]
             name = f"rollout-2026-01-02T00-00-0{number}-{UUID[:-1]}{number}.jsonl"
             self.write(f"{folder}/{name}", child)
+        children = {f"{UUID[:-1]}{number}": '{"subagent":{}}' for number in (1, 2, 3)}
+        self.codex_index({UUID: "cli", **children})
         _, files = self.check("codex", UUID, "gpt-test")
         found = sorted(name[-7:-6] for name in files if name.startswith("raw/subagents/"))
         self.assertEqual(found, ["1", "2"])
@@ -359,19 +387,7 @@ class ToolTests(HomeTest):
 
     @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
     def test_opencode(self):
-        listing = [{"id": "ses_1", "title": "make a prototype", "updated": 1, "directory": "/w"}]
-        self.write("list.json", [listing])
-        self.write("export.json", [OPENCODE])
-        command = self.home / "bin" / "opencode"
-        command.parent.mkdir()
-        command.write_text(
-            '#!/bin/sh\ncase "$1" in\n'
-            f'session) cat "{self.home}/list.json" ;;\n'
-            f'export) echo "Exporting session" >&2; cat "{self.home}/export.json" ;;\nesac\n',
-            encoding="utf-8",
-        )
-        command.chmod(0o755)
-        os.environ["PATH"] = f"{command.parent}{os.pathsep}{os.environ['PATH']}"
+        self.fake_opencode()
         self.check("opencode", "ses_1", "oc-test")
         # A session from another project is not listed, but can be exported.
         code, result = self.bundle("opencode", "opencode -s ses_other")
@@ -1049,6 +1065,75 @@ class PayloadTests(HomeTest):
             code, message = self.payload(title, place, body)
             self.assertEqual(code, 2, (title, place, body, message))
             self.assertFalse(self.out.exists())
+
+
+class Watcher:
+    """Records every file that Python opens and every command that it starts."""
+
+    active: list[str] | None = None
+
+    @classmethod
+    def hook(cls, event, args):
+        if cls.active is not None and event in ("open", "subprocess.Popen"):
+            cls.active.append(f"{event} {args[0]} {args[1] if event != 'open' else ''}")
+
+    @classmethod
+    @contextlib.contextmanager
+    def watch(cls):
+        cls.active = seen = []
+        try:
+            yield seen
+        finally:
+            cls.active = None
+
+
+sys.addaudithook(Watcher.hook)
+
+
+class PermissionTests(HomeTest):
+    """Listing chats and suggesting a path happen before the user agrees to any reading."""
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_no_chat_is_opened_or_exported(self):
+        codex = f".codex/sessions/2026/01/02/rollout-2026-01-02T00-00-00-{UUID}.jsonl"
+        pi = f"{UUID[:-1]}0"
+        cursor = ".cursor/projects/work-app/agent-transcripts/c1/c1.jsonl"
+        logs = [
+            self.write(".claude/projects/p/abc.jsonl", CLAUDE),
+            self.write(codex, CODEX),
+            self.write(cursor, CURSOR),
+            self.write(f".pi/agent/sessions/w/2026_{pi}.jsonl", PI),
+        ]
+        self.codex_index({UUID: "cli"})
+        self.fake_opencode()
+
+        def opened(*args):
+            with Watcher.watch() as seen:
+                code, result = self.run_script(*args)
+            self.assertEqual(code, 0, result)
+            return result, [
+                item for item in seen
+                if any(str(log) in item for log in logs)
+                or ("Popen" in item and "'session', 'list'" not in item)
+            ]
+
+        rows, found = opened("list")
+        self.assertEqual({row["tool"] for row in rows}, set(share_session.TOOLS))
+        self.assertEqual(found, [])
+        # "ses_other" belongs to another project, so OpenCode does not list it.
+        for wanted in ("abc", UUID, "c1", pi, "ses_1", "ses_other"):
+            result, found = opened("save-path", "--session", wanted)
+            self.assertEqual((result["session_id"], found), (wanted, []))
+
+        # The same check does notice a chat that is read once the user agreed.
+        for tool, wanted in (("claude", "abc"), ("opencode", "ses_other")):
+            with Watcher.watch() as seen, contextlib.redirect_stdout(io.StringIO()):
+                share_session.main(["show", "--tool", tool, "--session", wanted])
+            self.assertTrue(any(str(logs[0]) in x or "'export'" in x for x in seen), tool)
+
+    def test_empty_logs_are_not_listed(self):
+        self.write(".claude/projects/p/abc.jsonl", [])
+        self.assertEqual(self.run_script("list", "--tool", "claude"), (0, []))
 
 
 class SessionNameTests(HomeTest):

@@ -16,7 +16,7 @@ PATH is the exact .zip file to create. The zip is saved there or
 not at all, and never in a folder known to be synced to a cloud service.
 "save-path" suggests one without saving anything, or null if no folder is suitable, and
 names the session.
-"list" shows no text of the chats. "payload" writes the title and text of a draft as a
+"list" and "save-path" do not open any chat. "payload" writes the title and text of a draft as a
 GitHub request, only if the draft is the same as the copy that the user saw.
 "show" prints the masked end of a conversation, or writes all of it to a new FILE. The
 other commands print JSON.
@@ -383,7 +383,6 @@ class Session:
     id: str
     updated: float
     path: Path | None = None  # OpenCode keeps sessions in a database.
-    export: Any = None  # OpenCode data that was already read.
     note: str = ""  # A warning for the user about this choice of session.
 
 
@@ -677,22 +676,24 @@ def is_codex_subagent(record: Any) -> bool:
     return isinstance(source, dict) and "subagent" in source
 
 
-def worth_listing(session: Session) -> bool:
-    """Whether the chat has a user message, or an error that ended it at once."""
-    if session.path is None:
-        return True
-    is_text = session.path.suffix == ".txt"
+def codex_subagents() -> set[str]:
+    """IDs that Codex's own index marks as subagents; empty if it cannot be read."""
+    found: set[str] = set()
+    for database in env_path("CODEX_HOME", ".codex").glob("state_*.sqlite"):
+        try:
+            rows = read_database(database, "SELECT id FROM threads WHERE source LIKE '%subagent%'")
+        except sqlite3.Error:
+            continue
+        found.update(row[0] for row in rows)
+    return found
 
-    def watched() -> Iterator[Any]:
-        for record in read_records(session.path):
-            if is_codex_subagent(record):
-                return
-            yield record
 
-    return any(
-        event.text and (is_text or event.role == "user" or event.name == "turn ended")
-        for event in events(session.tool, watched())
-    )
+def read_database(database: Path, query: str, *values: str) -> list[tuple[Any, ...]]:
+    connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    try:
+        return connection.execute(query, values).fetchall()
+    finally:
+        connection.close()
 
 
 # T3 Code runs the other tools and records which of their sessions a thread uses.
@@ -711,16 +712,13 @@ def t3_sessions(thread: str) -> list[tuple[str, str]]:
     if not database.is_file():
         return []
     try:
-        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
-        try:
-            rows = connection.execute(
-                "SELECT driver, payload_json FROM orchestration_v2_projection_provider_threads "
-                "WHERE thread_id = ? AND owner_node_id IS NULL "
-                "ORDER BY last_run_ordinal DESC, updated_at DESC",
-                (thread,),
-            ).fetchall()
-        finally:
-            connection.close()
+        rows = read_database(
+            database,
+            "SELECT driver, payload_json FROM orchestration_v2_projection_provider_threads "
+            "WHERE thread_id = ? AND owner_node_id IS NULL "
+            "ORDER BY last_run_ordinal DESC, updated_at DESC",
+            thread,
+        )
         found = [
             (driver, (json.loads(payload).get("nativeThreadRef") or {}).get("nativeId"))
             for driver, payload in rows
@@ -780,7 +778,8 @@ def pick_t3_session(wanted: str) -> Session | None:
 
 
 def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
-    """Recent chats without any of their text, which the user has not agreed to show yet."""
+    """Recent chats, without opening any: the user has not agreed to that yet."""
+    subagents = codex_subagents()
     rows: list[dict[str, Any]] = []
     t3_session = t3_current()
     for session in find_sessions(tool):
@@ -789,7 +788,8 @@ def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
         current = (
             session.id == current_id(session.tool) or (session.tool, session.id) == t3_session
         )
-        if not worth_listing(session) and not current:
+        is_empty = session.path is not None and not session.path.stat().st_size
+        if not current and (is_empty or (session.tool == "codex" and session.id in subagents)):
             continue
         rows.append(
             {
@@ -803,6 +803,7 @@ def list_sessions(tool: str | None, limit: int) -> list[dict[str, Any]]:
 
 
 def pick_session(tool: str | None, wanted: str) -> Session:
+    """Find a chat by its ID, without opening it."""
     wanted = wanted.strip()
     if wanted.startswith("t3-thread:") and (session := pick_t3_session(wanted)):
         return session
@@ -816,9 +817,7 @@ def pick_session(tool: str | None, wanted: str) -> Session:
     # OpenCode lists one project only, but can export any session by ID.
     match = re.search(r"\bses_\w+", wanted)
     if match and tool in (None, "opencode"):
-        export = export_opencode(match.group())
-        updated = ((export.get("info") or {}).get("time") or {}).get("updated", 0) / 1000
-        return Session("opencode", match.group(), updated, export=export)
+        return Session("opencode", match.group(), updated=0)
     # A T3 Code thread can also be given by its bare ID or web address.
     if tool is None and (session := pick_t3_session(wanted)):
         return session
@@ -843,7 +842,10 @@ def export_opencode(identifier: str) -> dict[str, Any]:
 def load(session: Session) -> Iterable[Any]:
     if session.path is not None:
         return read_records(session.path)
-    return [session.export or export_opencode(session.id)]
+    export = export_opencode(session.id)
+    if not session.updated:
+        session.updated = ((export.get("info") or {}).get("time") or {}).get("updated", 0) / 1000
+    return [export]
 
 
 def stop_process(process: subprocess.Popen[str]) -> None:
