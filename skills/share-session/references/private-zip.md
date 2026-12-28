@@ -1,8 +1,8 @@
-# The Private Zip
+# The Private Zip of a Report
 
 Offer this whatever the outcome, also when nothing is general or nothing will be
 posted. First choose the exact path as "Agree where to save it" in
-[collecting.md](../../share-session/references/collecting.md) explains, and name the
+[collecting.md](collecting.md) explains, and name the
 zip `<reference code>.zip`. Then tell the user the following, and ask whether to
 save it there:
 
@@ -19,11 +19,11 @@ If the user does not want it, skip to "Clean up".
 ## Save it
 
 1. Write a summary in
-   [the share-session format](../../share-session/references/summary.md). Start
+   [the summary format](summary.md). Start
    with the line `Reference: <reference code>`, and add what you found: the draft
    text, or why nothing was filed.
 2. Run `bundle` again with the approved path as `--out`, as
-   [collecting.md](../../share-session/references/collecting.md) describes.
+   [collecting.md](collecting.md) describes.
 3. Tell the user where it is, and pass on the privacy note from the same file.
    They send it themselves. Never attach it to the issue.
 

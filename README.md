@@ -25,15 +25,12 @@ Reusable AI coding workflows and focused skills a team member can install global
   the issue only after confirmation.
   See [skills/report-bug/SKILL.md](skills/report-bug/SKILL.md).
 
-- **Report Workflow Problem** -- Investigates a chat where one of these workflows
-  went wrong, checks whether others would hit the same problem, searches existing
-  issues, and suggests a GitHub issue. Posts only the text you approve.
-  See [skills/report-workflow-problem/SKILL.md](skills/report-workflow-problem/SKILL.md).
-
 - **Share Session** -- Packages a conversation that went wrong into one zip for
   whoever is helping: a plain-language summary, a readable transcript, the
   session log, and version details. Works in Claude Code, Codex, Cursor,
-  OpenCode, and Pi, masks common secrets, and uploads nothing.
+  OpenCode, and Pi, masks common secrets, and never uploads the zip. It can also
+  investigate a problem in one of these workflows and suggest a GitHub issue if
+  others would hit it, posting only the text you approve.
   See [skills/share-session/SKILL.md](skills/share-session/SKILL.md).
 
 ### Workflows
@@ -114,8 +111,6 @@ supporting references or scripts they need. The installer discovers both forms.
       SKILL.md, references/
     report-bug/
       SKILL.md, references/
-    report-workflow-problem/
-      SKILL.md, references/
     share-session/
       SKILL.md, references/, scripts/
 ```
@@ -176,9 +171,10 @@ of public issues. The skill needs Python 3.10 or later.
 
 ### Reporting a Problem With a Workflow
 
-Open a **new** chat and say "use report-workflow-problem to report a problem in my
-chat `<link or ID>`", then describe what went wrong. The skill reads that chat and
-compares it with the workflow's instructions.
+`share-session` can also report the problem. Open a **new** chat and say "use
+share-session to report a workflow problem in my chat `<link or ID>`", then describe
+what went wrong. The skill reads that chat and compares it with the workflow's
+instructions. Asking only to share a chat never leads to an issue.
 
 - If others would hit the same problem, it drafts a GitHub issue for this
   repository, or a comment on an existing one. You see the exact text and where it
@@ -278,8 +274,7 @@ Each workflow or skill is intended for a specific project or use case:
 - **docs-handoff** -- post-delivery documentation handoff for [DOCS] Jira issues with evidence gathering and PR Remote Link enrichment
 - **gh-stack** -- managing stacked PRs with `gh stack` in any project using stacked branches
 - **report-bug** -- filing complete Jira bugs with consumer-configurable targets and templates while leaving Priority for triage
-- **report-workflow-problem** -- anyone who hit a problem in one of these workflows and wants it fixed, including non-technical users
-- **share-session** -- anyone who needs to show a maintainer an AI conversation that went wrong, including non-technical users
+- **share-session** -- anyone who needs to show a maintainer an AI conversation that went wrong, or report a problem in one of these workflows, including non-technical users
 
 Use `--packages` to install only the named workflows or skills:
 

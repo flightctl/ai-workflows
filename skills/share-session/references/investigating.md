@@ -1,38 +1,12 @@
 # Investigating the Problem Chat
 
-## The session script
-
-This skill uses the script of the share-session skill. Its path, relative to this
-file's folder, is:
-
-```text
-../../share-session/scripts/share_session.py
-```
-
-If that does not resolve, use the same file under `~/.ai-workflows/skills/`. The
-installer links the whole repository there, even when only this skill was selected.
-
-The script needs Python 3.10 or later, and is `{script}` below. Read
-[collecting.md](../../share-session/references/collecting.md) for finding a chat
-by link, ID or list, and for what to do when the script fails. If the script is
-missing, ask the user to update ai-workflows, and stop.
-
-## Started in the problem chat
-
-Investigating inside the problem chat changes the evidence, and the agent that
-made the mistake would be judging itself. Do not continue here, even if asked:
-
-1. Find this chat's ID as "Started in the problem chat" in
-   [collecting.md](../../share-session/references/collecting.md) describes.
-2. Ask the user to open a new chat and paste one line, with the ID filled in:
-   `Use report-workflow-problem to report a problem in my chat <id>`
-3. Stop.
+Use this when the user wants to report a problem with a workflow or skill. Do it in a
+new chat, never in the problem chat.
 
 ## Get a readable copy
 
-Ask what the user was trying to do and what went wrong, unless they already
-said. If they describe several problems, decide on each one separately: they can
-have different causes and answers.
+If the user describes several problems, decide on each one separately: they can have
+different causes and answers.
 
 Stay on the problems the user reported. If you notice others on the way, bring
 them to the user's attention at the end, and let the user decide whether to look
@@ -42,7 +16,7 @@ Make a masked working copy in a new private temporary folder (`mktemp -d`),
 outside any Git repository. The summary can be a single line for now:
 
 ```bash
-python3 {script} bundle --session "<link or id>" \
+python3 scripts/share_session.py bundle --session "<link or id>" \
   --summary-file <temporary file> --out <temporary folder>
 python3 -m zipfile -e <zip> <temporary folder>/chat
 ```

@@ -111,7 +111,7 @@ The title names the workflow and the failure: `demo-video: <what fails>`.
 - Still present on `main` at <short hash>: yes
 - <AI tool and version>, <model>
 
-Drafted by an AI assistant with report-workflow-problem <version>, and approved
+Drafted by an AI assistant with share-session <version>, and approved
 by the reporter. A private log is available from the reporter, reference
 `<reference code>`.
 ```
