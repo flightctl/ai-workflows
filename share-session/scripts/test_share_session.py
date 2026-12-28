@@ -944,6 +944,40 @@ class QuotedSecretBundleTests(HomeTest):
         self.check("codex", path, UUID, records)
 
 
+class ShowToFileTests(HomeTest):
+    def setUp(self):
+        super().setUp()
+        middle = [
+            {"type": "user", "message": {"role": "user", "content": f"step {n} " + "x" * 200}}
+            for n in range(100)
+        ]
+        self.write(".claude/projects/p/abc.jsonl", CLAUDE + middle)
+        self.target = self.home / "transcript.md"
+
+    def show(self, *extra):
+        return self.run_script("show", "--session", "abc", "--out", str(self.target), *extra)
+
+    def test_writes_the_whole_masked_conversation(self):
+        code, result = self.show()
+        self.assertEqual((code, result), (0, {"path": str(self.target)}))
+        text = self.target.read_text(encoding="utf-8")
+        for part in ("make a prototype", "failed: E42", "step 0 ", "step 99 "):
+            self.assertIn(part, text)
+        self.assertNotIn(PLANTED, text)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o600)
+
+    def test_never_replaces_a_file_or_uses_a_synced_folder(self):
+        self.target.write_text("mine", encoding="utf-8")
+        self.assertEqual(self.show()[0], 2)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "mine")
+        self.target = self.home / "Dropbox" / "transcript.md"
+        self.target.parent.mkdir()
+        code, message = self.show()
+        self.assertEqual((code, self.target.exists()), (2, False))
+        self.assertIn("synced", message)
+
+
 class SessionNameTests(HomeTest):
     @unittest.skipIf(os.name == "nt", "names that Windows does not allow")
     def test_ids_with_shell_characters_are_ignored(self):

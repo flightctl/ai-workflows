@@ -29,6 +29,7 @@ Python 3.10 or later.
 |------|------------|---------|
 | `01-chat.md` | ingest | The chat, the request, and the problems in the user's words |
 | `summary.md` | share | The summary that goes into the zip |
+| `transcript.md` | draft | The whole masked conversation, for reading |
 | `02-issue-{n}.md` | draft, revise | One draft for each problem |
 | `shown/02-issue-{n}.md` | draft, revise, publish | A copy of the draft as the user last saw it |
 | `03-published.md` | publish | The attempt to post, then the link to what was posted |
@@ -65,6 +66,7 @@ ingest -> [share] -> draft -> [revise] -> publish        (report a problem)
 |-------|-----------|
 | Ingest, to share a chat | `/share`. Do not suggest an issue |
 | Ingest, to report a problem | `/share`: ask whether they allow saving the chat, to send it to the maintainers privately. If not, `/draft` |
+| Ingest, to report a problem without a chat | `/draft` |
 | Share, to share a chat | Done |
 | Share, to report a problem | `/draft` |
 | Draft | `/revise` if the user wants to change anything, otherwise `/publish` |
@@ -81,4 +83,5 @@ that comes up while publishing. That keeps the draft in the template and checked
 
 ## When the user is done
 
-Tell them where the workspace is, and delete it if they ask.
+Delete `transcript.md` from the workspace, also when they stop halfway, since it is a copy
+of a private conversation. Tell them where the workspace is, and delete it if they ask.

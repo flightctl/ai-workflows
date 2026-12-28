@@ -54,8 +54,10 @@ problem happened.
 
 Exit code 2 means that the chat could not be found or read; the message says why.
 Explain it in plain words and offer the nearest alternative, such as choosing from the
-list. If Python is missing or the tool keeps no log, say that the log cannot be read,
-and offer to write a summary from what the user tells you.
+list. If Python is missing or the tool keeps no log, say that the log cannot be read.
+To share the chat, offer to write a summary from what the user tells you. To report a
+problem, go on without the chat: skip the steps that need it, write "Not available" as the
+session ID, and `/draft` works from the user's account.
 
 ## Step 3: See how it ended
 
@@ -63,15 +65,17 @@ and offer to write a summary from what the user tells you.
 python3 "{script}" show --session '<link or id>'
 ```
 
-This prints the masked end of the chat. Use it to learn the workflow, the phase and the
-exact error.
+This prints the masked end of the chat. Use it to learn the workflow, the phase and how it
+ended. There may be no error: a workflow can report success and still not do what the user
+expected. `/draft` reads the rest of the chat.
 
 ## Step 4: Ask what is still unclear
 
 - Does the user want to **share the chat** or **report a problem** with a workflow?
   Most requests already say.
 - What were they trying to do, what went wrong, and what did they expect instead? Accept
-  "I don't know". There can be several problems. Do not ask them for the cause.
+  "I don't know". There can be several problems. Do not ask them for the cause, for proof,
+  or to run anything again.
 
 ## Step 5: Save the workspace
 

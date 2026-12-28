@@ -10,6 +10,12 @@
 - **Describe the problem, do not diagnose it.** Finding the cause is the maintainers'
   job. Do not look for it, and do not ask the user to. If the user has a guess, include
   it as their guess.
+- **A mismatch is enough.** If the user expected one thing and got another, that is worth
+  a report, also when the workflow said it succeeded and there was no error. Do not ask
+  the user to prove a bug or to run anything again.
+- **Keep the accounts apart.** What the user did and saw, what the agent claimed, and what
+  the recorded tool results show are different things. When they disagree, say so and do
+  not decide who is right.
 - **Stay on the problems the user reported.** If you notice others, bring them to the
   user's attention at the end, and let the user decide whether to report them.
 
@@ -43,7 +49,8 @@ These hold after every change, also when the user wrote the text:
 
 - It follows `templates/issue.md`: the same three headings, in the same order, and no
   others.
-- Everything in it is what the user said or what the chat shows.
+- Everything in it is what the user said or what the chat shows, and it says which of the
+  two. What is not known is called unknown.
 - Steps and errors are described in other words, not quoted from the chat.
 - Below its first two lines, it has no names, customers, project or product details,
   internal hosts, links, ticket numbers, file paths from the user's computer, or the

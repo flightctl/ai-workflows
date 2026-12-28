@@ -27,6 +27,9 @@ Change only what the user asked for, and keep it in `../templates/issue.md`:
 - **Put each statement where it belongs:** what the problem is and how it came up under
   the description, what the user saw under the actual results, and what should have
   happened under the expected results. Split the user's text when it covers more than one.
+- **Keep the accounts apart** under the actual results: what the user reports, what the
+  agent said, and what the tool results show. If the user's change contradicts the chat,
+  record it as what the user reports, and keep the disagreement visible.
 - **Keep the user's meaning.** Do not drop part of their text to fit the template. If you
   cannot tell where something belongs, ask.
 - **If a section becomes empty**, ask the user what belongs there. Write "Unknown" if they

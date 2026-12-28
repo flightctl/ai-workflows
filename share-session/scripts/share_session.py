@@ -3,7 +3,7 @@
 
 Usage:
   share_session.py list   [--tool TOOL] [--limit N]
-  share_session.py show   [--tool TOOL] --session SESSION
+  share_session.py show   [--tool TOOL] --session SESSION [--out FILE]
   share_session.py save-path [--tool TOOL] --session SESSION
   share_session.py bundle [--tool TOOL] --session SESSION --summary-file FILE
                           --out PATH
@@ -15,7 +15,8 @@ PATH is the exact .zip file to create, or a folder. The zip is saved there or
 not at all, and never in a folder known to be synced to a cloud service.
 "save-path" suggests one without saving anything, or null if no folder is suitable, and
 names the session.
-"show" prints the masked end of a conversation; the other commands print JSON.
+"show" prints the masked end of a conversation, or writes all of it to a new FILE. The
+other commands print JSON.
 Nothing is uploaded, and the original session files are only read.
 
 Exit codes: 0 = success, 2 = the session, summary or output was unusable.
@@ -43,7 +44,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from urllib.parse import unquote
 
 TOOLS = ("claude", "codex", "cursor", "opencode", "pi")
@@ -1148,40 +1149,43 @@ def output_path(out: str, tool: str) -> Path:
     target = Path(out).expanduser()
     if target.suffix.lower() != ".zip" or target.is_dir():
         target = target / zip_name(f"ai-session-{tool}")
-    if is_synced(target.parent):
-        raise ShareError(
-            f"{target.parent} is synced to a cloud service, which would upload the zip. "
-            "Choose another folder."
-        )
+    refuse_synced(target.parent)
     return target
 
 
+def refuse_synced(folder: Path) -> None:
+    if is_synced(folder):
+        raise ShareError(
+            f"{folder} is synced to a cloud service, which would upload the file. "
+            "Choose another folder."
+        )
+
+
 @contextlib.contextmanager
-def new_zip(target: Path) -> Iterator[zipfile.ZipFile]:
-    """Write straight to the approved path, and leave nothing there if it fails."""
+def new_file(target: Path) -> Iterator[IO[bytes]]:
+    """Create a private file at exactly this path, and leave nothing there if it fails."""
     try:
         descriptor = os.open(
             target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
         )
     except OSError as error:
-        raise ShareError(f"The zip could not be saved: {error}") from error
+        raise ShareError(f"The file could not be saved: {error}") from error
     try:
         with os.fdopen(descriptor, "wb") as output:
-            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-                yield archive
+            yield output
     except BaseException:  # Also when the user cancels.
         target.unlink(missing_ok=True)
         raise
 
 
-def show(tool: str | None, wanted: str) -> str:
+def show(tool: str | None, wanted: str, whole: bool = False) -> str:
     session = pick_session(tool, wanted)
     conversation = Transcript(session.tool, Masker())
     thread = read_codex_thread(session.id) if session.tool == "codex" else None
     for record in [thread] if thread else load(session):
         conversation.add(record)
     text = conversation.render()
-    if len(text) <= SHOW_LIMIT:
+    if whole or len(text) <= SHOW_LIMIT:
         return text
     return f"[... earlier conversation hidden ...]\n{text[-SHOW_LIMIT:]}"
 
@@ -1212,7 +1216,9 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str) -> dict[s
             yield dump_record(tool, record, masker)
 
     suffix = ".json" if session.path is None else session.path.suffix
-    with new_zip(target) as archive:
+    with new_file(target) as output, zipfile.ZipFile(
+        output, "w", zipfile.ZIP_DEFLATED
+    ) as archive:
         if not write_lines(archive, f"raw/session{suffix}", masked_lines()):
             raise ShareError("The session log is empty.")
         if thread:
@@ -1266,6 +1272,7 @@ def main(argv: list[str] | None = None) -> int:
     list_parser = commands.add_parser("list", help="show recent sessions")
     list_parser.add_argument("--limit", type=int, default=10)
     show_parser = commands.add_parser("show", help="print the end of a conversation")
+    show_parser.add_argument("--out", help="write the whole conversation to this new file")
     path_parser = commands.add_parser("save-path", help="suggest where to save the zip")
     bundle_parser = commands.add_parser("bundle", help="create the zip")
     bundle_parser.add_argument("--summary-file", required=True)
@@ -1287,8 +1294,15 @@ def main(argv: list[str] | None = None) -> int:
                 "note": session.note,
             }
         elif args.command == "show":
-            print(show(args.tool, args.session))
-            return 0
+            if not args.out:
+                print(show(args.tool, args.session))
+                return 0
+            target = Path(args.out).expanduser()
+            refuse_synced(target.parent)
+            text = show(args.tool, args.session, whole=True)
+            with new_file(target) as output:
+                output.write(text.encode("utf-8", errors="replace"))
+            result = {"path": str(target.resolve())}
         else:
             result = bundle(args.tool, args.session, args.summary_file, args.out)
     except (ShareError, OSError) as error:
@@ -1299,7 +1313,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def stop(*_: object) -> None:
-    sys.exit(143)  # An ordinary exit, so that new_zip removes an unfinished zip.
+    sys.exit(143)  # An ordinary exit, so that new_file removes an unfinished file.
 
 
 if __name__ == "__main__":

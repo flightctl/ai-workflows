@@ -5,8 +5,9 @@ For when a chat with an AI assistant went wrong. It does one of two things:
 - **Share the chat:** saves it as one private, masked zip that you can send to whoever
   is helping you.
 - **Report a problem:** describes a problem with one of these workflows as a GitHub
-  issue, and saves the chat for the maintainers if you allow it. You only say what went
-  wrong; finding the cause is their job.
+  issue, and saves the chat for the maintainers if you allow it. You only say what you
+  expected and what you got; finding the cause is their job. It doesn't need an error: a
+  workflow can report success and still not do what you expected.
 
 You don't need to be technical, and you don't need to type commands: answer in your own
 words and the assistant runs the steps.
@@ -78,6 +79,7 @@ answer "yes". To type the commands, use their installed names, such as
 
 /draft
   → checks whether the problem was already reported
+  → reads the relevant parts of the chat, and asks only about what is missing
   → writes the bug report using templates/issue.md: description of the problem,
     actual results, expected results
   → shows the exact text and where it would go
@@ -100,7 +102,8 @@ comment at most.
 
 ## Bug Report Template
 
-Every report has the same three parts, also after your edits:
+Every report has the same three parts, also after your edits. The actual results keep
+apart what you saw, what the agent said, and what the recorded tool results show:
 
 ```text
 Description of the problem:
@@ -124,7 +127,8 @@ For bugs in your own product, use `report-bug` instead.
 
 ## Artifacts
 
-Notes and drafts are kept in `.artifacts/share-session/{reference}/`.
+Notes and drafts are kept in `.artifacts/share-session/{reference}/`. For a report, the
+masked conversation is also kept there while you work on it, and deleted at the end.
 
 ## Prerequisites
 

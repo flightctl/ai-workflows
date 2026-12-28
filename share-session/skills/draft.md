@@ -5,9 +5,8 @@ description: Describe the problem as a GitHub issue, or as a comment on an issue
 
 # Draft
 
-Describe what the user saw, so that a maintainer can take it from there. Do not look for
-the cause, read the workflow's instructions to explain it, or suggest a fix. Nothing is
-posted in this phase.
+Describe the problem well enough that a maintainer can take it from there. Do not look for
+the cause or suggest a fix. Nothing is posted in this phase.
 
 To change an existing draft, use `/revise` instead.
 
@@ -38,17 +37,44 @@ whether it is theirs. If so, draft a comment only when this case adds something 
 otherwise give them the link. If the search fails, tell the user instead of saying that
 nothing was found.
 
-## Step 2: Write the draft
+## Step 2: Read the relevant parts of the chat
 
-Use `01-chat.md`, what the user says, and the end of the chat, as printed by
-`python3 "{script}" show --session '<session id>'`. Ask the user when something is
-missing instead of guessing.
+The problem can be anywhere in the chat, not only at its end. If `{ws}/transcript.md` does
+not exist yet, write the whole masked conversation to it:
+
+```bash
+python3 "{script}" show --session '<session id>' --out "{ws}/transcript.md"
+```
+
+Search it for the lines that are exactly `## User`, and for the workflow and the result
+that the user describes. Then read those parts closely, and note:
+
+- **The goal, and the workflow and phase** that ran.
+- **Why the user expected this result:** a requirement they agreed on in the chat, an
+  answer they gave, or an instruction of the workflow that the chat shows.
+- **The steps** that led to the result.
+- **What the agent claimed**, such as "all tests pass".
+- **What the recorded tool results show.** Long results are shortened, and Cursor saves
+  none, so say when a result is missing.
+- **The version of the workflow** that the chat loaded, from the `version` line where it
+  read the workflow's `SKILL.md`, and the commit if the chat shows it.
+
+If the chat is not available, or the user does not want it used, skip this step. Draft from
+their account alone, and say in the draft that the session was not checked.
+
+## Step 3: Ask about the gaps
+
+Ask only for what `01-chat.md` and the chat do not answer, in one message, such as what the
+user found when they checked the output. Accept "I don't know", and write "Unknown" for it.
+Do not guess.
+
+## Step 4: Write the draft
 
 Write `{ws}/02-issue-<n>.md` with `../templates/issue.md`, one file for each separate
 problem. Only one can be posted, as `/publish` explains. Delete earlier drafts that no
 longer apply, so that they cannot be posted.
 
-## Step 3: Check the draft
+## Step 5: Check the draft
 
 Check it against "Every draft" in `../guidelines.md`.
 

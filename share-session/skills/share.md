@@ -63,7 +63,7 @@ copies of the chat, and text that is in both is not counted twice.
 |---|---|
 | `summary.md` | The summary you wrote |
 | `transcript.md` | Readable conversation, with long tool output shortened |
-| `environment.json` | Tool, model, operating system, and ai-workflows versions |
+| `environment.json` | Tool, model, operating system, and the ai-workflows versions installed now, which can differ from the ones that the chat used |
 | `raw/` | The masked session log, plus subagent logs, saved tool output, and Codex's own copy of the chat when present |
 
 ## Step 4: Tell the user
