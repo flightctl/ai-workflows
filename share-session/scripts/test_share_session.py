@@ -861,7 +861,16 @@ class QuotedSecretTests(unittest.TestCase):
         masker = share_session.Masker("janedoe")
         for data in ({"env": {"DOCKER_AUTH_CONFIG": config}}, json.loads(config)):
             self.assertNotIn(encoded, json.dumps(masker.data(data)))
-        self.assertEqual(masker.data({"auth": "none"}), {"auth": "none"})
+        for method in ("none", "Basic", "oauth2"):
+            self.assertEqual(masker.data({"auth": method}), {"auth": method})
+
+    def test_short_registry_logins(self):
+        config = '{"auths": {"registry.example.com": {"auth": "dTpw"}}}'
+        self.check(f"echo '{config}' > config.json", ("dTpw",), ("config.json",))
+        masker = share_session.Masker("janedoe")
+        for value in (json.loads(config), {"arguments": config}):
+            self.assertNotIn("dTpw", json.dumps(masker.data(value)))
+            self.assertNotIn("dTpw", masker.text(json.dumps(share_session.fields_only(value))))
 
     def test_long_runs_of_backslashes_stay_fast(self):
         started = time.monotonic()

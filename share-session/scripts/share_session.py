@@ -74,8 +74,12 @@ SECRET_WORD = (
     r"private[_-]?key|secret[_-]?key|credentials?|docker[_-]?auth[_-]?config)"
 )
 SECRET_HINTS = ("pass", "secret", "token", "key", "credential", "docker")
-# The user and password of a container registry, in the "auth" field of its config.
-REGISTRY_LOGIN = r"[A-Za-z0-9+/=_-]{12,}"
+# The user and password of a container registry, in the "auth" field of its config. Some
+# other configs name a login method there.
+REGISTRY_LOGIN = (
+    r"(?!(?:none|basic|bearer|digest|ntlm|token|jwt|oauth2?|required|optional|true|false)"
+    r"(?![A-Za-z0-9+/=_-]))[A-Za-z0-9+/=_-]+"
+)
 SECRET_FIELD = re.compile(
     rf"(?:^|.*[_-])(?:{SECRET_WORD}|authorization|cookie|set-cookie)$"
     r"|.*(?:Token|Secret|Password|ApiKey|AccessKey|PrivateKey)$|^apikey$",
@@ -201,7 +205,7 @@ RULES = (
     ),
     Rule(
         "credential",
-        re.compile(rf"((\\*[\"'])auth\2\s*:\s*\2){REGISTRY_LOGIN}(?=\2)"),
+        re.compile(rf"((\\*[\"'])auth\2\s*:\s*\2){REGISTRY_LOGIN}(?=\2)", re.IGNORECASE),
         r"\1[masked secret]",
         ("auth",),
     ),
@@ -276,7 +280,7 @@ def removed_field(
         return None
     if is_secret_field(key) or (inside_secret and not describes_secret(key, item)):
         return "credential", "[masked secret]"
-    if key == "auth" and isinstance(item, str) and re.fullmatch(REGISTRY_LOGIN, item):
+    if key == "auth" and isinstance(item, str) and re.fullmatch(REGISTRY_LOGIN, item, re.I):
         return "credential", "[masked secret]"
     if isinstance(item, str) and is_media_field(block, key):
         return "image or binary data", "[removed image or binary data]"
