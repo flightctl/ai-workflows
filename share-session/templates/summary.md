@@ -3,7 +3,7 @@
 ## Sources
 
 The summary lets a maintainer understand the problem before opening the log.
-Follow [the shared content rules](../../../_shared/content-rules.md), and leave
+Follow [the shared content rules](../../_shared/content-rules.md), and leave
 out credentials.
 
 Base it on what the user tells you and on the end of the chat, as printed by the

@@ -25,14 +25,6 @@ Reusable AI coding workflows and focused skills a team member can install global
   the issue only after confirmation.
   See [skills/report-bug/SKILL.md](skills/report-bug/SKILL.md).
 
-- **Share Session** -- Packages a conversation that went wrong into one zip for
-  whoever is helping: a plain-language summary, a readable transcript, the
-  session log, and version details. Works in Claude Code, Codex, Cursor,
-  OpenCode, and Pi, masks common secrets, and never uploads the zip. It can also
-  investigate a problem in one of these workflows and suggest a GitHub issue if
-  others would hit it, posting only the text you approve.
-  See [skills/share-session/SKILL.md](skills/share-session/SKILL.md).
-
 ### Workflows
 
 - **Bugfix** -- Systematic bug resolution: assess the report, reproduce, diagnose root cause, fix, test, review, document, and submit a PR. Supports iterative PR feedback and an unattended mode.
@@ -85,6 +77,9 @@ Reusable AI coding workflows and focused skills a team member can install global
 - **Sizing** -- Pre-cycle Feature sizing: ingest Features from Jira (single or batch by Fix Version), assess against a T-shirt size rubric (XS–XXL) with per-team effort breakdowns (DEV, QE, UX, UI, DOCS), and write results back to Jira.
   See [sizing/README.md](sizing/README.md).
 
+- **Share Session** -- For a chat that went wrong: save it as a private, masked zip for whoever is helping, or investigate the problem and suggest a GitHub issue if one of these workflows caused it and others would hit it too. Works with chats from Claude Code, Codex, Cursor, OpenCode, and Pi.
+  See [share-session/README.md](share-session/README.md).
+
 - **Skill Reviewer** -- Meta-workflow that audits AI skill directories against eight quality dimensions.
   See [skill-reviewer/README.md](skill-reviewer/README.md).
 
@@ -111,8 +106,6 @@ supporting references or scripts they need. The installer discovers both forms.
       SKILL.md, references/
     report-bug/
       SKILL.md, references/
-    share-session/
-      SKILL.md, references/, scripts/
 ```
 
 `git pull` updates everything instantly through the symlink.
@@ -155,38 +148,6 @@ issue, and uploading attachments each require an explicit preview and approval.
 Generated descriptions identify the skill and version. Agent/model identity is
 included only when the runtime exposes it authoritatively or configuration names
 it explicitly.
-
-### Sharing a Session That Went Wrong
-
-Open a **new** chat, so that the problem chat stays as it was, and say "share my
-previous chat". To name a specific one, add its link or ID: "use share-session to
-share my chat `<id>`". T3 Code thread links work too, on the computer that ran the
-thread. The new chat can be in a different tool.
-
-`share-session` asks up to two questions, shows the exact place where it will save
-the zip, and saves it only there once you agree. It avoids folders it knows are
-synced to the cloud, such as OneDrive. Send the zip privately to the person helping.
-Masking catches common secrets only, so treat the zip as confidential and keep it out
-of public issues. The skill needs Python 3.10 or later.
-
-### Reporting a Problem With a Workflow
-
-`share-session` can also report the problem. Open a **new** chat and say "use
-share-session to report a workflow problem in my chat `<link or ID>`", then describe
-what went wrong. The skill reads that chat and compares it with the workflow's
-instructions. Asking only to share a chat never leads to an issue.
-
-- If others would hit the same problem, it drafts a GitHub issue for this
-  repository, or a comment on an existing one. You see the exact text and where it
-  goes first. It posts one at most; if there are several drafts, you choose.
-- If an open issue already covers it and your chat adds nothing new, or an open pull
-  request fixes it, it gives you the link instead of a draft.
-- If it is already fixed, it tells you to update.
-- If the cause is local or unclear, it explains that and files nothing.
-
-The issue is public, so it describes the problem without quoting your chat. You can
-also save the chat as a private zip to send to the maintainers yourself. For bugs in
-your own product, use `report-bug` instead.
 
 ## Installation
 

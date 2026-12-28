@@ -10,7 +10,6 @@ This repository contains reusable AI coding workflows and focused skills that ca
 - **docs-handoff** — Post-delivery documentation handoff for a single [DOCS] Jira issue with evidence gathering and enrichment
 - **gh-stack** — Manages stacked PRs with gh-stack (creation, viewing, editing, push, submit, sync, rebase, merge, checkout)
 - **report-bug** — Configurable, evidence-based Jira Bug reporting with explicit confirmation
-- **share-session** — Packages an AI conversation that went wrong into a masked local zip for a maintainer, or suggests a GitHub issue when one of these workflows caused a general problem
 
 **Current workflows:**
 - **ai-ready** — Codebase scanning and AGENTS.md generation (update)
@@ -28,6 +27,7 @@ This repository contains reusable AI coding workflows and focused skills that ca
 - **ux-design** — UX design workflow (ingest, research, prototype, evaluate, handoff, revise, publish, respond)
 - **rebase-stack** — Rebase a gh-stack-tracked branch chain with health reporting, conflict guidance, trunk-adjacent validation, and atomic push (status, start, continue, validate, push)
 - **sizing** — Pre-cycle Feature sizing with T-shirt sizes and team effort breakdowns (ingest, assess, apply)
+- **share-session** — Shares an AI conversation that went wrong as a masked local zip, or suggests a GitHub issue when one of these workflows caused a general problem (collect, share, investigate, draft, publish)
 - **skill-reviewer** — Meta-workflow that audits AI skill directories
 - **triage** — Bulk Jira bug triage with AI-driven categorization and HTML reports
 - **ui-design** — UI design workflow for [UI] stories (ingest, plan, review-api, revise, publish, respond, sync)
@@ -290,6 +290,7 @@ ai-workflows/
 ├── kcs/
 ├── prd/
 ├── rebase-stack/
+├── share-session/
 ├── sizing/
 ├── skill-reviewer/
 │   ├── prompts/
@@ -304,15 +305,11 @@ ai-workflows/
 │   ├── gh-stack/
 │   │   ├── SKILL.md
 │   │   └── references/
-│   ├── report-bug/
-│   │   ├── SKILL.md
-│   │   ├── references/
-│   │   ├── scripts/
-│   │   └── templates/
-│   └── share-session/
+│   └── report-bug/
 │       ├── SKILL.md
 │       ├── references/
-│       └── scripts/
+│       ├── scripts/
+│       └── templates/
 ├── ux-design/
 ├── install.sh                 # Installer with auto-discovery
 ├── uninstall.sh              # Removal script
@@ -329,5 +326,5 @@ When a workflow or simple skill invokes commands that could affect shared system
 - **Git operations**: Always verify with `git status` before destructive operations
 - **PR/MR creation**: Confirm branch and base before pushing
 - **Jira writes**: cve-fix `/close`, design `/sync`, ui-design `/sync`, sizing `/apply`, `report-bug`, and `docs-handoff` may write to Jira; all require explicit approval. `report-bug` may create only the fully previewed issue and approved follow-up links/attachments. `docs-handoff` may add only approved PR Remote Links and eligible metadata to the target DOCS issue
-- **GitHub issue writes**: `share-session` may create one issue, or comment on a matching one, in the public `flightctl/ai-workflows` repository; one run posts at most one of them, chosen by the user; it requires explicit approval of the exact text and destination, and never attaches the chat
+- **GitHub issue writes**: share-session `/publish` may create one issue, or comment on a matching one, in the public `flightctl/ai-workflows` repository; at most one for each problem chat, chosen by the user; it requires explicit approval of the exact text and destination, and never attaches the chat
 - **Documentation changes**: Run Vale validation before applying changes to repository files

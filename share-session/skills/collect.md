@@ -1,0 +1,102 @@
+---
+name: collect
+description: Find the chat that went wrong, and learn what the user wanted and what happened.
+---
+
+# Collect
+
+Find the problem chat. The script searches Claude Code, Codex, Cursor, OpenCode, and
+Pi, so this chat can be in a different tool from the problem chat.
+
+## Step 1: Check that this is a new chat
+
+If the problem happened in this chat, working here would add unrelated messages to it.
+Do this instead:
+
+1. Run `python3 {script} list --limit 5` and take the `id` of the entry with
+   `"current": true`. If there is none, as is normal in Cursor and OpenCode outside T3
+   Code, take the one whose `first_message` matches how this chat began.
+2. Ask the user to open a new chat and paste one line, with the ID filled in:
+   `Use share-session to share my chat <id>`, or
+   `Use share-session to report a workflow problem in my chat <id>`
+3. Stop. If no entry matches, give the line without an ID; the new chat can offer a
+   list.
+
+Continue here only to share the chat, and only when the user says they cannot or do
+not want to open a new one. Never investigate a report here.
+
+## Step 2: Find the problem chat
+
+**With a link or ID:** pass what the user gave you, unchanged and quoted, as
+`--session`. An ID works, and so does a link, a path, or a command such as
+`claude --resume <id>`, as long as it contains the ID. So does a T3 Code thread link
+(`t3-thread://...`), which leads to the tool that ran the thread. T3 Code links
+work only on the computer that ran the thread; the script says so when it is a
+different one.
+
+**Without one**, or when it is not found:
+
+```bash
+python3 {script} list
+```
+
+The output is a JSON list, newest first. Each entry has `tool`, `id`, `updated`,
+`folder`, `same_folder`, `first_message`, and `current`. Leave out this chat,
+which is the `current` entry or the one that began with the user's request to you.
+Show up to five others as "when, which tool, and what you first asked", without
+IDs, and let the user choose. Use `--limit` to look further back and `--tool` to
+search only `claude`, `codex`, `cursor`, `opencode`, or `pi`.
+
+OpenCode lists only the current project's chats and shows its own title as
+`first_message`. If a chat is missing, run the command from the folder where the
+problem happened.
+
+Exit code 2 means that the chat could not be found or read; the message says why.
+Explain it in plain words and offer the nearest alternative, such as choosing from the
+list. If Python is missing or the tool keeps no log, say that the log cannot be
+collected, and offer to write a summary from what the user tells you.
+
+## Step 3: See how it ended
+
+```bash
+python3 {script} show --session "<link or id>"
+```
+
+This prints the masked end of the chat. Use it to learn the workflow, the phase and the
+exact error.
+
+## Step 4: Ask what is still unclear
+
+- Does the user want to **share the chat** or **report a problem** with a workflow?
+  Most requests already say.
+- What were they trying to do, and what went wrong? Accept "I don't know". There can be
+  several problems.
+
+## Step 5: Save the workspace
+
+Run `python3 {script} save-path`. It saves nothing and prints a suggested `path` for
+the zip. The file name without `.zip` is the **reference code**, `{ref}`. If it exits
+with code 2, use `ai-session-<date>-<time>`.
+
+Create the workspace as the controller describes, and write `01-chat.md`:
+
+```markdown
+# <reference code>
+
+- **Request:** share the chat | report a problem
+- **Session:** <the link or ID that the script accepted>
+- **Tool:** <tool>
+- **Workflow and phase:** <or "Unknown">
+- **Suggested zip path:** <path, or "None: ask the user for a folder">
+
+## What the user wanted
+
+## What went wrong
+
+1. <One entry per problem, in the user's words>
+```
+
+## When this phase is done
+
+Tell the user which chat you found and what you understood. Then return to the
+controller for the next step.

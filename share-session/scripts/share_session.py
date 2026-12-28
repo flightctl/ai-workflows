@@ -1182,7 +1182,7 @@ def bundle(tool: str | None, wanted: str, summary_file: str, out: str) -> dict[s
             "models": list(versions.models),
             "tool_versions": list(versions.versions),
             "operating_system": platform.platform(),
-            "ai_workflows": ai_workflows_info(Path(__file__).resolve().parents[3]),
+            "ai_workflows": ai_workflows_info(Path(__file__).resolve().parents[2]),
             "warnings": warnings,
         }
         archive.writestr("summary.md", masker.text(summary) + "\n")
