@@ -348,8 +348,10 @@ _LATER_EPIC_VALIDATION_RE = re.compile(
     rf"[^.!?\n]{{0,80}}?\bEpics?\s+({_EPIC_LIST_PATTERN})",
     re.IGNORECASE,
 )
-_NEGATION_RE = re.compile(
-    r"\b(?:not|never|no|nothing|without)\b|n't", re.IGNORECASE)
+_NEGATION_PREFIX_RE = re.compile(
+    r"(?:\bnot|\bn't|\bnever)\s*$", re.IGNORECASE)
+_NEGATION_GAP_RE = re.compile(r"\bnothing\s+from\b", re.IGNORECASE)
+_TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 _VALUE_EPIC_REF_RE = re.compile(
     rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE)
 _SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
@@ -1082,8 +1084,17 @@ def _parse_value_contract(section_text: str) -> dict[str, str]:
 
 
 def _is_template_placeholder(value: str) -> bool:
-    """Return True for an unmodified ``{...}`` decomposition template value."""
-    return value.startswith("{") and value.endswith("}")
+    """Return True if *value* contains an unreplaced ``{...}`` segment.
+
+    Brace-delimited segments that are valid JSON objects are treated as
+    examples, not placeholders.
+    """
+    for match in _TEMPLATE_PLACEHOLDER_RE.finditer(value):
+        try:
+            json.loads(match.group(0))
+        except (json.JSONDecodeError, TypeError):
+            return True
+    return False
 
 
 def _is_missing_contract_value(value: str) -> bool:
@@ -1104,9 +1115,11 @@ def _split_epic_list(text: str) -> list[str]:
 
     Accepts comma- and conjunction-separated forms, including a repeated
     ``Epic`` before later numbers (``Epics 1 and 3``, ``Epic 1, Epic 3``).
+    Conjunctions are case-insensitive (``AND``, ``And``).
     """
     refs: list[str] = []
-    for part in re.split(r"\s*(?:,|and|&)\s*", text.strip()):
+    for part in re.split(r"\s*(?:,|and|&)\s*", text.strip(),
+                         flags=re.IGNORECASE):
         match = re.fullmatch(r"(?:Epics?\s+)?(\d+)", part.strip(),
                              re.IGNORECASE)
         if match:
@@ -1244,11 +1257,11 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
             if epic_idx is not None:
                 for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
                     before = re.split(
-                        r"[.!?\n]", validation[:match.start()])[-1][-30:]
+                        r"[.!?\n]", validation[:match.start()])[-1]
                     gap = match.group(0)
-                    if _NEGATION_RE.search(before) or (
+                    if _NEGATION_PREFIX_RE.search(before) or (
                             not gap.lower().startswith("not possible")
-                            and _NEGATION_RE.search(gap)):
+                            and _NEGATION_GAP_RE.search(gap)):
                         continue
                     for ref in _split_epic_list(match.group(1)):
                         if int(ref) > epic_idx:
