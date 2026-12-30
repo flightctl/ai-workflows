@@ -4966,6 +4966,27 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
 
         self.assertTrue(result["valid"])
 
+    def test_negated_reference_does_not_hide_later_reference(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Requires not Epic 2 but Epic 3.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+        _make_epic(self.stories_dir, 3, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic1_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-1-foundation.md")
+        codes = {v["code"] for v in epic1_result["violations"]}
+        self.assertIn("validation_requires_later_epic", codes)
+        messages = " ".join(v["message"] for v in epic1_result["violations"])
+        self.assertIn("Epic 3", messages)
+
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
         _set_epic_value_contract(epic, """

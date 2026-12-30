@@ -1132,6 +1132,14 @@ def _is_unresolved_dependency_marker(value: str) -> bool:
     return bool(_UNRESOLVED_DEPENDENCY_RE.match(value.strip()))
 
 
+def _extract_epic_refs_from_text(text: str) -> list[str]:
+    """Extract all epic references from *text* using the list grammar."""
+    refs: list[str] = []
+    for match in _VALUE_EPIC_REF_RE.finditer(text):
+        refs.extend(_split_epic_list(match.group(1)))
+    return refs
+
+
 def _is_negated_epic_ref(match_text: str, ref: str) -> bool:
     """Return True when *ref* is directly negated in *match_text*."""
     # "Not possible without Epic N" is a positive dependency trigger,
@@ -1297,6 +1305,7 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                             f"active epic"),
                             })
             if epic_idx is not None:
+                reported_later_refs: set[str] = set()
                 for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
                     before = re.split(
                         r"[.!?\n]", validation[:match.start()])[-1]
@@ -1307,6 +1316,7 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                         continue
                     for ref in _split_epic_list(match.group(1)):
                         if (int(ref) > epic_idx
+                                and ref not in reported_later_refs
                                 and not _is_negated_epic_ref(gap, ref)):
                             violations.append({
                                 "code": "validation_requires_later_epic",
@@ -1314,6 +1324,25 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                             f"validation requires later "
                                             f"Epic {ref}"),
                             })
+                            reported_later_refs.add(ref)
+                    # A negated reference can hide a later reference in
+                    # the same clause ("Requires not Epic 2 but Epic 3").
+                    # Scan the rest of the clause so only the negated
+                    # reference is excluded.
+                    remainder = re.split(
+                        r"[.!?\n;]", validation[match.end():])[0]
+                    for ref in _extract_epic_refs_from_text(remainder):
+                        if (int(ref) > epic_idx
+                                and ref not in reported_later_refs
+                                and not _is_negated_epic_ref(
+                                    remainder, ref)):
+                            violations.append({
+                                "code": "validation_requires_later_epic",
+                                "message": (f"{epic_file.name} standalone "
+                                            f"validation requires later "
+                                            f"Epic {ref}"),
+                            })
+                            reported_later_refs.add(ref)
 
         entry["valid"] = not violations
         if not entry["valid"]:
