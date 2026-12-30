@@ -92,6 +92,23 @@ requirements.
    documented and logical? Could implementing the epics in the
    documented order actually work, or are there hidden dependencies?
 
+   **Standalone testability proof (mandatory per epic).** For each
+   active epic, answer:
+
+   > "What can a user do with this epic alone, and exactly how would
+   > they verify it?"
+
+   Base the answer on the epic's `## Epic Value Contract` (user outcome,
+   user-facing surface, standalone validation, dependencies). If the
+   answer requires another epic's API, CLI, UI, or QE work — or the only
+   validation is unit/integration tests or direct database inspection —
+   that is a HIGH structural finding. A schema/store/projection/
+   foundation epic separated from the epic that supplies its user-facing
+   surface is the canonical failure; flag it HIGH, not as a preference.
+   Also ask whether each boundary would still exist if size were
+   ignored. A boundary that exists only because another epic was
+   considered too large is a HIGH finding.
+
    **Epic estimates are not review findings.** Epic T-shirt sizes are
    informational output metadata. Do not flag an estimate as too
    large, too small, suspiciously uniform, inconsistent with scope,
@@ -220,7 +237,7 @@ Reference section.
 | Severity | Meaning | Action |
 |----------|---------|--------|
 | CRITICAL | Would cause incorrect implementation — missing requirements, contradictory acceptance criteria, broken dependency chain, scope reduction, stories referencing non-existent ICs or TCs, ICs with no implementing story, prerequisite story without justification or dependency declaration, `[DOCS]` story missing contributing stories or with Documentation Inputs that omit user-facing artifacts from referenced implementation stories | Must fix before presenting |
-| HIGH | Would cause rework — story too large to review in a single PR, missing testing commitment, integration gap between stories, `[QE]` story duplicating `[DEV]` test scope, stories missing Interface Changes or Validated by references, prerequisite story missing preserved-behavior tests, `[DOCS]` story with generic title or unidentified reader/task, explicit proposal to rename, renumber, move, or reuse a story/epic identity that would break sync idempotency | Should fix before presenting |
+| HIGH | Would cause rework — story too large to review in a single PR, missing testing commitment, integration gap between stories, `[QE]` story duplicating `[DEV]` test scope, stories missing Interface Changes or Validated by references, prerequisite story missing preserved-behavior tests, `[DOCS]` story with generic title or unidentified reader/task, active epic without a standalone user-facing surface or whose validation depends on a later epic, explicit proposal to rename, renumber, move, or reuse a story/epic identity that would break sync idempotency | Should fix before presenting |
 | MEDIUM | Would reduce clarity — vague acceptance criteria, imprecise implementation guidance or documentation scope, story right-sizing concerns (too large to review or too small to justify), minor coverage matrix inconsistencies, minor IC or TC reference inconsistencies, `[DOCS]` story with Documentation Inputs items that appear speculative or unresolved from PRD and artifact context but lack `[Assumption]` or `[Open: §9.N]` markers (items verifiable against the PRD need no marker; the decomposer verifies design-derived provenance separately in the provenance sub-step of Step 9) | Fix if it adds value |
 | LOW | Structural improvements — naming consistency, ordering suggestions, documentation clarity | Fix only if clearly valuable |
 

@@ -41,6 +41,7 @@ your responsibility.
 - **Manifest gate.** Before proceeding past Step 1, you **must** state aloud to the user what the manifest contains (or that none exists). This is mandatory — do not silently skip this acknowledgment. If a manifest exists and you cannot read it, stop and report the error.
 - **Jira-side duplicate check.** Before creating each epic or story, query Jira for existing children under the parent with a matching summary. If a match is found, stop and present the match to the user — do not create a duplicate. This is a safety net independent of the manifest.
 - **Jira hierarchy is fixed.** Feature → Epic → Story. Every epic's parent is the Feature issue; every story's parent is its epic. No operation may violate this hierarchy — no re-parenting, no creating issues outside this structure, no closing a Feature.
+- **Epic value gate.** Never sync an active epic without a valid Epic Value Contract. Run `validate-value-contracts` before any Jira write; if it fails, stop the sync and recommend `/revise` or a repeat `/decompose`.
 - **Sync-owned fields.** Sync owns: summary, description, T-shirt size (epics only), parent link (creation only), and issue links (dependencies). These are set from artifact content on creation and overwritten on updates (except parent link). Sync never touches: assignee, sprint, comments, labels, or any other Jira-managed field. Status transitions are permitted **only** for gated lifecycle operations: reopening a previously closed item (Step 5b/6b), closing a removed or user-selected orphaned item (Step 5c/6c), and closing active child stories as part of an approved parent epic closure cascade (Step 5c — the user's approval of the parent close covers its children). No other status changes are allowed.
 - **Logical deletion via marker.** Stories and epics are closed (not deleted) when their artifact file contains `status: removed` in the YAML frontmatter. The file stays on disk so the manifest can still track it.
 - **Link to source.** Every Jira issue description references the design document.
@@ -368,6 +369,36 @@ If the user wants changes, recommend `/revise` to update the decomposition
 first — do not modify the decomposition during sync.
 
 ### Step 4: Validate `[DOCS]` Stories Before Sync
+
+**Epic Value Contract gate (all active epics).** Before validating
+`[DOCS]` stories, run the deterministic value-contract check:
+
+```bash
+VALUE_ERR=$(mktemp) || { echo "FATAL: cannot create temp file" >&2; exit 1; }
+VALUE_EXIT=0
+VALUE_JSON=$(python3 "$SYNC_HELPER" validate-value-contracts \
+  .artifacts/design/{issue-key}/ 2>"$VALUE_ERR") || VALUE_EXIT=$?
+VALUE_ERR_TEXT=$(cat "$VALUE_ERR")
+rm -f "$VALUE_ERR"
+```
+
+Interpret the result fail-closed:
+
+1. **Exit 0 + valid JSON with `"valid": true`:** proceed to `[DOCS]`
+   validation.
+2. **Exit 1 + valid JSON with `"valid": false`:** **stop the entire
+   sync.** Present each invalid epic and its violations. Recommend
+   `/revise` or a repeat `/decompose` to merge the work into the
+   earliest epic that supplies the missing user-facing surface. Do not
+   proceed to any Jira writes, checkpoints, or content updates. Require
+   a fresh preflight/preview/approval cycle after correction.
+3. **Any other result** — empty or malformed JSON, unexpected exit
+   code: **stop** and report `VALUE_EXIT`, `VALUE_ERR_TEXT`, and raw
+   `VALUE_JSON` (if any) as fatal diagnostics.
+
+The gate applies to every active epic (no `status: removed`), including
+unchanged epics — a legacy epic without a value contract blocks sync
+until it is corrected. Retired epics are skipped.
 
 Before proceeding to Jira operations, validate `[DOCS]` stories
 against the quality criteria below. Only stories whose source is

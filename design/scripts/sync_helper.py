@@ -28,6 +28,10 @@ Subcommands:
   compute-cascade-closures  Compute cascade child closures that
                             parent epic closures will perform;
                             output JSON with ``cascades`` list.
+  validate-value-contracts  Validate that every active epic has a
+                            complete Epic Value Contract with standalone
+                            user-facing validation; output JSON with
+                            ``valid`` and per-epic ``violations``.
 
 Environment variables:
   None required.  All inputs come from command-line arguments and local
@@ -36,11 +40,12 @@ Environment variables:
 Exit codes:
   0 -- success
   1 -- runtime error (missing file, invalid manifest, I/O failure);
-       also used by plan-creation-order and check-ref-availability
-       for structured invalid/blocked results (JSON is still printed
-       to stdout in that case).  Callers must check whether stdout
-       contains valid JSON to distinguish structured errors from
-       fatal failures (which print only to stderr).
+       also used by plan-creation-order, check-ref-availability, and
+       validate-value-contracts for structured invalid/blocked results
+       (JSON is still printed to stdout in that case).  Callers must
+       check whether stdout contains valid JSON to distinguish
+       structured errors from fatal failures (which print only to
+       stderr).
   2 -- invalid arguments (from argparse)
 """
 
@@ -304,6 +309,34 @@ _EPIC_REF_RE = re.compile(
     r"(?:Epics|Epic)\s+"
     r"(\d+(?:\s*,\s*\d+)*)"
 )
+
+# Epic Value Contract validation
+_VALUE_CONTRACT_SECTION = "Epic Value Contract"
+_VALUE_FIELD_RE = re.compile(r"^\s*[-*+]\s*\*\*(.+?)\*\*\s*:?\s*(.*)$")
+_MISSING_VALUE_RE = re.compile(
+    r"^(?:none|n/a|na|not\s+applicable|tbd|todo)\b|^-$", re.IGNORECASE)
+_INVALID_VALIDATION_RE = re.compile(
+    r"^(?:"
+    r"unit(?:\s*(?:/|\+|and)\s*|\s+)integration\s+tests?\s+only"
+    r"|unit\s+tests?\s+only"
+    r"|integration\s+tests?\s+only"
+    r"|tests?\s+only"
+    r"|automated\s+tests?\s+only"
+    r"|direct\s+database\s+inspection"
+    r"|database\s+inspection\s+only"
+    r"|not\s+possible"
+    r")\b",
+    re.IGNORECASE,
+)
+_LATER_EPIC_VALIDATION_RE = re.compile(
+    r"\b(?:requires?|depends?\s+on|needs?|not\s+possible\s+without|"
+    r"only\s+after|blocked\s+by|waiting\s+on)\s+"
+    r"(?:the\s+)?Epics?\s+(\d+(?:\s*,\s*\d+)*)",
+    re.IGNORECASE,
+)
+_VALUE_EPIC_REF_RE = re.compile(
+    r"(?:Epics|Epic)\s+(\d+(?:\s*,\s*\d+)*)", re.IGNORECASE)
+_SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
 
 
 def _build_ref_lookup(manifest: dict[str, Any]) -> dict[str, str]:
@@ -1003,6 +1036,163 @@ def compute_cascade_closures(
     if errors:
         result["errors"] = errors
     return result
+
+
+# ---------------------------------------------------------------------------
+# Epic Value Contract validation
+# ---------------------------------------------------------------------------
+
+def _normalize_contract_field(name: str) -> str:
+    """Normalize a value-contract field name for lookup."""
+    return re.sub(r"\s+", " ", name.strip().rstrip(":").strip().lower())
+
+
+def _parse_value_contract(section_text: str) -> dict[str, str]:
+    """Parse ``- **Field:** value`` bullets from a value contract."""
+    fields: dict[str, str] = {}
+    current: str | None = None
+    for line in section_text.splitlines():
+        match = _VALUE_FIELD_RE.match(line)
+        if match:
+            current = _normalize_contract_field(match.group(1))
+            fields[current] = match.group(2).strip()
+        elif current is not None:
+            if line.strip():
+                fields[current] = (
+                    fields[current] + "\n" + line.strip()).strip()
+            else:
+                current = None
+    return fields
+
+
+def _is_missing_contract_value(value: str) -> bool:
+    """Return True for blank/None/TBD-style contract values."""
+    stripped = value.strip()
+    return not stripped or bool(_MISSING_VALUE_RE.match(stripped))
+
+
+def _epic_size(sections: dict[str, str]) -> str:
+    """Extract the T-Shirt Size from the epic preamble, if present."""
+    match = _SIZE_RE.search(sections.get("_preamble", ""))
+    return match.group(1) if match else ""
+
+
+def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
+    """Validate that every active epic has a standalone user-value contract.
+
+    Retired epics (``status: removed``) are skipped. Returns a dict with
+    ``valid`` (bool), ``epics`` (per-epic results), and ``errors``.
+    """
+    artifacts_dir = Path(artifacts_dir)
+    epic_files, _ = _discover_artifact_files(artifacts_dir)
+    results: list[dict[str, Any]] = []
+    all_valid = True
+
+    for epic_file in epic_files:
+        epic_idx = _parse_epic_index(epic_file.name)
+        entry: dict[str, Any] = {
+            "file": epic_file.name,
+            "epic_index": epic_idx,
+            "title": _extract_title_from_file(epic_file),
+            "size": "",
+            "active": True,
+            "valid": True,
+            "violations": [],
+        }
+        if has_removed_status(epic_file):
+            entry["active"] = False
+            entry["skipped"] = True
+            results.append(entry)
+            continue
+
+        try:
+            sections = _extract_sections(epic_file)
+        except OSError as exc:
+            entry["valid"] = False
+            entry["violations"].append({
+                "code": "unreadable_epic",
+                "message": f"cannot read {epic_file.name}: {exc}",
+            })
+            all_valid = False
+            results.append(entry)
+            continue
+
+        entry["size"] = _epic_size(sections)
+        contract = sections.get(_VALUE_CONTRACT_SECTION, "")
+        violations: list[dict[str, str]] = entry["violations"]
+
+        if not contract.strip():
+            violations.append({
+                "code": "missing_value_contract",
+                "message": (f"{epic_file.name} has no '## "
+                            f"{_VALUE_CONTRACT_SECTION}' section"),
+            })
+        else:
+            fields = _parse_value_contract(contract)
+            outcome = fields.get("user outcome", "")
+            surface = fields.get("user-facing surface", "")
+            validation = fields.get("standalone validation", "")
+            deps_present = "dependencies" in fields
+            deps = fields.get("dependencies", "")
+
+            if _is_missing_contract_value(outcome):
+                violations.append({
+                    "code": "missing_user_outcome",
+                    "message": f"{epic_file.name} has no user outcome",
+                })
+            if _is_missing_contract_value(surface):
+                violations.append({
+                    "code": "missing_user_facing_surface",
+                    "message": f"{epic_file.name} has no user-facing surface",
+                })
+            if _is_missing_contract_value(validation):
+                violations.append({
+                    "code": "missing_standalone_validation",
+                    "message": f"{epic_file.name} has no standalone validation",
+                })
+            elif _INVALID_VALIDATION_RE.match(validation.strip()):
+                violations.append({
+                    "code": "non_user_facing_validation",
+                    "message": (f"{epic_file.name} standalone validation is "
+                                f"not user-facing: "
+                                f"{validation.splitlines()[0]}"),
+                })
+            if not deps_present or not deps.strip():
+                violations.append({
+                    "code": "missing_dependencies",
+                    "message": (f"{epic_file.name} does not declare its "
+                                f"validation dependencies (use 'None' if "
+                                f"there are none)"),
+                })
+            elif epic_idx is not None:
+                for match in _VALUE_EPIC_REF_RE.finditer(deps):
+                    for ref in match.group(1).split(","):
+                        ref = ref.strip()
+                        if ref and int(ref) > epic_idx:
+                            violations.append({
+                                "code": "forward_dependency",
+                                "message": (f"{epic_file.name} depends on "
+                                            f"later Epic {ref} for "
+                                            f"validation"),
+                            })
+            if epic_idx is not None:
+                for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
+                    for ref in match.group(1).split(","):
+                        ref = ref.strip()
+                        if ref and int(ref) > epic_idx:
+                            violations.append({
+                                "code": "validation_requires_later_epic",
+                                "message": (f"{epic_file.name} standalone "
+                                            f"validation requires later "
+                                            f"Epic {ref}"),
+                            })
+
+        entry["valid"] = not violations
+        if not entry["valid"]:
+            all_valid = False
+        results.append(entry)
+
+    return {"valid": all_valid, "epics": results, "errors": []}
 
 
 # ---------------------------------------------------------------------------
@@ -2387,6 +2577,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Treat all orphaned epics as closing parents.",
     )
 
+    # validate-value-contracts
+    p_value = sub.add_parser(
+        "validate-value-contracts",
+        help="Validate active epics have standalone user-value contracts.",
+    )
+    p_value.add_argument(
+        "artifacts_dir",
+        help="Path to .artifacts/design/{issue-key}/ directory.",
+    )
+
     # migrate-manifest
     p_migrate = sub.add_parser(
         "migrate-manifest",
@@ -2506,6 +2706,12 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(result, sys.stdout, indent=2)
         print()
         return EXIT_SUCCESS
+
+    elif args.command == "validate-value-contracts":
+        result = validate_value_contracts(args.artifacts_dir)
+        json.dump(result, sys.stdout, indent=2)
+        print()
+        return EXIT_SUCCESS if result["valid"] else EXIT_ERROR
 
     elif args.command == "migrate-manifest":
         migrate_manifest(args.manifest_path)

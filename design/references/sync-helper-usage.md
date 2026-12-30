@@ -45,6 +45,7 @@ your responsibility.
 | `plan-creation-order <artifacts-dir>` | Plan dependency-first creation order for new stories; output JSON with `ordered`, `blocked`, `errors`, `satisfied_keys`. Exit 0 if plan is valid; exit 1 if `errors` is non-empty (JSON is still printed). Fatal I/O or manifest errors also exit 1 but print only to stderr with no JSON. |
 | `check-ref-availability <artifacts-dir> <story-qid>...` | Check whether stories' referenced stories/epics have Jira keys; output JSON with `ready` and `blocked` lists. Exit 0 if all stories are ready; exit 1 if any story is blocked (JSON is still printed). Fatal manifest/I/O errors also exit 1 with stderr only and no JSON. |
 | `compute-cascade-closures <artifacts-dir> [--close-orphans]` | Compute cascade child closures for parent epic closures (Step 3 preview). Output JSON with `cascades` list: manifest-active children under closing parents not already individually categorized as removed. Add `--close-orphans` when user selected option (a) for orphans in Step 1. |
+| `validate-value-contracts <artifacts-dir>` | Check every active epic for a complete Epic Value Contract with standalone user-facing validation. Output JSON with `valid` and per-epic `violations`. Exit 0 if valid; exit 1 if any active epic is invalid (JSON is still printed). Retired epics are skipped. |
 | `migrate-manifest <manifest>` | Upgrade v1 manifest to v2 in place |
 
 The `prepare` subcommand is preferred over separate `compute-hash` +
@@ -274,3 +275,48 @@ blocked.
   blocking relationships
 - Keys recorded by `update-manifest` earlier in this run are immediately
   visible (manifest is reloaded from disk on each call)
+
+## Epic Value Contract Gate
+
+Run `validate-value-contracts` before any Jira write (sync Step 4). It
+reads every `06-stories/epic-{N}-{slug}.md`, skips files with
+`status: removed`, and requires a `## Epic Value Contract` section with:
+
+- `User outcome` — non-empty and not `None`.
+- `User-facing surface` — non-empty and not `None`.
+- `Standalone validation` — non-empty, and not `None`,
+  `unit/integration tests only`, or `direct database inspection`.
+- `Dependencies` — present. `None` is valid; any referenced epic must be
+  earlier than the epic being validated.
+
+The validator also rejects standalone-validation text that says it
+requires, depends on, needs, or is not possible without a later epic.
+
+**Exit code:** 0 when every active epic is valid; 1 when any active epic
+is invalid. JSON is printed in both cases.
+
+**JSON output:**
+
+```json
+{
+  "valid": false,
+  "epics": [
+    {
+      "file": "epic-1-foundation.md",
+      "epic_index": 1,
+      "title": "Epic 1: Foundation",
+      "size": "M",
+      "active": true,
+      "valid": false,
+      "violations": [
+        {"code": "missing_user_facing_surface", "message": "..."},
+        {"code": "forward_dependency", "message": "..."}
+      ]
+    }
+  ],
+  "errors": []
+}
+```
+
+Retired epics appear with `"active": false` and `"skipped": true` and do
+not affect `valid`.

@@ -59,6 +59,13 @@ _EPIC_TEMPLATE = textwrap.dedent("""\
 
     {summary}
 
+    ## Epic Value Contract
+
+    - **User outcome:** Users can perform the epic's acceptance behavior through the feature surface.
+    - **User-facing surface:** API endpoint and CLI command.
+    - **Standalone validation:** Exercise the acceptance criteria through the API and CLI using only this epic.
+    - **Dependencies:** None
+
     ## Acceptance Criteria
 
     - [ ] {ac}
@@ -204,6 +211,16 @@ def _make_epic(
     fp = stories_dir / f"epic-{index}-{slug}.md"
     _write(fp, content)
     return fp
+
+
+def _set_epic_value_contract(epic_path: Path, contract: str) -> None:
+    """Replace an epic fixture's Epic Value Contract section."""
+    text = epic_path.read_text(encoding="utf-8")
+    start = text.index("## Epic Value Contract")
+    end = text.index("## Acceptance Criteria")
+    replacement = "## Epic Value Contract\n\n" + contract.strip() + "\n\n"
+    epic_path.write_text(text[:start] + replacement + text[end:],
+                         encoding="utf-8")
 
 
 def _make_dev_story(
@@ -4257,6 +4274,44 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("not review findings", review_md,
                       "Review must exclude epic estimates from findings")
 
+    def test_epic_value_contract_in_template(self) -> None:
+        """Step 3b requires an Epic Value Contract for every active epic."""
+        step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
+        self.assertIn("Epic Value Contract", step3)
+        self.assertIn("User-facing surface", step3)
+        self.assertIn("Standalone validation", step3)
+        self.assertIn("Dependencies:", step3)
+
+    def test_step2_rejects_non_standalone_boundaries(self) -> None:
+        """Step 2 rejects technical-layer and size-driven epic boundaries."""
+        step2 = self._decompose_md.split("### Step 2:")[1].split("### Step 3:")[0]
+        flat = " ".join(step2.split())
+        self.assertIn("standalone user value", flat.lower())
+        self.assertIn("later epic", flat)
+        self.assertIn("too large", flat)
+
+    def test_step7_value_contract_gate(self) -> None:
+        """Step 7 blocks decomposition on invalid epic value contracts."""
+        step7 = self._decompose_md.split("### Step 7:")[1].split("### Step 8:")[0]
+        flat = " ".join(step7.split())
+        self.assertIn("validate-value-contracts", flat)
+        self.assertIn("lacks a user outcome or user-facing surface", flat)
+        self.assertIn("depends on a later epic", flat)
+        self.assertIn("exists only because another epic was considered too large",
+                      flat)
+        self.assertIn("do not invoke the", flat.lower())
+
+    def test_review_requires_standalone_testability_proof(self) -> None:
+        """Review must prove each epic is testable on its own."""
+        review_path = (Path(__file__).resolve().parent.parent
+                       / "decomposition-review.md")
+        review_md = review_path.read_text(encoding="utf-8")
+        flat = " ".join(review_md.split())
+        self.assertIn("What can a user do with this epic alone", flat)
+        self.assertIn("HIGH structural finding", flat)
+        self.assertIn("if size were", flat.lower())
+        self.assertIn("ignored", flat.lower())
+
     def test_ic_tc_mapping_present(self) -> None:
         self._assert_marker_exists(
             "Map stories to Interface Changes",
@@ -4524,6 +4579,163 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertLess(step5, step6)
         self.assertLess(step6, step7)
         self.assertLess(step7, step8, "All artifact steps must precede review")
+
+
+# ---------------------------------------------------------------------------
+# Epic Value Contract validation (decompose split quality)
+# ---------------------------------------------------------------------------
+
+class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
+    """Regression tests for technical-layer epic splits (issue #197)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.artifacts_dir = Path(self.tmpdir)
+        self.stories_dir = self.artifacts_dir / "06-stories"
+        self.stories_dir.mkdir()
+
+    def test_missing_value_contract_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "foundation")
+        text = epic.read_text(encoding="utf-8")
+        start = text.index("## Epic Value Contract")
+        end = text.index("## Acceptance Criteria")
+        epic.write_text(text[:start] + text[end:], encoding="utf-8")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("missing_value_contract", codes)
+
+    def test_technical_layer_split_fails(self) -> None:
+        """Schema/store/projection epic split from its API/CLI/UI epic."""
+        foundation = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(foundation, """
+- **User outcome:** Inventory records are persisted and projected.
+- **User-facing surface:** None — schema, store, and projection only.
+- **Standalone validation:** Not possible without Epic 2; the API, CLI, and UI are delivered there.
+- **Dependencies:** Epic 2
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic1 = result["epics"][0]
+        codes = {v["code"] for v in epic1["violations"]}
+        self.assertIn("missing_user_facing_surface", codes)
+        self.assertIn("forward_dependency", codes)
+        self.assertIn("validation_requires_later_epic", codes)
+        self.assertTrue(result["epics"][1]["valid"])
+
+    def test_merged_end_to_end_epic_passes(self) -> None:
+        """The merged inventory epic has a standalone user-facing surface."""
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory (FR-1).
+- **User-facing surface:** GET /api/v1/inventory, `app inventory list`, Inventory page.
+- **Standalone validation:** Apply the schema, call the API with curl, run the CLI command, and open the Inventory page; verify each returns the stored devices.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+        self.assertTrue(result["epics"][0]["valid"])
+        self.assertEqual(result["epics"][0]["violations"], [])
+
+    def test_oversized_independently_valuable_epic_passes(self) -> None:
+        """Size is metadata: an above-XL but standalone epic is not split."""
+        _make_epic(
+            self.stories_dir, 1, "inventory", size="XL",
+            summary="Delivers inventory. The estimate for this epic exceeds XL.",
+        )
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["epics"][0]["size"], "XL")
+        self.assertEqual(result["epics"][0]["violations"], [])
+
+    def test_blank_required_fields_fail(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:**
+- **User-facing surface:**
+- **Standalone validation:**
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("missing_user_outcome", codes)
+        self.assertIn("missing_user_facing_surface", codes)
+        self.assertIn("missing_standalone_validation", codes)
+
+    def test_dependencies_must_be_declared(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI command and verify the output.
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("missing_dependencies", codes)
+
+    def test_removed_epic_without_contract_is_skipped(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "retired", removed=True)
+        text = epic.read_text(encoding="utf-8")
+        start = text.index("## Epic Value Contract")
+        end = text.index("## Acceptance Criteria")
+        epic.write_text(text[:start] + text[end:], encoding="utf-8")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+        self.assertFalse(result["epics"][0]["active"])
+        self.assertTrue(result["epics"][0]["skipped"])
+
+    def test_cli_exit_codes(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory")
+        out = StringIO()
+        with mock.patch("sys.stdout", out):
+            rc = sync_helper.main([
+                "validate-value-contracts", str(self.artifacts_dir)])
+        self.assertEqual(rc, 0)
+        self.assertTrue(json.loads(out.getvalue())["valid"])
+
+        bad = _make_epic(self.stories_dir, 2, "foundation")
+        _set_epic_value_contract(bad, """
+- **User outcome:** Internal records exist.
+- **User-facing surface:** None.
+- **Standalone validation:** Unit tests only.
+- **Dependencies:** None
+""")
+        out = StringIO()
+        with mock.patch("sys.stdout", out):
+            rc = sync_helper.main([
+                "validate-value-contracts", str(self.artifacts_dir)])
+        self.assertEqual(rc, 1)
+        self.assertFalse(json.loads(out.getvalue())["valid"])
+
+
+class TestSyncValueContractGate(unittest.TestCase):
+    """The /sync phase must run the value-contract gate before writes."""
+
+    def test_sync_step4_runs_validator_before_writes(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step4 = sync_md.split("### Step 4:")[1].split("### Step 5:")[0]
+        self.assertIn("validate-value-contracts", step4)
+        self.assertIn("stop the entire", step4)
+        self.assertIn("sync", step4)
 
 
 # ---------------------------------------------------------------------------
