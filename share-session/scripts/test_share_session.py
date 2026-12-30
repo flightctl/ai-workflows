@@ -189,11 +189,21 @@ OPENCODE_V2 = {
                         "status": "error",
                         "input": {"command": "deploy"},
                         "error": {"type": "tool.error", "message": "failed: E42"},
+                        "content": [{"type": "text", "text": "partial output"}],
                     },
                 }
             ],
         },
         {"id": "m4", "type": "synthetic", "text": "background job finished"},
+        {
+            "id": "m5",
+            "type": "shell",
+            "command": "echo hello",
+            "status": "exited",
+            "exit": 0,
+            "output": {"output": "hello", "cursor": 5, "size": 5, "truncated": False},
+        },
+        {"id": "m6", "type": "shell", "command": "sleep 100", "status": "running"},
     ],
 }
 
@@ -458,6 +468,13 @@ class ToolTests(HomeTest):
         self.assertIn("## Assistant\n\nOn it", transcript)
         self.assertNotIn("hidden thinking", transcript)
         self.assertNotIn("background job finished", transcript)
+        # Error states can carry content too; both stay visible.
+        self.assertIn("failed: E42", transcript)
+        self.assertIn("partial output", transcript)
+        # Settled shell commands are included; running ones are not.
+        self.assertIn("echo hello", transcript)
+        self.assertIn("hello\n[exited, exit code 0]", transcript)
+        self.assertNotIn("sleep 100", transcript)
 
     @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
     def test_opencode_export_uses_session_subcommand(self):
@@ -484,7 +501,11 @@ class ToolTests(HomeTest):
             f'  cat "{self.home}/list.json"\n'
             '  exit 0\n'
             'fi\n'
-            'echo "session export broke" >&2\n'
+            'if [ "$1 $2" = "session export" ]; then\n'
+            '  echo "session export broke" >&2\n'
+            'else\n'
+            '  echo "legacy export broke" >&2\n'
+            'fi\n'
             'exit 1\n',
             encoding="utf-8",
         )
@@ -492,6 +513,27 @@ class ToolTests(HomeTest):
         self.assertEqual(code, 2)
         self.assertIn("opencode session export failed", error)
         self.assertIn("session export broke", error)
+        self.assertIn("legacy export broke", error)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_1x_error_is_kept_when_session_export_is_unsupported(self):
+        self.fake_opencode()
+        (self.home / "bin" / "opencode").write_text(
+            '#!/bin/sh\n'
+            'if [ "$1 $2" = "session list" ]; then\n'
+            f'  cat "{self.home}/list.json"\n'
+            '  exit 0\n'
+            'fi\n'
+            'if [ "$1 $2" = "session export" ]; then\n'
+            '  exit 1\n'
+            'fi\n'
+            'echo "legacy export broke" >&2\n'
+            'exit 1\n',
+            encoding="utf-8",
+        )
+        code, error = self.bundle("opencode", "ses_1")
+        self.assertEqual(code, 2)
+        self.assertIn("legacy export broke", error)
 
     def test_opencode_missing(self):
         os.environ["PATH"] = ""

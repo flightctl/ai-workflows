@@ -579,12 +579,28 @@ def opencode_v2_events(message: dict[str, Any]) -> Iterator[Event]:
             elif part.get("type") == "tool":
                 state = part.get("state") or {}
                 yield Event("tool", as_text(state.get("input")), str(part.get("name", "")))
-                result = opencode_error(state["error"]) if state.get("error") else as_text(
-                    state.get("content")
+                # An error state can also carry content; keep both.
+                result = "\n".join(
+                    filter(
+                        None,
+                        (
+                            opencode_error(state["error"]) if state.get("error") else "",
+                            as_text(state.get("content")),
+                        ),
+                    )
                 )
                 yield Event("result", result)
         if message.get("error"):
             yield Event("result", opencode_error(message["error"]), "error")
+    elif kind == "shell" and message.get("status") != "running":
+        # A settled shell command: the command itself, then its output and exit.
+        yield Event("tool", as_text(message.get("command")), "shell")
+        output = message.get("output")
+        text = as_text(output.get("output") if isinstance(output, dict) else output)
+        status = as_text(message.get("status"))
+        exit_code = message.get("exit")
+        ending = f"[{status}, exit code {exit_code}]" if exit_code is not None else f"[{status}]"
+        yield Event("result", f"{text}\n{ending}".lstrip())
     # synthetic, system, idle and compaction messages are not conversation.
 
 
@@ -875,8 +891,9 @@ def export_opencode(identifier: str) -> dict[str, Any]:
     except ShareError as current_error:
         try:
             text = run_opencode("export", identifier)
-        except ShareError:
-            raise current_error from None
+        except ShareError as legacy_error:
+            # On 1.x the first command is unsupported; keep its error too.
+            raise ShareError(f"{current_error}\n{legacy_error}") from None
     try:
         export = json.loads(text)
     except ValueError as error:
