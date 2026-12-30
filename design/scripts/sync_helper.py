@@ -304,10 +304,13 @@ _STORY_REF_RE = re.compile(
     r"(\d+\.\d+(?:\s*,\s*\d+\.\d+)*)"
 )
 
-# Pattern: "Epic 1", "Epic 2", "Epics 1, 2"
+# Epic lists may be comma- or conjunction-separated, with an optional
+# repeated "Epic" before later numbers ("Epics 1 and 3", "Epic 1, Epic 3").
+_EPIC_LIST_PATTERN = r"\d+(?:\s*(?:,|and|&)\s*(?:Epics?\s+)?\d+)*"
+
+# Pattern: "Epic 1", "Epic 2", "Epics 1, 2", "Epics 1 and 3"
 _EPIC_REF_RE = re.compile(
-    r"(?:Epics|Epic)\s+"
-    r"(\d+(?:\s*,\s*\d+)*)"
+    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})"
 )
 
 # Epic Value Contract validation
@@ -339,15 +342,14 @@ _INVALID_VALIDATION_RE = re.compile(
     r")\.?$",
     re.IGNORECASE,
 )
-# Epic lists may be comma- or conjunction-separated, with an optional
-# repeated "Epic" before later numbers ("Epics 1 and 3", "Epic 1, Epic 3").
-_EPIC_LIST_PATTERN = r"\d+(?:\s*(?:,|and|&)\s*(?:Epics?\s+)?\d+)*"
 _LATER_EPIC_VALIDATION_RE = re.compile(
     r"\b(?:requires?|depends?\s+on|needs?|not\s+possible\s+without|"
     r"only\s+after|blocked\s+by|waiting\s+on)\b"
     rf"[^.!?\n]{{0,80}}?\bEpics?\s+({_EPIC_LIST_PATTERN})",
     re.IGNORECASE,
 )
+_NEGATION_RE = re.compile(
+    r"\b(?:not|never|no|nothing|without)\b|n't", re.IGNORECASE)
 _VALUE_EPIC_REF_RE = re.compile(
     rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE)
 _SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
@@ -396,7 +398,7 @@ def resolve_refs(text: str, manifest: dict[str, Any]) -> str:
 
     def _replace_epic_refs(match: re.Match) -> str:
         refs_str = match.group(1)
-        parts = [r.strip() for r in refs_str.split(",")]
+        parts = _split_epic_list(refs_str)
         resolved = []
         prefix = "Epics" if len(parts) > 1 else "Epic"
         for part in parts:
@@ -1079,10 +1081,16 @@ def _parse_value_contract(section_text: str) -> dict[str, str]:
     return fields
 
 
+def _is_template_placeholder(value: str) -> bool:
+    """Return True for an unmodified ``{...}`` decomposition template value."""
+    return value.startswith("{") and value.endswith("}")
+
+
 def _is_missing_contract_value(value: str) -> bool:
-    """Return True for blank/None/TBD-style contract values."""
+    """Return True for blank, placeholder, or None/TBD-style values."""
     stripped = value.strip()
-    return not stripped or bool(_MISSING_VALUE_RE.match(stripped))
+    return (not stripped or bool(_MISSING_VALUE_RE.match(stripped))
+            or _is_template_placeholder(stripped))
 
 
 def _epic_size(sections: dict[str, str]) -> str:
@@ -1194,7 +1202,8 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                 f"not user-facing: "
                                 f"{validation.splitlines()[0]}"),
                 })
-            if not deps_present or not deps.strip():
+            if (not deps_present or not deps.strip()
+                    or _is_template_placeholder(deps.strip())):
                 violations.append({
                     "code": "missing_dependencies",
                     "message": (f"{epic_file.name} does not declare its "
@@ -1234,6 +1243,13 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                             })
             if epic_idx is not None:
                 for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
+                    before = re.split(
+                        r"[.!?\n]", validation[:match.start()])[-1][-30:]
+                    gap = match.group(0)
+                    if _NEGATION_RE.search(before) or (
+                            not gap.lower().startswith("not possible")
+                            and _NEGATION_RE.search(gap)):
+                        continue
                     for ref in _split_epic_list(match.group(1)):
                         if int(ref) > epic_idx:
                             violations.append({
@@ -1279,10 +1295,7 @@ def _extract_epic_refs(text: str) -> list[str]:
     """
     refs: list[str] = []
     for m in _EPIC_REF_RE.finditer(text):
-        for part in m.group(1).split(","):
-            part = part.strip()
-            if part:
-                refs.append(part)
+        refs.extend(_split_epic_list(m.group(1)))
     return refs
 
 

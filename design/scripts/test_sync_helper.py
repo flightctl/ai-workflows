@@ -389,6 +389,14 @@ class TestResolveRefs(unittest.TestCase):
         result = sync_helper.resolve_refs("See Epic 1.", self.manifest)
         self.assertEqual(result, "See Epic EDM-101.")
 
+    def test_conjunction_epic_list_refs(self) -> None:
+        result = sync_helper.resolve_refs("Epics 1 and 3.", self.manifest)
+        self.assertEqual(result, "Epics EDM-101, 3 [unresolved].")
+
+    def test_repeated_epic_label_list_refs(self) -> None:
+        result = sync_helper.resolve_refs("Epic 1, Epic 2.", self.manifest)
+        self.assertEqual(result, "Epics EDM-101, EDM-102.")
+
     def test_unresolved_story(self) -> None:
         result = sync_helper.resolve_refs("Story 3.01.", self.manifest)
         self.assertIn("3.01 [unresolved]", result)
@@ -4717,6 +4725,84 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
         result = sync_helper.validate_value_contracts(self.artifacts_dir)
 
         self.assertTrue(result["valid"])
+
+    def test_unfilled_template_placeholders_fail(self) -> None:
+        """Unmodified decompose template placeholders are not values."""
+        epic = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic, """
+- **User outcome:** {user-facing result and the PRD requirement(s) it satisfies}
+- **User-facing surface:** {API endpoint, CLI command, UI page, report, or other surface a user exercises}
+- **Standalone validation:** {concrete steps that validate this epic using only this epic and its declared predecessor epics}
+- **Dependencies:** {earlier epics required by those validation steps, or "None"}
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic1 = next(e for e in result["epics"]
+                     if e["file"] == "epic-1-foundation.md")
+        codes = {v["code"] for v in epic1["violations"]}
+        self.assertIn("missing_user_outcome", codes)
+        self.assertIn("missing_user_facing_surface", codes)
+        self.assertIn("missing_standalone_validation", codes)
+        self.assertIn("missing_dependencies", codes)
+        epic2 = next(e for e in result["epics"]
+                     if e["file"] == "epic-2-inventory.md")
+        self.assertTrue(epic2["valid"])
+
+    def test_negated_later_epic_statement_passes(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and check output. This does not require Epic 2.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_positive_later_epic_statement_fails(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI. This requires Epic 2 to be deployed.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("validation_requires_later_epic", codes)
+
+    def test_negation_in_prior_sentence_does_not_hide_dependency(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Does not touch the API. Requires Epic 2 to run.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("validation_requires_later_epic", codes)
+
+    def test_extract_required_refs_conjunction_epic_list(self) -> None:
+        story = _make_dev_story(self.stories_dir, 2, 1, "report",
+                                deps="Epics 1 and 3")
+        result = sync_helper.extract_required_refs(story)
+        self.assertIn("epic-1", result["refs"])
+        self.assertIn("epic-3", result["refs"])
 
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")

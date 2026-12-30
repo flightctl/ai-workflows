@@ -290,15 +290,18 @@ reads every `06-stories/epic-{N}-{slug}.md`, skips files with
 - `Dependencies` — present. `None` is valid. Any referenced epic must be
   an active earlier epic; later, self, missing, and removed targets are
   rejected. Lists may be comma- or conjunction-separated (`Epics 1 and
-  3`, `Epic 1, Epic 3`).
+  3`, `Epic 1, Epic 3`). The same list grammar is used when resolving
+  references in rendered Jira descriptions.
 
 The validator also rejects standalone-validation text that says it
 requires, depends on, needs, or is not possible without a later epic,
 including when words intervene between the verb and the epic reference
-(e.g., `Requires the API from Epic 2`). Placeholder values such as
-`None — schema only` are rejected, while meaningful prose beginning with
-"None" (e.g., `None of the enrolled devices require manual
-intervention`) is accepted.
+(e.g., `Requires the API from Epic 2`). Negated independence statements
+(e.g., `This does not require Epic 2`) are not treated as dependencies.
+Placeholder values such as `None — schema only` are rejected, while
+meaningful prose beginning with "None" (e.g., `None of the enrolled
+devices require manual intervention`) is accepted. Unmodified `{...}`
+template placeholders are rejected in all four fields.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
 is invalid. JSON is printed in both cases.
