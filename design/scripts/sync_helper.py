@@ -310,7 +310,7 @@ _EPIC_LIST_PATTERN = r"\d+(?:\s*(?:,|and|&)\s*(?:Epics?\s+)?\d+)*"
 
 # Pattern: "Epic 1", "Epic 2", "Epics 1, 2", "Epics 1 and 3"
 _EPIC_REF_RE = re.compile(
-    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})"
+    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE
 )
 
 # Epic Value Contract validation
@@ -351,6 +351,12 @@ _LATER_EPIC_VALIDATION_RE = re.compile(
 _NEGATION_PREFIX_RE = re.compile(
     r"(?:\bnot|\bn't|\bnever)\s*$", re.IGNORECASE)
 _NEGATION_GAP_RE = re.compile(r"\bnothing\s+from\b", re.IGNORECASE)
+_NEGATED_EPIC_REF_PREFIX_RE = re.compile(
+    r"(?:\bnot|\bwithout|\bexcluding|\binstead\s+of)\s*$",
+    re.IGNORECASE,
+)
+_UNRESOLVED_DEPENDENCY_RE = re.compile(
+    r"^(?:tbd|todo|n/a|na|not\s+applicable)\b", re.IGNORECASE)
 _TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 _VALUE_EPIC_REF_RE = re.compile(
     rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE)
@@ -1086,14 +1092,31 @@ def _parse_value_contract(section_text: str) -> dict[str, str]:
 def _is_template_placeholder(value: str) -> bool:
     """Return True if *value* contains an unreplaced ``{...}`` segment.
 
-    Brace-delimited segments that are valid JSON objects are treated as
-    examples, not placeholders.
+    Complete JSON object spans are treated as examples, not placeholders.
+    A single-token brace segment preceded by ``/`` (e.g.
+    ``/devices/{device_id}``) is treated as a path parameter.
     """
-    for match in _TEMPLATE_PLACEHOLDER_RE.finditer(value):
+    decoder = json.JSONDecoder()
+    index = 0
+    length = len(value)
+    while index < length:
+        if value[index] != "{":
+            index += 1
+            continue
         try:
-            json.loads(match.group(0))
-        except (json.JSONDecodeError, TypeError):
+            _, end = decoder.raw_decode(value[index:])
+        except json.JSONDecodeError:
+            match = _TEMPLATE_PLACEHOLDER_RE.match(value, index)
+            if match is None:
+                index += 1
+                continue
+            content = match.group(0)[1:-1]
+            if (index > 0 and value[index - 1] == "/"
+                    and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", content)):
+                index = match.end()
+                continue
             return True
+        index += end
     return False
 
 
@@ -1102,6 +1125,24 @@ def _is_missing_contract_value(value: str) -> bool:
     stripped = value.strip()
     return (not stripped or bool(_MISSING_VALUE_RE.match(stripped))
             or _is_template_placeholder(stripped))
+
+
+def _is_unresolved_dependency_marker(value: str) -> bool:
+    """Return True for TBD/TODO/N/A-style dependency declarations."""
+    return bool(_UNRESOLVED_DEPENDENCY_RE.match(value.strip()))
+
+
+def _is_negated_epic_ref(match_text: str, ref: str) -> bool:
+    """Return True when *ref* is directly negated in *match_text*."""
+    # "Not possible without Epic N" is a positive dependency trigger,
+    # not a negation of the referenced epic.
+    if match_text.lower().startswith("not possible"):
+        return False
+    for match in re.finditer(
+            rf"\bEpics?\s+{re.escape(ref)}\b", match_text, re.IGNORECASE):
+        if _NEGATED_EPIC_REF_PREFIX_RE.search(match_text[:match.start()]):
+            return True
+    return False
 
 
 def _epic_size(sections: dict[str, str]) -> str:
@@ -1216,7 +1257,8 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                 f"{validation.splitlines()[0]}"),
                 })
             if (not deps_present or not deps.strip()
-                    or _is_template_placeholder(deps.strip())):
+                    or _is_template_placeholder(deps.strip())
+                    or _is_unresolved_dependency_marker(deps)):
                 violations.append({
                     "code": "missing_dependencies",
                     "message": (f"{epic_file.name} does not declare its "
@@ -1264,7 +1306,8 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                             and _NEGATION_GAP_RE.search(gap)):
                         continue
                     for ref in _split_epic_list(match.group(1)):
-                        if int(ref) > epic_idx:
+                        if (int(ref) > epic_idx
+                                and not _is_negated_epic_ref(gap, ref)):
                             violations.append({
                                 "code": "validation_requires_later_epic",
                                 "message": (f"{epic_file.name} standalone "

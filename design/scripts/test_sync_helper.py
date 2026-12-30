@@ -397,6 +397,10 @@ class TestResolveRefs(unittest.TestCase):
         result = sync_helper.resolve_refs("Epic 1, Epic 2.", self.manifest)
         self.assertEqual(result, "Epics EDM-101, EDM-102.")
 
+    def test_uppercase_conjunction_epic_list_refs(self) -> None:
+        result = sync_helper.resolve_refs("Epics 1 AND 2.", self.manifest)
+        self.assertEqual(result, "Epics EDM-101, EDM-102.")
+
     def test_unresolved_story(self) -> None:
         result = sync_helper.resolve_refs("Story 3.01.", self.manifest)
         self.assertIn("3.01 [unresolved]", result)
@@ -4903,6 +4907,64 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
         self.assertFalse(result["valid"])
         codes = {v["code"] for v in result["epics"][0]["violations"]}
         self.assertIn("validation_requires_later_epic", codes)
+
+    def test_json_with_braces_in_string_is_allowed(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can run the inventory report.
+- **User-facing surface:** `app inventory report`.
+- **Standalone validation:** Call the report API and check {"pattern":"a{2}"}.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_path_parameter_surface_passes(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can fetch a device.
+- **User-facing surface:** GET /devices/{device_id}
+- **Standalone validation:** Call the endpoint and verify the device is returned.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_dependencies_tbd_todo_fail(self) -> None:
+        for index, marker in ((1, "TBD"), (2, "TODO")):
+            epic = _make_epic(self.stories_dir, index, f"inventory-{index}")
+            _set_epic_value_contract(epic, f"""
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** {marker}
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        for entry in result["epics"]:
+            codes = {v["code"] for v in entry["violations"]}
+            self.assertIn("missing_dependencies", codes)
+
+    def test_negated_epic_reference_is_not_a_dependency(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Requires the API, not Epic 3.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+        _make_epic(self.stories_dir, 3, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
 
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
