@@ -188,7 +188,7 @@ OPENCODE_V2 = {
                     "state": {
                         "status": "error",
                         "input": {"command": "deploy"},
-                        "error": {"type": "tool.error", "message": "failed: E42"},
+                        "error": {"type": "tool.error", "message": "error: E43"},
                         "content": [{"type": "text", "text": "partial output"}],
                     },
                 }
@@ -469,7 +469,7 @@ class ToolTests(HomeTest):
         self.assertNotIn("hidden thinking", transcript)
         self.assertNotIn("background job finished", transcript)
         # Error states can carry content too; both stay visible.
-        self.assertIn("failed: E42", transcript)
+        self.assertIn("error: E43", transcript)
         self.assertIn("partial output", transcript)
         # Settled shell commands are included; running ones are not.
         self.assertIn("echo hello", transcript)
