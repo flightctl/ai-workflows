@@ -313,29 +313,43 @@ _EPIC_REF_RE = re.compile(
 # Epic Value Contract validation
 _VALUE_CONTRACT_SECTION = "Epic Value Contract"
 _VALUE_FIELD_RE = re.compile(r"^\s*[-*+]\s*\*\*(.+?)\*\*\s*:?\s*(.*)$")
+# Placeholder values are complete values (optionally followed by a
+# separator and explanation), not prose that merely starts with "None".
 _MISSING_VALUE_RE = re.compile(
-    r"^(?:none|n/a|na|not\s+applicable|tbd|todo)\b|^-$", re.IGNORECASE)
+    r"^(?:none|n/a|na|not\s+applicable|tbd|todo)"
+    r"(?:\s*[—–\-:(,].*)?\.?$",
+    re.IGNORECASE,
+)
 _INVALID_VALIDATION_RE = re.compile(
     r"^(?:"
+    r"(?:(?:run|execute|perform|do|validate|verify|use|using)\b[\s,]*"
+    r"(?:(?:by|with|via)\s+)?"
+    r"(?:(?:running|executing|performing|using)\s+)?)?"
+    r"(?:the\s+)?"
+    r"(?:"
     r"unit(?:\s*(?:/|\+|and)\s*|\s+)integration\s+tests?\s+only"
     r"|unit\s+tests?\s+only"
     r"|integration\s+tests?\s+only"
     r"|tests?\s+only"
     r"|automated\s+tests?\s+only"
-    r"|direct\s+database\s+inspection"
+    r"|direct\s+database\s+inspection(?:\s+only)?"
     r"|database\s+inspection\s+only"
-    r"|not\s+possible"
-    r")\b",
+    r")"
+    r"|not\s+possible\b.*"
+    r")\.?$",
     re.IGNORECASE,
 )
+# Epic lists may be comma- or conjunction-separated, with an optional
+# repeated "Epic" before later numbers ("Epics 1 and 3", "Epic 1, Epic 3").
+_EPIC_LIST_PATTERN = r"\d+(?:\s*(?:,|and|&)\s*(?:Epics?\s+)?\d+)*"
 _LATER_EPIC_VALIDATION_RE = re.compile(
     r"\b(?:requires?|depends?\s+on|needs?|not\s+possible\s+without|"
-    r"only\s+after|blocked\s+by|waiting\s+on)\s+"
-    r"(?:the\s+)?Epics?\s+(\d+(?:\s*,\s*\d+)*)",
+    r"only\s+after|blocked\s+by|waiting\s+on)\b"
+    rf"[^.!?\n]{{0,80}}?\bEpics?\s+({_EPIC_LIST_PATTERN})",
     re.IGNORECASE,
 )
 _VALUE_EPIC_REF_RE = re.compile(
-    r"(?:Epics|Epic)\s+(\d+(?:\s*,\s*\d+)*)", re.IGNORECASE)
+    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE)
 _SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
 
 
@@ -1077,6 +1091,21 @@ def _epic_size(sections: dict[str, str]) -> str:
     return match.group(1) if match else ""
 
 
+def _split_epic_list(text: str) -> list[str]:
+    """Split a captured epic list into numeric references.
+
+    Accepts comma- and conjunction-separated forms, including a repeated
+    ``Epic`` before later numbers (``Epics 1 and 3``, ``Epic 1, Epic 3``).
+    """
+    refs: list[str] = []
+    for part in re.split(r"\s*(?:,|and|&)\s*", text.strip()):
+        match = re.fullmatch(r"(?:Epics?\s+)?(\d+)", part.strip(),
+                             re.IGNORECASE)
+        if match:
+            refs.append(match.group(1))
+    return refs
+
+
 def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
     """Validate that every active epic has a standalone user-value contract.
 
@@ -1087,6 +1116,14 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
     epic_files, _ = _discover_artifact_files(artifacts_dir)
     results: list[dict[str, Any]] = []
     all_valid = True
+
+    # Dependencies must resolve to active epics so predecessor ordering is
+    # meaningful. Retired epics do not satisfy a dependency.
+    active_epic_indices: set[int] = set()
+    for epic_file in epic_files:
+        epic_idx = _parse_epic_index(epic_file.name)
+        if epic_idx is not None and not has_removed_status(epic_file):
+            active_epic_indices.add(epic_idx)
 
     for epic_file in epic_files:
         epic_idx = _parse_epic_index(epic_file.name)
@@ -1164,22 +1201,41 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                 f"validation dependencies (use 'None' if "
                                 f"there are none)"),
                 })
-            elif epic_idx is not None:
+            else:
                 for match in _VALUE_EPIC_REF_RE.finditer(deps):
-                    for ref in match.group(1).split(","):
-                        ref = ref.strip()
-                        if ref and int(ref) > epic_idx:
+                    for ref in _split_epic_list(match.group(1)):
+                        ref_idx = int(ref)
+                        if epic_idx is None:
+                            violations.append({
+                                "code": "invalid_dependency",
+                                "message": (f"{epic_file.name} cannot "
+                                            f"establish predecessor "
+                                            f"ordering for Epic {ref}"),
+                            })
+                        elif ref_idx > epic_idx:
                             violations.append({
                                 "code": "forward_dependency",
                                 "message": (f"{epic_file.name} depends on "
                                             f"later Epic {ref} for "
                                             f"validation"),
                             })
+                        elif ref_idx == epic_idx:
+                            violations.append({
+                                "code": "self_dependency",
+                                "message": (f"{epic_file.name} depends on "
+                                            f"itself for validation"),
+                            })
+                        elif ref_idx not in active_epic_indices:
+                            violations.append({
+                                "code": "unknown_dependency",
+                                "message": (f"{epic_file.name} depends on "
+                                            f"Epic {ref}, which is not an "
+                                            f"active epic"),
+                            })
             if epic_idx is not None:
                 for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
-                    for ref in match.group(1).split(","):
-                        ref = ref.strip()
-                        if ref and int(ref) > epic_idx:
+                    for ref in _split_epic_list(match.group(1)):
+                        if int(ref) > epic_idx:
                             violations.append({
                                 "code": "validation_requires_later_epic",
                                 "message": (f"{epic_file.name} standalone "
@@ -1996,9 +2052,14 @@ def render_epic_description(
         sections = _extract_sections(epic_path)
 
     summary_text = sections.get("Summary", "")
+    value_contract_text = sections.get(_VALUE_CONTRACT_SECTION, "")
     ac_text = sections.get("Acceptance Criteria", "")
 
     parts = ["## Summary", "", summary_text, ""]
+    if value_contract_text:
+        parts.extend([
+            f"## {_VALUE_CONTRACT_SECTION}", "", value_contract_text, "",
+        ])
     if ac_text:
         parts.extend(["## Acceptance Criteria", "", ac_text, ""])
 

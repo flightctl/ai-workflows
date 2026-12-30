@@ -697,9 +697,8 @@ decomposition review. Verify:
    are retained for identity audit only
 7. Every active epic has a complete `## Epic Value Contract`, and the
    deterministic value-contract gate passes. Set `DESIGN_HELPER` to the
-   absolute path of the design package's `scripts/sync_helper.py`
-   (resolve it from the built-in `design/skills/decompose.md`; it is the
-   same helper `/sync` uses), then run:
+   absolute path of `../scripts/sync_helper.py`, resolved relative to
+   this skill file (the same helper `/sync` uses), then run:
 
    ```bash
    python3 "$DESIGN_HELPER" validate-value-contracts .artifacts/design/{issue-key}/
@@ -707,10 +706,10 @@ decomposition review. Verify:
 
    The command must exit 0 with `"valid": true`. It rejects an active
    epic that lacks a user outcome or user-facing surface, has no valid
-   standalone validation, or depends on a later epic for validation.
-   Also reject any epic that exists only because another epic was
-   considered too large — that is a planning judgment the helper cannot
-   infer.
+   standalone validation, or declares a dependency that is not an active
+   earlier epic (later, self, missing, or removed). Also reject any epic
+   that exists only because another epic was considered too large — that
+   is a planning judgment the helper cannot infer.
 
    This is a blocking check: if it fails, do not invoke the
    decomposition review and do not report success. The required

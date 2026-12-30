@@ -832,6 +832,8 @@ class TestRenderDescription(_TmpDirMixin, unittest.TestCase):
             ef, self.manifest, design_doc_link="https://doc", feature_key="FEAT-100")
         self.assertIn("## Summary", desc)
         self.assertIn("Build container images.", desc)
+        self.assertIn("## Epic Value Contract", desc)
+        self.assertIn("User-facing surface", desc)
         self.assertIn("## Acceptance Criteria", desc)
         self.assertIn("## Design Reference", desc)
 
@@ -4296,7 +4298,8 @@ class TestDecomposePhaseContract(unittest.TestCase):
         flat = " ".join(step7.split())
         self.assertIn("validate-value-contracts", flat)
         self.assertIn("lacks a user outcome or user-facing surface", flat)
-        self.assertIn("depends on a later epic", flat)
+        self.assertIn("not an active earlier epic", flat)
+        self.assertIn("later, self, missing, or removed", flat)
         self.assertIn("exists only because another epic was considered too large",
                       flat)
         self.assertIn("do not invoke the", flat.lower())
@@ -4700,6 +4703,145 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
         self.assertTrue(result["valid"])
         self.assertFalse(result["epics"][0]["active"])
         self.assertTrue(result["epics"][0]["skipped"])
+
+    def test_none_prefixed_prose_is_not_missing(self) -> None:
+        """A populated outcome may begin with the word "None"."""
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** None of the enrolled devices require manual intervention after an update.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_imperative_test_only_validation_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run unit tests only.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+    def test_user_facing_imperative_validation_passes(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_later_epic_with_intervening_words_fails(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Inventory records are persisted.
+- **User-facing surface:** Internal store.
+- **Standalone validation:** Requires the API from Epic 2 to validate the outcome.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("validation_requires_later_epic", codes)
+
+    def test_declared_predecessor_validation_passes(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Requires the API from Epic 1; open the report and verify it lists devices.
+- **Dependencies:** Epic 1
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_conjunction_dependency_list_rejects_later_epic(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Open the report and verify it lists devices.
+- **Dependencies:** Epics 1 and 3
+""")
+        _make_epic(self.stories_dir, 3, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic2_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-2-inventory-report.md")
+        codes = {v["code"] for v in epic2_result["violations"]}
+        self.assertIn("forward_dependency", codes)
+
+    def test_dependency_on_self_fails(self) -> None:
+        epic2 = _make_epic(self.stories_dir, 2, "inventory")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** Epic 2
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("self_dependency", codes)
+
+    def test_dependency_on_missing_epic_fails(self) -> None:
+        epic2 = _make_epic(self.stories_dir, 2, "inventory")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** Epic 1
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("unknown_dependency", codes)
+
+    def test_dependency_on_removed_epic_fails(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api", removed=True)
+        epic2 = _make_epic(self.stories_dir, 2, "inventory")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** Epic 1
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic2_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-2-inventory.md")
+        codes = {v["code"] for v in epic2_result["violations"]}
+        self.assertIn("unknown_dependency", codes)
 
     def test_cli_exit_codes(self) -> None:
         _make_epic(self.stories_dir, 1, "inventory")
