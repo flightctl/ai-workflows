@@ -547,19 +547,53 @@ def codex_thread_events(thread: dict[str, Any]) -> Iterator[Event]:
             yield Event("result", as_text(turn["error"]), "turn ended")
 
 
-def opencode_events(export: dict[str, Any]) -> Iterator[Event]:
-    for message in export.get("messages") or []:
-        role = (message.get("info") or {}).get("role", "assistant")
-        for part in message.get("parts") or []:
-            if part.get("type") == "text" and not part.get("synthetic"):
-                yield Event(role, str(part.get("text", "")))
+def opencode_error(error: Any) -> str:
+    """OpenCode 2.x errors are objects with a message; 1.x errors are text."""
+    if isinstance(error, dict):
+        return as_text(error.get("message") or error)
+    return as_text(error)
+
+
+def opencode_v1_events(message: dict[str, Any]) -> Iterator[Event]:
+    role = (message.get("info") or {}).get("role", "assistant")
+    for part in message.get("parts") or []:
+        if part.get("type") == "text" and not part.get("synthetic"):
+            yield Event(role, str(part.get("text", "")))
+        elif part.get("type") == "tool":
+            state = part.get("state") or {}
+            yield Event("tool", as_text(state.get("input")), str(part.get("tool", "")))
+            yield Event("result", as_text(state.get("error") or state.get("output")))
+    error = (message.get("info") or {}).get("error")
+    if error:
+        yield Event("result", as_text(error), "error")
+
+
+def opencode_v2_events(message: dict[str, Any]) -> Iterator[Event]:
+    kind = message.get("type")
+    if kind == "user":
+        yield Event("user", as_text(message.get("text")))
+    elif kind == "assistant":
+        for part in message.get("content") or []:
+            if part.get("type") == "text":
+                yield Event("assistant", as_text(part.get("text")))
             elif part.get("type") == "tool":
                 state = part.get("state") or {}
-                yield Event("tool", as_text(state.get("input")), str(part.get("tool", "")))
-                yield Event("result", as_text(state.get("error") or state.get("output")))
-        error = (message.get("info") or {}).get("error")
-        if error:
-            yield Event("result", as_text(error), "error")
+                yield Event("tool", as_text(state.get("input")), str(part.get("name", "")))
+                result = opencode_error(state["error"]) if state.get("error") else as_text(
+                    state.get("content")
+                )
+                yield Event("result", result)
+        if message.get("error"):
+            yield Event("result", opencode_error(message["error"]), "error")
+    # synthetic, system, idle and compaction messages are not conversation.
+
+
+def opencode_events(export: dict[str, Any]) -> Iterator[Event]:
+    for message in export.get("messages") or []:
+        if "info" in message or "parts" in message:
+            yield from opencode_v1_events(message)
+        else:
+            yield from opencode_v2_events(message)
 
 
 # --- Finding sessions ------------------------------------------------------
@@ -609,6 +643,11 @@ def current_id(tool: str) -> str:
     return os.environ.get(names.get(tool, ""), "")
 
 
+def command_name(args: tuple[str, ...]) -> str:
+    """The subcommand for messages: "session export", not just "session"."""
+    return " ".join(args[:2]) if args[:1] == ("session",) else args[0]
+
+
 def run_opencode(*args: str) -> str:
     executable = shutil.which("opencode")
     if not executable:
@@ -624,12 +663,12 @@ def run_opencode(*args: str) -> str:
                 timeout=90,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise ShareError(f"opencode {args[0]} did not finish: {error}") from error
+            raise ShareError(f"opencode {command_name(args)} did not finish: {error}") from error
         output.seek(0)
         text = output.read().decode("utf-8", errors="replace")
     if result.returncode:
         detail = result.stderr.decode("utf-8", errors="replace").strip()
-        raise ShareError(f"opencode {args[0]} failed: {Masker().text(detail)[-500:]}")
+        raise ShareError(f"opencode {command_name(args)} failed: {Masker().text(detail)[-500:]}")
     return text
 
 
@@ -831,7 +870,15 @@ def pick_session(tool: str | None, wanted: str) -> Session:
 
 def export_opencode(identifier: str) -> dict[str, Any]:
     try:
-        export = json.loads(run_opencode("export", identifier))
+        # OpenCode 2.x groups this under `session`; 1.x has a top-level `export`.
+        text = run_opencode("session", "export", identifier)
+    except ShareError as current_error:
+        try:
+            text = run_opencode("export", identifier)
+        except ShareError:
+            raise current_error from None
+    try:
+        export = json.loads(text)
     except ValueError as error:
         raise ShareError("The opencode export could not be understood.") from error
     if not isinstance(export, dict):
@@ -995,6 +1042,9 @@ class Versions:
             self._add(self.versions, (record.get("info") or {}).get("version"))
             for message in record.get("messages") or []:
                 self._add(self.models, (message.get("info") or {}).get("modelID"))
+                model = message.get("model")
+                if isinstance(model, dict):
+                    self._add(self.models, model.get("id"))
             return
         source = record.get("payload" if self.tool == "codex" else "message")
         if isinstance(source, dict):
