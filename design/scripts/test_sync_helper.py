@@ -4382,6 +4382,12 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("unreadable file", flat)
         self.assertIn("ask the user for help", flat)
         self.assertIn("index repair", flat)
+        self.assertIn("missing_from_implementation_order", flat)
+        self.assertIn(
+            "Place the row so each declared dependency appears earlier",
+            flat)
+        self.assertIn(
+            "Do not change that epic's contract or scope", flat)
 
     def test_review_requires_standalone_testability_proof(self) -> None:
         """Review must prove each epic is testable on its own."""

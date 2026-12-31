@@ -763,9 +763,14 @@ decomposition review. Verify:
 
    If the gate reports a top-level `05-epics.md` error, repair the index
    rather than the contracts: for an unparseable Epics table, correct
-   the header/rows (and add any missing active-epic rows) and re-run the
-   gate; for an unreadable file, stop and ask the user for help. Do not
-   change epic scope for an index repair.
+   the header/rows and re-run the gate; for an unreadable file, stop and
+   ask the user for help. Do not change epic scope for an index repair.
+
+   If the gate reports `missing_from_implementation_order` for an active
+   epic, add that epic's row to the non-empty Epics table in
+   `05-epics.md`. Place the row so each declared dependency appears
+   earlier in the table. Re-run the gate. Do not change that epic's
+   contract or scope for this repair.
 
 If structural issues are found, fix them before proceeding. Do not
 invoke a review on incomplete artifacts.
