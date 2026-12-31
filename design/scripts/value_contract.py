@@ -253,7 +253,7 @@ _QUALIFIER_SUFFIX_RE = re.compile(
 )
 _WITH_QUALIFIER_SUFFIX_RE = re.compile(
     r"\s+(?:with|using|via)\s+"
-    r"(?!(?:the\s+)?(?:api|ui|cli|e2e|manual)\b)"
+    r"(?!(?:the\s+)?(?:[\w.-]+\s+){0,2}(?:api|ui|cli|e2e|manual)\b)"
     r"(?:the\s+)?[\w.,-]+(?:\s+[\w.,-]+){0,6}$",
     re.IGNORECASE,
 )

@@ -307,8 +307,10 @@ Schema:
   It is rejected when every step is test-only (unit/integration tests
   or direct database inspection), including coordinated actions
   (`Run unit tests and run integration tests`) and package qualifiers
-  (`Run unit tests for the inventory package`). Any step that exercises
-  the API, CLI, or UI keeps it valid.
+  (`Run unit tests for the inventory package`). Qualifiers that name a
+  user-facing surface are preserved (`Run integration tests using the
+  real CLI` stays valid). Any step that exercises the API, CLI, or UI
+  keeps it valid.
 - `dependencies` — array of positive epic indices (integers). `[]` means
   none. Each must be an active earlier epic; later, self, missing, and
   removed targets are rejected.
