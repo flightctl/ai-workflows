@@ -818,7 +818,6 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
             "| # | Epic |\n"
             "|---|------|\n"
             "| 2 | [Two](06-stories/epic-2-two.md) |\n"
-            "```\n"
             "````\n\n"
             "## Epics\n\n"
             "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
