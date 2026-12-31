@@ -5394,6 +5394,68 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
 
         self.assertTrue(result["valid"])
 
+    def test_unpunctuated_multiline_test_only_validation_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Inventory records are persisted.
+- **User-facing surface:** PostgreSQL schema and store.
+- **Standalone validation:** Run unit tests
+  Run integration tests
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+    def test_unpunctuated_numbered_multiline_test_only_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Inventory records are persisted.
+- **User-facing surface:** PostgreSQL schema and store.
+- **Standalone validation:** 1. Run unit tests
+  2. Run integration tests
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+    def test_wrapped_test_only_continuation_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Inventory records are persisted.
+- **User-facing surface:** PostgreSQL schema and store.
+- **Standalone validation:** Run unit tests
+  and integration tests
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+    def test_unpunctuated_multiline_mixed_validation_passes(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** Inventory page.
+- **Standalone validation:** Run unit tests
+  Run the sync CLI against the API and verify the device list
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
         _set_epic_value_contract(epic, """

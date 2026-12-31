@@ -335,9 +335,9 @@ _INVALID_VALIDATION_RE = re.compile(
     r"(?:only\s+|just\s+)?"
     r"(?:the\s+)?"
     r"(?:"
-    r"unit\s+tests?\s*(?:/|\+|&|,|and|plus)\s*integration\s+"
+    r"unit\s+tests?\s*(?:/|\+|&|,|and|plus|with)\s*integration\s+"
     r"(?:tests?(?:\s+suite)?|testing)"
-    r"|unit(?:\s*(?:/|\+|&|,|and|plus)\s*|\s+)integration\s+"
+    r"|unit(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)integration\s+"
     r"(?:tests?(?:\s+suite)?|testing)"
     r"|unit\s+(?:tests?(?:\s+suite)?|testing)"
     r"|integration\s+(?:tests?(?:\s+suite)?|testing)"
@@ -1161,17 +1161,64 @@ def _is_missing_contract_value(value: str) -> bool:
             or _is_template_placeholder(stripped))
 
 
+_LIST_MARKER_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+")
+_CONTINUATION_START_RE = re.compile(
+    r"^(?:and|or|but|to|with|for|by|that|which|when|while|after|before|"
+    r"into|from|on|in|of|as|at|than)\b",
+    re.IGNORECASE,
+)
+_STEP_START_RE = re.compile(
+    r"^(?:run|execute|perform|open|verify|check|use|call|invoke|exercise|"
+    r"validate|test|start|stop|create|delete|update|apply|configure|"
+    r"install|deploy|navigate|go|click|select|enter|submit|ensure|"
+    r"confirm|inspect|review|read|write|build|make|add|remove|set|"
+    r"get|list|describe|show|view|wait|log|sign|enable|disable|"
+    r"register|fetch|query|request|send|receive|compare|assert)\b",
+    re.IGNORECASE,
+)
+
+
 def _validation_steps(value: str) -> list[str]:
-    """Split a validation declaration into individual steps."""
-    text = value.replace("\n", " ")
-    text = re.sub(r"(?:^|\s)\d+[.)]\s+", " ", text)
-    text = re.sub(r"(?:^|\s)[-*+]\s+", " ", text)
+    """Split a validation declaration into individual steps.
+
+    Newline-separated actions are separate steps, while wrapped lines
+    that continue a sentence stay with their step. List markers start
+    new steps. Each step is then split on sentence boundaries and
+    semicolons.
+    """
+    raw_steps: list[str] = []
+    current = ""
+    for line in value.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        marker = _LIST_MARKER_RE.match(stripped)
+        if marker:
+            if current:
+                raw_steps.append(current)
+            current = stripped[marker.end():].strip()
+            continue
+        if not current:
+            current = stripped
+            continue
+        if _CONTINUATION_START_RE.match(stripped):
+            current = f"{current} {stripped}"
+            continue
+        if _STEP_START_RE.match(stripped):
+            raw_steps.append(current)
+            current = stripped
+            continue
+        current = f"{current} {stripped}"
+    if current:
+        raw_steps.append(current)
+
     steps: list[str] = []
-    for segment in re.split(r"(?<=[.!?])\s+|;", text):
-        segment = re.sub(r"^\s*(?:then|next|finally|also)\s+", "",
-                         segment.strip(), flags=re.IGNORECASE)
-        if segment:
-            steps.append(segment)
+    for raw in raw_steps:
+        for segment in re.split(r"(?<=[.!?])\s+|;", raw):
+            segment = re.sub(r"^\s*(?:then|next|finally|also)\s+", "",
+                             segment.strip(), flags=re.IGNORECASE)
+            if segment:
+                steps.append(segment)
     return steps
 
 
