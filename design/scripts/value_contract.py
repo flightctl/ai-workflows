@@ -421,26 +421,69 @@ def _discover_epics(artifacts_dir: Path) -> list[Path]:
     )
 
 
-def _implementation_order(artifacts_dir: Path) -> list[int]:
+class ImplementationOrderError(ValueError):
+    """Raised when ``05-epics.md`` exists but cannot provide an order."""
+
+
+def read_implementation_order(
+    artifacts_dir: str | Path,
+) -> list[int] | None:
     """Return epic indices in ``05-epics.md`` table row order.
 
     The Epics table's row order is the staged implementation order. The
-    ``#`` column is stable identity, not order. Returns an empty list
-    when the file is absent or has no epic rows; callers then fall back
-    to epic-number order.
+    ``#`` column is stable identity, not order. Returns ``None`` when
+    the file or its Epics table is absent or empty, meaning callers fall
+    back to epic-number order. Raises :class:`ImplementationOrderError`
+    when the file exists but cannot be read or its Epics table contains
+    unparseable rows.
     """
-    path = artifacts_dir / "05-epics.md"
+    path = Path(artifacts_dir) / "05-epics.md"
+    if not path.exists():
+        return None
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
+    except OSError as exc:
+        raise ImplementationOrderError(
+            f"cannot read {path}: {exc}") from exc
+
+    in_epics = False
+    saw_header = False
+    saw_separator = False
+    saw_data_row = False
     order: list[int] = []
     for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if in_epics:
+                break
+            in_epics = bool(re.match(
+                r"^##\s+Epics\s*$", stripped, re.IGNORECASE))
+            continue
+        if not in_epics or not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if not saw_header:
+            if "#" in cells and any(
+                    "epic" in cell.lower() for cell in cells):
+                saw_header = True
+            continue
+        if not saw_separator:
+            if cells and all(
+                    cell and set(cell) <= set("-: ") for cell in cells):
+                saw_separator = True
+                continue
+            raise ImplementationOrderError(
+                f"{path}: Epics table is missing its separator row")
+        saw_data_row = True
         match = _EPIC_TABLE_ROW_RE.match(line)
-        if match:
-            idx = int(match.group(1))
-            if idx not in order:
-                order.append(idx)
+        if not match:
+            raise ImplementationOrderError(
+                f"{path}: cannot parse Epics table row: {stripped}")
+        idx = int(match.group(1))
+        if idx not in order:
+            order.append(idx)
+    if not saw_header or not saw_data_row:
+        return None
     return order
 
 
@@ -536,17 +579,17 @@ def validate_epic_files(
                             "self_dependency",
                             f"{path.name} depends on itself for validation",
                         ))
-                    elif not _dependency_precedes(dep, idx, order):
-                        entry["violations"].append(_violation(
-                            "forward_dependency",
-                            f"{path.name} depends on later Epic {dep} "
-                            f"for validation",
-                        ))
                     elif dep not in active_indices:
                         entry["violations"].append(_violation(
                             "unknown_dependency",
                             f"{path.name} depends on Epic {dep}, which is "
                             f"not an active epic",
+                        ))
+                    elif not _dependency_precedes(dep, idx, order):
+                        entry["violations"].append(_violation(
+                            "forward_dependency",
+                            f"{path.name} depends on later Epic {dep} "
+                            f"for validation",
                         ))
 
                 declared = {
@@ -584,9 +627,17 @@ def validate_epic_files(
 def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
     """Validate every active epic's Epic Value Contract."""
     artifacts_dir = Path(artifacts_dir)
+    try:
+        order = read_implementation_order(artifacts_dir)
+    except ImplementationOrderError as exc:
+        return {
+            "valid": False,
+            "epics": [],
+            "errors": [str(exc)],
+        }
     return validate_epic_files(
         _discover_epics(artifacts_dir),
-        implementation_order=_implementation_order(artifacts_dir),
+        implementation_order=order,
     )
 
 

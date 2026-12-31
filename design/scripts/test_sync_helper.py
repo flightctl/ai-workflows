@@ -489,6 +489,28 @@ class TestDetectChangesFresh(_TmpDirMixin, unittest.TestCase):
         for item in result["items"]:
             self.assertEqual(item["category"], "new")
 
+    def test_fresh_sync_uses_implementation_order(self) -> None:
+        _make_epic(self.stories_dir, 1, "first")
+        _make_epic(self.stories_dir, 2, "second")
+        (self.artifacts / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+            "Dependencies |\n"
+            "|---|------|-------------|---------|-----------------|"
+            "--------------|\n"
+            "| 2 | [Second](06-stories/epic-2-second.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
+            "| 1 | [First](06-stories/epic-1-first.md) | M | "
+            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
+            encoding="utf-8",
+        )
+        result = sync_helper.detect_changes(self.artifacts)
+        indices = [
+            item["epic_index"] for item in result["items"]
+            if item["type"] == "epic"
+        ]
+        self.assertEqual(indices, [2, 1])
+
     def test_fresh_sync_removed_skipped(self) -> None:
         _make_epic(self.stories_dir, 1, "building")
         _make_epic(self.stories_dir, 2, "removed", removed=True)
@@ -4655,6 +4677,16 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn("validate-value-contracts", step4)
         self.assertIn("stop the entire", step4)
         self.assertIn("sync", step4)
+
+    def test_sync_step5a_uses_implementation_order(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step5 = sync_md.split("### Step 5:")[1].split("### Step 6:")[0]
+        flat = " ".join(step5.split())
+        self.assertIn("change-plan order", flat)
+        self.assertIn("implementation", flat)
+        self.assertIn("Do not sort epics by filename number", flat)
 
 
 class TestReviseValueContractGate(unittest.TestCase):

@@ -71,7 +71,9 @@ if str(_SCRIPT_DIR) not in sys.path:
 from value_contract import (  # noqa: E402
     EPIC_LIST_PATTERN,
     VALUE_CONTRACT_SECTION,
+    ImplementationOrderError,
     has_duplicate_contract_sections,
+    read_implementation_order,
     render_contract_section,
     split_epic_list as _split_epic_list,
     validate_value_contracts,
@@ -453,6 +455,32 @@ def _discover_artifact_files(artifacts_dir: Path) -> tuple[list[Path], list[Path
     return epic_files, story_files
 
 
+def _order_epic_files(
+    artifacts_dir: Path, epic_files: list[Path],
+) -> list[Path]:
+    """Order epics by the staged ``05-epics.md`` implementation order.
+
+    Falls back to the incoming numeric order when the Epics table is
+    absent or empty. An unreadable or unparseable ``05-epics.md`` fails
+    closed.
+    """
+    try:
+        order = read_implementation_order(artifacts_dir)
+    except ImplementationOrderError as exc:
+        fail(str(exc))
+    if not order:
+        return epic_files
+    position = {idx: pos for pos, idx in enumerate(order)}
+    return sorted(
+        epic_files,
+        key=lambda path: (
+            position.get(_parse_epic_index(path.name), len(position)),
+            _parse_epic_index(path.name) or 0,
+            path.name,
+        ),
+    )
+
+
 def _manifest_epic_lookup(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Build a lookup from epic filename to manifest entry."""
     return {e["file"]: e for e in manifest.get("epics", []) if "file" in e}
@@ -517,6 +545,7 @@ def detect_changes(artifacts_dir: str | Path) -> dict[str, Any]:
     manifest = load_manifest(manifest_path)
 
     epic_files, story_files = _discover_artifact_files(artifacts_dir)
+    epic_files = _order_epic_files(artifacts_dir, epic_files)
 
     items: list[dict[str, Any]] = []
     warnings: list[str] = []

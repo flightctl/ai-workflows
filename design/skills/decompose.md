@@ -741,7 +741,8 @@ decomposition review. Verify:
    missing, or removed). "Earlier" means the `05-epics.md` table row
    order (implementation order), with epic-number order as the fallback
    only when the table is absent or empty. An epic missing from a
-   non-empty table cannot be ordered, so its dependencies are rejected.
+   non-empty table cannot be ordered, so its dependencies are rejected;
+   an unreadable or unparseable `05-epics.md` fails the gate closed.
    Also reject any epic that exists only because another epic was
    considered too large — that is a planning judgment the helper cannot
    infer.

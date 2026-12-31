@@ -268,7 +268,8 @@ the staged copies in `revise-staging/`):
   `manual`); dependencies must be active epics in earlier
   `05-epics.md` table rows. Epic-number order is the fallback only when
   the table is absent or empty; an epic missing from a non-empty table
-  cannot be ordered, so its dependencies are rejected.
+  cannot be ordered, so its dependencies are rejected. An unreadable or
+  unparseable `05-epics.md` fails the gate closed.
 
 **`[DOCS]` story re-evaluation (if any `[DOCS]` story is affected):**
 
