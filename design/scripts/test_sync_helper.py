@@ -5059,6 +5059,21 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
         self.assertIn("missing_user_facing_surface", codes)
         self.assertIn("non_user_facing_validation", codes)
 
+    def test_negated_requirement_in_remainder_is_not_dependency(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Requires Epic 1 and does not require Epic 3; run the CLI and verify the output.
+- **Dependencies:** Epic 1
+""")
+        _make_epic(self.stories_dir, 3, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
         _set_epic_value_contract(epic, """

@@ -305,10 +305,11 @@ including when words intervene between the verb and the epic reference
 (e.g., `Requires the API from Epic 2`). Negated independence statements
 (e.g., `This does not require Epic 2`) are not treated as dependencies,
 and a directly negated reference (e.g., `Requires the API, not Epic 3`)
-is not a dependency. Negation words elsewhere in the sentence do not
-hide a real requirement, and a negated reference does not hide a later
-reference in the same clause (`Requires not Epic 2 but Epic 3` still
-flags Epic 3). Placeholder values such as `None — schema
+is not a dependency. Negated requirements in a later clause (e.g.,
+`Requires Epic 1 and does not require Epic 3`) are also ignored.
+Negation words elsewhere in the sentence do not hide a real
+requirement, and a negated reference does not hide a later reference in
+the same clause (`Requires not Epic 2 but Epic 3` still flags Epic 3). Placeholder values such as `None — schema
 only`, `None yet`, and `None for now` are rejected, while meaningful
 prose beginning with "None" (e.g., `None of the enrolled devices
 require manual intervention`) is accepted.
