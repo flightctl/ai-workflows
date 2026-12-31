@@ -306,7 +306,8 @@ _STORY_REF_RE = re.compile(
 
 # Epic lists may be comma- or conjunction-separated, with an optional
 # repeated "Epic" before later numbers ("Epics 1 and 3", "Epic 1, Epic 3").
-_EPIC_LIST_PATTERN = r"\d+(?:\s*(?:,|and|&)\s*(?:Epics?\s+)?\d+)*"
+_EPIC_LIST_PATTERN = (
+    r"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*(?:Epics?\s+)?\d+)*")
 
 # Pattern: "Epic 1", "Epic 2", "Epics 1, 2", "Epics 1 and 3"
 _EPIC_REF_RE = re.compile(
@@ -320,6 +321,7 @@ _VALUE_FIELD_RE = re.compile(r"^\s*[-*+]\s*\*\*(.+?)\*\*\s*:?\s*(.*)$")
 # separator and explanation), not prose that merely starts with "None".
 _MISSING_VALUE_RE = re.compile(
     r"^(?:none|n/a|na|not\s+applicable|tbd|todo)"
+    r"(?:\s+(?:yet|for\s+now|currently|at\s+this\s+time))?"
     r"(?:\s*[—–\-:(,].*)?\.?$",
     re.IGNORECASE,
 )
@@ -339,7 +341,9 @@ _INVALID_VALIDATION_RE = re.compile(
     r"|database\s+inspection\s+only"
     r")"
     r"|not\s+possible\b.*"
-    r")\.?$",
+    r")"
+    r"(?:\s+(?:for\s+now|currently|at\s+this\s+time|at\s+this\s+stage|yet))?"
+    r"\.?$",
     re.IGNORECASE,
 )
 _LATER_EPIC_VALIDATION_RE = re.compile(
@@ -1304,8 +1308,17 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                             f"Epic {ref}, which is not an "
                                             f"active epic"),
                             })
+            declared_deps: set[int] = set()
+            if (deps_present and deps.strip()
+                    and not _is_template_placeholder(deps.strip())
+                    and not _is_unresolved_dependency_marker(deps)):
+                declared_deps = {
+                    int(ref) for ref in _extract_epic_refs_from_text(deps)
+                }
+
             if epic_idx is not None:
                 reported_later_refs: set[str] = set()
+                referenced_predecessors: set[int] = set()
                 for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
                     before = re.split(
                         r"[.!?\n]", validation[:match.start()])[-1]
@@ -1315,16 +1328,20 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                             and _NEGATION_GAP_RE.search(gap)):
                         continue
                     for ref in _split_epic_list(match.group(1)):
-                        if (int(ref) > epic_idx
-                                and ref not in reported_later_refs
+                        ref_idx = int(ref)
+                        if ref_idx > epic_idx:
+                            if (ref not in reported_later_refs
+                                    and not _is_negated_epic_ref(gap, ref)):
+                                violations.append({
+                                    "code": "validation_requires_later_epic",
+                                    "message": (f"{epic_file.name} "
+                                                f"standalone validation "
+                                                f"requires later Epic {ref}"),
+                                })
+                                reported_later_refs.add(ref)
+                        elif (ref_idx < epic_idx
                                 and not _is_negated_epic_ref(gap, ref)):
-                            violations.append({
-                                "code": "validation_requires_later_epic",
-                                "message": (f"{epic_file.name} standalone "
-                                            f"validation requires later "
-                                            f"Epic {ref}"),
-                            })
-                            reported_later_refs.add(ref)
+                            referenced_predecessors.add(ref_idx)
                     # A negated reference can hide a later reference in
                     # the same clause ("Requires not Epic 2 but Epic 3").
                     # Scan the rest of the clause so only the negated
@@ -1332,17 +1349,29 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                     remainder = re.split(
                         r"[.!?\n;]", validation[match.end():])[0]
                     for ref in _extract_epic_refs_from_text(remainder):
-                        if (int(ref) > epic_idx
-                                and ref not in reported_later_refs
+                        ref_idx = int(ref)
+                        if ref_idx > epic_idx:
+                            if (ref not in reported_later_refs
+                                    and not _is_negated_epic_ref(
+                                        remainder, ref)):
+                                violations.append({
+                                    "code": "validation_requires_later_epic",
+                                    "message": (f"{epic_file.name} "
+                                                f"standalone validation "
+                                                f"requires later Epic {ref}"),
+                                })
+                                reported_later_refs.add(ref)
+                        elif (ref_idx < epic_idx
                                 and not _is_negated_epic_ref(
                                     remainder, ref)):
-                            violations.append({
-                                "code": "validation_requires_later_epic",
-                                "message": (f"{epic_file.name} standalone "
-                                            f"validation requires later "
-                                            f"Epic {ref}"),
-                            })
-                            reported_later_refs.add(ref)
+                            referenced_predecessors.add(ref_idx)
+                for ref_idx in sorted(referenced_predecessors - declared_deps):
+                    violations.append({
+                        "code": "undeclared_validation_dependency",
+                        "message": (f"{epic_file.name} standalone "
+                                    f"validation uses Epic {ref_idx} but "
+                                    f"Dependencies does not declare it"),
+                    })
 
         entry["valid"] = not violations
         if not entry["valid"]:

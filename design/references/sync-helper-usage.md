@@ -287,12 +287,15 @@ reads every `06-stories/epic-{N}-{slug}.md`, skips files with
   such as `GET /devices/{device_id}` are valid.
 - `Standalone validation` — non-empty, and not `None`,
   `unit/integration tests only`, or `direct database inspection`.
-  Imperative forms such as `Run unit tests only` are rejected too.
+  Imperative forms such as `Run unit tests only` are rejected too,
+  including with trailing qualifiers like `for now`.
 - `Dependencies` — present. `None` is valid; unresolved markers such as
   `TBD`, `TODO`, and `N/A` are rejected. Any referenced epic must be an
   active earlier epic; later, self, missing, and removed targets are
-  rejected. Lists may be comma- or conjunction-separated (`Epics 1 and
-  3`, `Epic 1, Epic 3`, `Epics 1 AND 3`); conjunctions are
+  rejected. Any predecessor referenced by standalone validation must
+  also be declared here. Lists may be comma- or conjunction-separated,
+  including Oxford-comma forms (`Epics 1 and 3`, `Epic 1, Epic 3`,
+  `Epics 1, 2, and 4`, `Epics 1 AND 3`); conjunctions are
   case-insensitive. The same list grammar is used when resolving
   references in rendered Jira descriptions.
 
@@ -306,8 +309,9 @@ is not a dependency. Negation words elsewhere in the sentence do not
 hide a real requirement, and a negated reference does not hide a later
 reference in the same clause (`Requires not Epic 2 but Epic 3` still
 flags Epic 3). Placeholder values such as `None — schema
-only` are rejected, while meaningful prose beginning with "None" (e.g.,
-`None of the enrolled devices require manual intervention`) is accepted.
+only`, `None yet`, and `None for now` are rejected, while meaningful
+prose beginning with "None" (e.g., `None of the enrolled devices
+require manual intervention`) is accepted.
 Values containing unreplaced `{...}` segments (including partial or
 multi-line template placeholders) are rejected in all four fields.
 Single-token path parameters after `/` (e.g.,
