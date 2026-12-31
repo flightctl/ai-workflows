@@ -761,6 +761,12 @@ decomposition review. Verify:
    never rename, renumber, or move files). Re-run this check after
    correcting the contract or boundaries.
 
+   If the gate reports a top-level `05-epics.md` error, repair the index
+   rather than the contracts: for an unparseable Epics table, correct
+   the header/rows (and add any missing active-epic rows) and re-run the
+   gate; for an unreadable file, stop and ask the user for help. Do not
+   change epic scope for an index repair.
+
 If structural issues are found, fix them before proceeding. Do not
 invoke a review on incomplete artifacts.
 

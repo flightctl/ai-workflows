@@ -4374,6 +4374,15 @@ class TestDecomposePhaseContract(unittest.TestCase):
                       flat)
         self.assertIn("do not invoke the", flat.lower())
 
+    def test_step7_metadata_error_recovery(self) -> None:
+        """Step 7 tells the agent how to recover from 05-epics.md errors."""
+        step7 = self._decompose_md.split("### Step 7:")[1].split("### Step 8:")[0]
+        flat = " ".join(step7.split())
+        self.assertIn("unparseable Epics table", flat)
+        self.assertIn("unreadable file", flat)
+        self.assertIn("ask the user for help", flat)
+        self.assertIn("index repair", flat)
+
     def test_review_requires_standalone_testability_proof(self) -> None:
         """Review must prove each epic is testable on its own."""
         review_path = (Path(__file__).resolve().parent.parent
