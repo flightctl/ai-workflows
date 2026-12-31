@@ -89,6 +89,28 @@ def _write_epic(
     return path
 
 
+def _write_epic_index(artifacts_dir: Path, order: list[int]) -> None:
+    """Write 05-epics.md with Epics table rows in *order*.
+
+    The ``#`` column is the epic's stable identity; row order is the
+    implementation order.
+    """
+    rows = "\n".join(
+        f"| {idx} | [Epic {idx}](06-stories/epic-{idx}-e{idx}.md) | M | "
+        f"[1 stories](06-stories/epic-{idx}/) | FR-1 | None |"
+        for idx in order
+    )
+    (artifacts_dir / "05-epics.md").write_text(
+        "# Epic Breakdown\n\n## Epics\n\n"
+        "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+        "Dependencies |\n"
+        "|---|------|-------------|---------|-----------------|"
+        "--------------|\n"
+        f"{rows}\n",
+        encoding="utf-8",
+    )
+
+
 class _TempDirMixin:
     def setUp(self) -> None:
         self.tmpdir = Path(tempfile.mkdtemp())
@@ -539,6 +561,61 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
                     self.assertIn("invalid_dependency", codes)
                 finally:
                     shutil.rmtree(case_dir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Implementation order (05-epics.md table row order)
+# ---------------------------------------------------------------------------
+
+class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
+    def test_dependency_on_earlier_row_with_higher_number_passes(self) -> None:
+        _write_epic_index(self.tmpdir, [2, 1])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[2]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[]))
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(
+            result["valid"],
+            f"violations: {[e['violations'] for e in result['epics']]}",
+        )
+
+    def test_dependency_on_later_row_with_lower_number_fails(self) -> None:
+        _write_epic_index(self.tmpdir, [2, 1])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[1]))
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        epic2 = next(e for e in result["epics"] if e["epic_index"] == 2)
+        codes = {v["code"] for v in epic2["violations"]}
+        self.assertIn("forward_dependency", codes)
+
+    def test_reordered_chain_validates_in_row_order(self) -> None:
+        _write_epic_index(self.tmpdir, [3, 1, 2])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[3]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[1]))
+        _write_epic(self.stories_dir, 3, "three",
+                    contract=_valid_contract(dependencies=[]))
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(
+            result["valid"],
+            f"violations: {[e['violations'] for e in result['epics']]}",
+        )
+
+    def test_numeric_fallback_without_index(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[2]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[]))
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
+        codes = {v["code"] for v in epic1["violations"]}
+        self.assertIn("forward_dependency", codes)
 
 
 # ---------------------------------------------------------------------------

@@ -128,9 +128,13 @@ based idempotency is always safe.
 - **Splitting stories:** Keep the original story file. Add new stories
   with the next available number (above any existing or removed
   file's number in that epic).
-- **Reordering:** Plan the `05-epics.md` implementation-note update for
-  the new order; Step 3 applies it to the staged copy, and Step 5 saves
-  it. Do not rename files — numbering does not imply order.
+- **Reordering:** Plan the `05-epics.md` update for the new order:
+  reorder the Epics table rows to match the implementation order and
+  update the Dependency Order notes. Step 3 applies it to the staged
+  copy, and Step 5 saves it. Do not rename files — the `#` column is
+  stable identity, not order. The value-contract gate reads table row
+  order as implementation order, so a dependency on an epic in an
+  earlier row is valid even when its number is higher.
 
 Clarify with the user if the feedback is ambiguous before making changes.
 Everything in this step is a plan; no file changes until Step 3.
@@ -261,7 +265,9 @@ the staged copies in `revise-staging/`):
   `standalone_validation`, and `dependencies` for every epic whose
   scope, boundary, or ordering changed. At least one validation step
   must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or
-  `manual`); dependencies must be active earlier epics.
+  `manual`); dependencies must be active epics in earlier
+  `05-epics.md` table rows (epic-number order is the fallback when the
+  table is absent).
 
 **`[DOCS]` story re-evaluation (if any `[DOCS]` story is affected):**
 

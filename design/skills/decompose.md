@@ -229,6 +229,11 @@ Write `.artifacts/design/{issue-key}/05-epics.md`:
 | 1 | [{title}](06-stories/epic-1-{slug}.md) | {size} | [{N} stories](06-stories/epic-1/) | FR-1, FR-2, NFR-1 | None |
 | 2 | [{title}](06-stories/epic-2-{slug}.md) | {size} | [{N} stories](06-stories/epic-2/) | FR-3, NFR-2 | Epic 1 |
 
+List rows in implementation order. The `#` column is the epic's stable
+identity, not its order; `/revise` may reorder rows without renumbering
+files. The value-contract gate reads this row order as the staged
+implementation order.
+
 {PRD Requirements column: list the primary requirements for quick reference.
  If an epic maps to more than ~8 requirements, list the most significant
  and add "See coverage matrix for full mapping." The coverage matrix
@@ -732,9 +737,11 @@ decomposition review. Verify:
    duplicate keys, invalid or missing step surfaces, test-only
    validation (no `api`, `cli`, `ui`, `e2e`, or `manual` surface), or
    dependencies that are not active earlier epics (later, self,
-   missing, or removed). Also reject any epic that exists only because
-   another epic was considered too large — that is a planning judgment
-   the helper cannot infer.
+   missing, or removed). "Earlier" means the `05-epics.md` table row
+   order (implementation order), with epic-number order as the fallback
+   when the table is absent. Also reject any epic that exists only
+   because another epic was considered too large — that is a planning
+   judgment the helper cannot infer.
 
    This is a blocking check: if it fails, do not invoke the
    decomposition review and do not report success. Correct the contract

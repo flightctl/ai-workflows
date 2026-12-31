@@ -44,6 +44,10 @@ _REQUIRED_FIELDS = {
 _JSON_FENCE_START = re.compile(r"^\s*```json\s*$", re.IGNORECASE)
 _FENCE_END = re.compile(r"^\s*```\s*$")
 _SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
+_EPIC_TABLE_ROW_RE = re.compile(
+    r"^\s*\|\s*\d+\s*\|\s*\[[^\]]*\]\(\s*06-stories/epic-(\d+)[^)]*\)",
+    re.IGNORECASE,
+)
 EPIC_LIST_PATTERN = (
     r"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*(?:Epics?\s+)?\d+)*")
 _EPIC_REF_RE = re.compile(
@@ -410,8 +414,48 @@ def _discover_epics(artifacts_dir: Path) -> list[Path]:
     )
 
 
-def validate_epic_files(epic_files: list[Path]) -> dict[str, Any]:
+def _implementation_order(artifacts_dir: Path) -> list[int]:
+    """Return epic indices in ``05-epics.md`` table row order.
+
+    The Epics table's row order is the staged implementation order. The
+    ``#`` column is stable identity, not order. Returns an empty list
+    when the file is absent or has no epic rows; callers then fall back
+    to epic-number order.
+    """
+    path = artifacts_dir / "05-epics.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    order: list[int] = []
+    for line in text.splitlines():
+        match = _EPIC_TABLE_ROW_RE.match(line)
+        if match:
+            idx = int(match.group(1))
+            if idx not in order:
+                order.append(idx)
+    return order
+
+
+def _dependency_precedes(
+    dep: int, idx: int, order: list[int],
+) -> bool:
+    """Return True when *dep* precedes *idx* in implementation order.
+
+    Falls back to epic-number order when either epic is absent from the
+    staged ``05-epics.md`` table.
+    """
+    if dep in order and idx in order:
+        return order.index(dep) < order.index(idx)
+    return dep < idx
+
+
+def validate_epic_files(
+    epic_files: list[Path],
+    implementation_order: list[int] | None = None,
+) -> dict[str, Any]:
     """Validate the given epic files and return a result dict."""
+    order = implementation_order or []
     active_indices: set[int] = set()
     for path in epic_files:
         idx = _parse_epic_index(path.name)
@@ -476,16 +520,16 @@ def validate_epic_files(epic_files: list[Path]) -> dict[str, Any]:
                             f"{path.name} cannot establish predecessor "
                             f"ordering for Epic {dep}",
                         ))
-                    elif dep > idx:
-                        entry["violations"].append(_violation(
-                            "forward_dependency",
-                            f"{path.name} depends on later Epic {dep} "
-                            f"for validation",
-                        ))
                     elif dep == idx:
                         entry["violations"].append(_violation(
                             "self_dependency",
                             f"{path.name} depends on itself for validation",
+                        ))
+                    elif not _dependency_precedes(dep, idx, order):
+                        entry["violations"].append(_violation(
+                            "forward_dependency",
+                            f"{path.name} depends on later Epic {dep} "
+                            f"for validation",
                         ))
                     elif dep not in active_indices:
                         entry["violations"].append(_violation(
@@ -529,7 +573,10 @@ def validate_epic_files(epic_files: list[Path]) -> dict[str, Any]:
 def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
     """Validate every active epic's Epic Value Contract."""
     artifacts_dir = Path(artifacts_dir)
-    return validate_epic_files(_discover_epics(artifacts_dir))
+    return validate_epic_files(
+        _discover_epics(artifacts_dir),
+        implementation_order=_implementation_order(artifacts_dir),
+    )
 
 
 def render_contract_section(section_text: str | None) -> str | None:

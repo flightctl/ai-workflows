@@ -4380,6 +4380,14 @@ class TestDecomposePhaseContract(unittest.TestCase):
         step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
         self.assertIn("list active epics only", step3.lower())
 
+    def test_step3a_index_rows_are_implementation_order(self) -> None:
+        """Step 3a defines Epics table row order as implementation order."""
+        step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
+        flat = " ".join(step3.split())
+        self.assertIn("List rows in implementation order", flat)
+        self.assertIn("stable", flat)
+        self.assertIn("value-contract gate reads this row order", flat)
+
     def test_step4_active_only_story_authoring(self) -> None:
         """Step 4 creates directories and stories for active epics only."""
         step4 = self._decompose_md.split("### Step 4:")[1].split("### Step 5:")[0]
@@ -4656,6 +4664,13 @@ class TestReviseValueContractGate(unittest.TestCase):
         self.assertIn("standalone_validation", flat)
         self.assertIn("{step, surface}", flat)
         self.assertIn("structurally valid but stale", flat)
+
+    def test_revise_reorder_updates_index_order(self) -> None:
+        step2 = self._revise_md.split("### Step 2:")[1].split(
+            "### Step 3:")[0]
+        flat = " ".join(step2.split())
+        self.assertIn("reorder the Epics table rows", flat)
+        self.assertIn("value-contract gate reads table row order", flat)
 
     def test_revise_stages_complete_stories_tree(self) -> None:
         step3 = self._revise_md.split("### Step 3:")[1].split(

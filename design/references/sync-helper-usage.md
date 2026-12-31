@@ -313,7 +313,9 @@ Schema:
   interpret the step prose.
 - `dependencies` — array of positive epic indices (integers). `[]` means
   none. Each must be an active earlier epic; later, self, missing, and
-  removed targets are rejected.
+  removed targets are rejected. "Earlier" is the `05-epics.md` Epics
+  table row order (implementation order), with epic-number order as the
+  fallback when the table is absent.
 
 The parser is strict: unknown fields (including unknown step fields),
 invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
