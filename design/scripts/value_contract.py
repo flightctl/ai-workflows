@@ -473,14 +473,22 @@ def read_implementation_order(
     global_saw_table_line = False
     global_saw_separator = False
     global_saw_data_row = False
-    in_code_fence = False
+    fence_char = ""
+    fence_len = 0
     order: list[int] = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("```"):
-            in_code_fence = not in_code_fence
+        if fence_char:
+            closing = re.match(r"^\s*(`{3,}|~{3,})\s*$", line)
+            if (closing and closing.group(1)[0] == fence_char
+                    and len(closing.group(1)) >= fence_len):
+                fence_char = ""
+                fence_len = 0
             continue
-        if in_code_fence:
+        opening = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if opening:
+            fence_char = opening.group(1)[0]
+            fence_len = len(opening.group(1))
             continue
         has_pipe = "|" in line
         global_cells = (

@@ -802,6 +802,41 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         result = value_contract.validate_value_contracts(self.tmpdir)
         self.assertTrue(result["valid"])
 
+    def test_long_fence_with_inner_short_fence_is_ignored(self) -> None:
+        _write_epic(
+            self.stories_dir, 1, "one",
+            contract=_valid_contract(dependencies=[2]),
+        )
+        _write_epic(
+            self.stories_dir, 2, "two",
+            contract=_valid_contract(dependencies=[]),
+        )
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Notes\n\n"
+            "````markdown\n"
+            "```\n"
+            "| # | Epic |\n"
+            "|---|------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) |\n"
+            "```\n"
+            "````\n\n"
+            "## Epics\n\n"
+            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+            "Dependencies |\n"
+            "|---|------|-------------|---------|-----------------|"
+            "--------------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
+            "| 1 | [One](06-stories/epic-1-one.md) | M | "
+            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(
+            result["valid"],
+            f"violations: {[e['violations'] for e in result['epics']]}",
+        )
+
     def test_active_epic_missing_from_table_fails(self) -> None:
         _write_epic_index(self.tmpdir, [1])
         _write_epic(self.stories_dir, 1, "one",
