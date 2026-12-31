@@ -417,6 +417,8 @@ prompt. The directory is optional and follows these conventions:
   - **Search/query scripts** (e.g., checking for existing PRs): May define their own exit code semantics in their docstrings (e.g., 0 = match found, 1 = no match, 2 = error). The docstring is the source of truth for these scripts.
 - Use Python 3 or bash — whichever fits the task
 
+Currently, workflow scripts and `skills/report-bug/scripts/` use this pattern.
+
 ### Do not parse data out of human text
 
 Text written for people changes shape without changing meaning: a second table,
@@ -440,10 +442,6 @@ The rule covers files that our packages write. Scripts may still parse formats
 they do not control, such as tool output. Some older scripts do not follow the
 rule yet; do not extend their text parsing, and move the fact into data when you
 change that behavior.
-
-### Current use
-
-Currently, workflow scripts and `skills/report-bug/scripts/` use this pattern.
 
 ## Prompts
 

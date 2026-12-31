@@ -324,11 +324,11 @@ invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
 non-whitespace content outside the JSON block, and files with more than
 one `## Epic Value Contract` section are rejected.
 
-The gate does not look for epic references in the contract's text. When
-`prepare` renders a contract, each number in a reference such as
-`Epics 1 and 2` becomes a Jira key if one exists; everything else stays
-as written. A declared dependency
-without a key is still marked `[unresolved]`.
+Neither the gate nor `prepare` looks for epic references in the
+contract's sentences; they reach Jira as written. The rendered
+Dependencies line comes from the `dependencies` array and shows each
+epic number with its key: `Epic 1 (EDM-101)`, or `Epic 1 [unresolved]`
+when the epic has no key.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
 is invalid. JSON is printed in both cases.

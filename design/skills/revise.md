@@ -40,7 +40,7 @@ Determine which artifacts exist and read them:
 - Clarifications — use the path from `01-context.md`'s PRD Summary section
   (if one was recorded) — for locked decisions
 - `.artifacts/design/{issue-key}/03-design.md` (design document)
-- `.artifacts/design/{issue-key}/05-epics.md` (epic metadata, if exists)
+- `.artifacts/design/{issue-key}/05-epics.md` (epic overview for readers, if exists)
 - `.artifacts/design/{issue-key}/06-stories/` (epic and story files, if exist)
   — read each active epic's `## Epic Value Contract`; any scope or
   boundary change must update it

@@ -55,7 +55,7 @@ the source repo (this directory should be gitignored in the source repo):
 | Design document | `03-design.md` | `/draft`, `/revise`, `/respond` |
 | Testplan | `04-testplan.md` | `/draft`, `/revise`, `/respond` |
 | Provenance log | `provenance.json` | `/draft`, `/revise`, `/respond` |
-| Epic metadata | `05-epics.md` | `/decompose`, `/revise` |
+| Epic overview | `05-epics.md` | `/decompose`, `/revise` |
 | Epic files | `06-stories/epic-{N}-{slug}.md` | `/decompose`, `/revise` |
 | Story files | `06-stories/epic-{N}/story-{NN}-{slug}.md` | `/decompose`, `/revise`, `/respond` |
 | Coverage matrix | `07-coverage.md` | `/decompose`, `/revise` |

@@ -49,7 +49,7 @@ _SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
 _MISSING_VALUE_RE = re.compile(
     r"^(?:none|n/a|na|not\s+applicable|tbd|todo)"
     r"(?:\s+(?:yet|for\s+now|currently|at\s+this\s+time))?"
-    r"(?:(?:\s*[—–:(,]|\s+-).*)?\.?$"
+    r"(?:(?:\s*[—–:(,]|\s+-|-(?!\w)).*)?\.?$"
     r"|^[—–-]+$",
     re.IGNORECASE,
 )
@@ -536,28 +536,28 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
 
 
 def render_contract_section(
-    section_text: str | None,
-    resolve_prose: Callable[[str], str] = str,
-    dependency_label: Callable[[int], str] = "Epic {}".format,
+    section_text: str | None, epic_key: Callable[[int], str | None],
 ) -> str | None:
     """Render a valid contract as human-readable markdown for Jira.
 
-    *resolve_prose* maps each free-text value to the text to show.
-    *dependency_label* maps a dependency's epic index to its label.
+    Sentences stay as written. Each dependency shows its local epic
+    number and the Jira key that *epic_key* returns for it.
     """
     contract, violations = parse_contract_section(section_text)
     if contract is None or violations:
         return None
-    deps = contract["dependencies"]
     lines = [
-        f"- **User outcome:** {resolve_prose(contract['user_outcome'])}",
-        f"- **User-facing surface:** "
-        f"{resolve_prose(contract['user_facing_surface'])}",
+        f"- **User outcome:** {contract['user_outcome']}",
+        f"- **User-facing surface:** {contract['user_facing_surface']}",
         "- **Standalone validation:**",
     ]
     for step in contract["standalone_validation"]:
-        text = resolve_prose(step["step"].replace(chr(10), " "))
+        text = step["step"].replace(chr(10), " ")
         lines.append(f"  - [{step['surface']}] {text}")
-    dep_text = ", ".join(dependency_label(dep) for dep in deps) or "None"
-    lines.append(f"- **Dependencies:** {dep_text}")
+    labels = []
+    for dep in contract["dependencies"]:
+        key = epic_key(dep)
+        labels.append(f"Epic {dep} ({key})" if key
+                      else f"Epic {dep} [unresolved]")
+    lines.append(f"- **Dependencies:** {', '.join(labels) or 'None'}")
     return "\n".join(lines)

@@ -394,7 +394,8 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
 
     def test_render_contract_section(self) -> None:
         section = _contract_section(_valid_contract(dependencies=[1, 2]))
-        rendered = value_contract.render_contract_section(section)
+        rendered = value_contract.render_contract_section(
+            section, {1: "EDM-101", 2: "EDM-102"}.get)
         self.assertIsNotNone(rendered)
         assert rendered is not None
         self.assertIn("User outcome", rendered)
@@ -403,11 +404,12 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
         self.assertIn("[api]", rendered)
         self.assertIn("[cli]", rendered)
         self.assertIn("[ui]", rendered)
-        self.assertIn("Epic 1, Epic 2", rendered)
+        self.assertIn("Epic 1 (EDM-101), Epic 2 (EDM-102)", rendered)
 
     def test_render_invalid_contract_returns_none(self) -> None:
         section = _contract_section(_valid_contract(user_outcome=None))
-        self.assertIsNone(value_contract.render_contract_section(section))
+        self.assertIsNone(
+            value_contract.render_contract_section(section, {}.get))
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +513,8 @@ class TestValueContractMatrix(_TempDirMixin, unittest.TestCase):
         ("NA-region operators can list devices.", True),
         ("None - schema only", False),
         ("TBD: decide later", False),
+        ("TODO-", False),
+        ("None- schema only", False),
         ("None yet", False),
         (None, False),
         (42, False),
@@ -808,27 +812,25 @@ class TestEpicDependencyOrder(_TempDirMixin, unittest.TestCase):
             "prepare", str(epic), str(manifest), "--type", "epic")
         return result["description"].splitlines()
 
-    def test_jira_text_only_replaces_references_that_have_a_key(self) -> None:
-        cases = {
-            "Open the report that Epic 1 created.":
-                "Open the report that Epic EDM-101 created.",
-            "Deploy without Epic 2 installed.":
-                "Deploy without Epic 2 installed.",
-            "Use Epics 2 and 4 together.": "Use Epics 2 and 4 together.",
-            "Use Epic 2 and Epic 4.": "Use Epic 2 and Epic 4.",
-            "Check that epic 2 works.": "Check that epic 2 works.",
-            "Use Epics 1, 2 & 4.": "Use Epics EDM-101, 2 & 4.",
-            "Repeat Stories 1.01, 2.03.": "Repeat Stories EDM-201, 2.03.",
-        }
-        lines = self._jira_lines(standalone_validation=[
-            {"step": step, "surface": "cli"} for step in cases])
-        for step, expected in cases.items():
-            with self.subTest(step=step):
-                self.assertIn(f"  - [cli] {expected}", lines)
-
-    def test_jira_text_marks_a_dependency_without_a_key(self) -> None:
+    def test_jira_text_keeps_contract_sentences_as_written(self) -> None:
+        steps = [
+            "Open the report that Epic 1 created.",
+            "After Epic 1, 2 devices are listed.",
+            "Repeat Story 1.01 without Epic 2 installed.",
+        ]
+        lines = self._jira_lines(
+            user_outcome="Operators extend the Epic 1 report.",
+            standalone_validation=[
+                {"step": step, "surface": "cli"} for step in steps])
         self.assertIn(
-            "- **Dependencies:** Epic EDM-101, Epic 4 [unresolved]",
+            "- **User outcome:** Operators extend the Epic 1 report.", lines)
+        for step in steps:
+            with self.subTest(step=step):
+                self.assertIn(f"  - [cli] {step}", lines)
+
+    def test_jira_dependencies_show_the_epic_number_and_its_key(self) -> None:
+        self.assertIn(
+            "- **Dependencies:** Epic 1 (EDM-101), Epic 4 [unresolved]",
             self._jira_lines(dependencies=[1, 4]))
 
 

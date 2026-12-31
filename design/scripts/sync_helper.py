@@ -61,7 +61,6 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
-from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -396,24 +395,6 @@ def resolve_refs(text: str, manifest: dict[str, Any]) -> str:
     result = _STORY_REF_RE.sub(_replace_story_refs, text)
     result = _EPIC_REF_RE.sub(_replace_epic_refs, result)
     return result
-
-
-def resolve_known_refs(text: str, manifest: dict[str, Any]) -> str:
-    """Replace only the references that have a Jira key.
-
-    All other text, including the wording of reference lists, stays as
-    written.
-    """
-    lookup = _build_ref_lookup(manifest)
-
-    def _replace_numbers(kind: str, match: re.Match) -> str:
-        return re.sub(
-            r"\d+(?:\.\d+)?",
-            lambda number: lookup.get(f"{kind}-{number[0]}", number[0]),
-            match[0])
-
-    text = _STORY_REF_RE.sub(partial(_replace_numbers, "story"), text)
-    return _EPIC_REF_RE.sub(partial(_replace_numbers, "epic"), text)
 
 
 # ---------------------------------------------------------------------------
@@ -2006,16 +1987,9 @@ def render_epic_description(
             rendered_contract = None
         else:
             keys = _build_ref_lookup(refs)
-
-            def dependency_label(dep: int) -> str:
-                key = keys.get(f"epic-{dep}")
-                return f"Epic {key}" if key else f"Epic {dep} [unresolved]"
-
             rendered_contract = render_contract_section(
                 value_contract_text,
-                # A step may name an epic it does not depend on.
-                resolve_prose=lambda text: resolve_known_refs(text, refs),
-                dependency_label=dependency_label,
+                epic_key=lambda idx: keys.get(f"epic-{idx}"),
             )
         if rendered_contract is not None:
             parts.extend([

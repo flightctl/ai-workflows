@@ -4688,6 +4688,15 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn('"epic-{N}"', flat)
         self.assertIn("skip it and continue", flat)
         self.assertIn("transitively", flat)
+        self.assertIn(
+            "contract `dependencies` include an epic with no Jira key", flat)
+
+    def test_sync_leaves_contract_sentences_as_written(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        rules = sync_path.read_text(encoding="utf-8").split("## Process")[0]
+        self.assertIn(
+            "sentences in an Epic Value Contract stay as written", rules)
 
     def test_sync_step8_reports_blocked_epics(self) -> None:
         sync_path = (Path(__file__).resolve().parent.parent

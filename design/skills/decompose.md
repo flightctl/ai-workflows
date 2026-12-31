@@ -208,11 +208,11 @@ work from the active plan triggers retirement.
 
 ### Step 3: Write Epics
 
-This step produces two things: a metadata index (`05-epics.md`) and one file
-per epic. Each epic file has a 1:1 correspondence with a Jira Epic issue —
+This step produces two things: an overview for readers (`05-epics.md`) and
+one file per epic. Each epic file has a 1:1 correspondence with a Jira Epic issue —
 its content is what `/sync` will push to Jira.
 
-#### 3a: Write Epic Metadata
+#### 3a: Write the Epic Overview
 
 Write `.artifacts/design/{issue-key}/05-epics.md`:
 
