@@ -4641,6 +4641,61 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn("sync", step4)
 
 
+class TestReviseValueContractGate(unittest.TestCase):
+    """/revise must update contracts and validate staged artifacts."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        revise_path = (Path(__file__).resolve().parent.parent
+                       / "skills" / "revise.md")
+        cls._revise_md = revise_path.read_text(encoding="utf-8")
+
+    def test_revise_updates_contract_on_scope_change(self) -> None:
+        flat = " ".join(self._revise_md.split())
+        self.assertIn("Epic Value Contract", flat)
+        self.assertIn("standalone_validation", flat)
+        self.assertIn("{step, surface}", flat)
+        self.assertIn("structurally valid but stale", flat)
+
+    def test_revise_stages_complete_stories_tree(self) -> None:
+        step3 = self._revise_md.split("### Step 3:")[1].split(
+            "### Step 4:")[0]
+        flat = " ".join(step3.split())
+        self.assertIn("complete `06-stories/` tree", flat)
+        self.assertIn("value-contract gate", flat)
+
+    def test_revise_runs_validator_on_staged_artifacts(self) -> None:
+        step4 = self._revise_md.split("### Step 4:")[1].split(
+            "### Step 5:")[0]
+        flat = " ".join(step4.split())
+        self.assertIn("validate-value-contracts", flat)
+        self.assertIn("revise-staging", flat)
+        self.assertIn("including unchanged epics", flat)
+        self.assertIn("Do not proceed to Step 5", flat)
+
+    def test_revise_schema_repair_without_scope_change(self) -> None:
+        flat = " ".join(self._revise_md.split())
+        self.assertIn("schema repair", flat)
+        self.assertIn("repair an invalid contract", flat)
+        self.assertIn("without changing epic", flat)
+
+    def test_revise_blocks_save_until_gate_passes(self) -> None:
+        step5 = self._revise_md.split("### Step 5:")[1].split(
+            "### Step 6:")[0]
+        flat = " ".join(step5.split())
+        self.assertIn(
+            "Do not write any staged file if the Step 4 value-contract "
+            "gate failed", flat)
+
+    def test_sync_recommends_revise_for_contract_repair(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step4 = sync_md.split("### Step 4:")[1].split("### Step 5:")[0]
+        flat = " ".join(step4.split())
+        self.assertIn("repair the contract JSON in place", flat)
+
+
 # ---------------------------------------------------------------------------
 # Sync: reference-availability guard for DOCS creation and update
 # ---------------------------------------------------------------------------

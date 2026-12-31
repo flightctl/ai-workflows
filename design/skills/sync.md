@@ -388,10 +388,12 @@ Interpret the result fail-closed:
    validation.
 2. **Exit 1 + valid JSON with `"valid": false`:** **stop the entire
    sync.** Present each invalid epic and its violations. Recommend
-   `/revise` or a repeat `/decompose` to merge the work into the
-   earliest epic that supplies the missing user-facing surface. Do not
-   proceed to any Jira writes, checkpoints, or content updates. Require
-   a fresh preflight/preview/approval cycle after correction.
+   `/revise` to repair the contract JSON in place (schema, surfaces,
+   dependencies) or to merge the work into the earliest epic that
+   supplies the missing user-facing surface; use a repeat `/decompose`
+   when the boundaries need to be rebuilt. Do not proceed to any Jira
+   writes, checkpoints, or content updates. Require a fresh
+   preflight/preview/approval cycle after correction.
 3. **Any other result** — empty or malformed JSON, unexpected exit
    code: **stop** and report `VALUE_EXIT`, `VALUE_ERR_TEXT`, and raw
    `VALUE_JSON` (if any) as fatal diagnostics.
