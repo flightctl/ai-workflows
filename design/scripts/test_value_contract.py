@@ -553,6 +553,14 @@ class TestTestOnlyValidationMatrix(_TempDirMixin, unittest.TestCase):
         "Run automated unit tests.",
         "Run unit testing.",
         "Run integration testing.",
+        "Run unit tests for the inventory package.",
+        "Run unit tests in the inventory package.",
+        "Run unit tests for the API.",
+        "Run unit tests with integration tests.",
+        "Run unit tests with the database.",
+        "Run unit tests for the inventory package and integration tests.",
+        "Run unit tests and run integration tests.",
+        "Run unit tests, then run integration tests.",
         "Direct database inspection.",
         "Not possible without Epic 2.",
     ]
@@ -565,6 +573,13 @@ class TestTestOnlyValidationMatrix(_TempDirMixin, unittest.TestCase):
         "Run unit tests to verify the CLI, then open the UI.",
         "Run unit tests to verify the CLI; open UI.",
         "Run unit tests by themselves, then open the UI.",
+        "Run unit tests with the API.",
+        "Run unit tests with the UI.",
+        "Run unit tests with the CLI.",
+        "Run unit tests with e2e tests.",
+        "Run unit tests with manual tests.",
+        "Run unit tests for the inventory package and open the UI.",
+        "Run unit tests for the inventory package and e2e tests.",
         "Use the API to open the report.",
     ]
 

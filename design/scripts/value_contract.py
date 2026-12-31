@@ -63,15 +63,15 @@ _INVALID_VALIDATION_RE = re.compile(
     r"(?:only\s+|just\s+)?"
     r"(?:the\s+)?"
     r"(?:"
-    r"unit\s+tests?\s*(?:/|\+|&|,|and|plus|with)\s*integration\s+"
+    r"unit(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)integration\s+"
     r"(?:tests?(?:\s+suite)?|testing)"
-    r"|unit(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)integration\s+"
+    r"|integration(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)unit\s+"
     r"(?:tests?(?:\s+suite)?|testing)"
-    r"|unit\s+(?:tests?(?:\s+suite)?|testing)"
-    r"|integration\s+(?:tests?(?:\s+suite)?|testing)"
-    r"|tests?(?:\s+suite)?"
-    r"|automated\s+(?:(?:unit|integration)\s+)?"
+    r"|(?:(?:unit|integration|automated)\s+)*"
     r"(?:tests?(?:\s+suite)?|testing)"
+    r"(?:\s*(?:/|\+|&|,|and|plus|with)\s*"
+    r"(?:(?:the\s+)?(?:unit|integration|automated)\s+)*"
+    r"(?:tests?(?:\s+suite)?|testing))*"
     r"|direct\s+database\s+inspection"
     r"|database\s+inspection"
     r")"
@@ -233,14 +233,28 @@ def _is_missing_string(value: Any) -> bool:
 
 _LIST_MARKER_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+")
 _COORDINATED_ACTION_RE = re.compile(
-    r"(?:\s*(?:,|&|\+)|\s+\b(?:and|then)\b)\s+"
-    r"(?=(?:run|execute|perform|open|verify|check|use|call|invoke|"
-    r"exercise|validate|test|start|stop|create|delete|update|apply|"
-    r"configure|install|deploy|navigate|go|click|select|enter|submit|"
-    r"ensure|confirm|inspect|review|read|write|build|make|add|remove|"
-    r"set|get|list|describe|show|view|wait|log|sign|enable|disable|"
-    r"register|fetch|query|request|send|receive|compare|assert)\b)"
+    r"(?:\s*(?:,|&|\+)|\s+\b(?:and|then|with)\b)\s+"
+    r"(?=(?:the\s+)?(?:run|execute|perform|open|verify|check|use|call|"
+    r"invoke|exercise|validate|test|start|stop|create|delete|update|"
+    r"apply|configure|install|deploy|navigate|go|click|select|enter|"
+    r"submit|ensure|confirm|inspect|review|read|write|build|make|add|"
+    r"remove|set|get|list|describe|show|view|wait|log|sign|enable|"
+    r"disable|register|fetch|query|request|send|receive|compare|assert|"
+    r"e2e\s+tests?|ui\s+tests?|api\s+tests?|cli\s+tests?|"
+    r"manual\s+tests?|acceptance\s+tests?|regression\s+tests?|"
+    r"smoke\s+tests?|sanity\s+tests?|exploratory\s+tests?)\b)"
     r"|\s*\bthen\b\s+",
+    re.IGNORECASE,
+)
+_QUALIFIER_SUFFIX_RE = re.compile(
+    r"\s+(?:for|in|within|against|on)\s+"
+    r"(?:the\s+)?[\w.,-]+(?:\s+[\w.,-]+){0,6}$",
+    re.IGNORECASE,
+)
+_WITH_QUALIFIER_SUFFIX_RE = re.compile(
+    r"\s+(?:with|using|via)\s+"
+    r"(?!(?:the\s+)?(?:api|ui|cli|e2e|manual)\b)"
+    r"(?:the\s+)?[\w.,-]+(?:\s+[\w.,-]+){0,6}$",
     re.IGNORECASE,
 )
 _CONTINUATION_START_RE = re.compile(
@@ -295,9 +309,14 @@ def _split_step_text(text: str) -> list[str]:
             if not segment:
                 continue
             for action in _COORDINATED_ACTION_RE.split(segment):
-                action = re.sub(r"[\s,]+(?:and|then|also)?$", "",
-                                action.strip(), flags=re.IGNORECASE)
-                if action:
+                action = action.strip()
+                stripped = _QUALIFIER_SUFFIX_RE.sub("", action)
+                stripped = _WITH_QUALIFIER_SUFFIX_RE.sub("", stripped)
+                stripped = re.sub(r"[\s,]+(?:and|then|also)?$", "",
+                                  stripped, flags=re.IGNORECASE)
+                if stripped and _INVALID_VALIDATION_RE.match(stripped):
+                    steps.append(stripped)
+                elif action:
                     steps.append(action)
     return steps
 
@@ -328,7 +347,7 @@ def _is_test_only_validation(steps: list[str]) -> bool:
     for step in steps:
         segments.extend(_split_step_text(step))
     if not segments:
-        return False
+        return True
     return all(_INVALID_VALIDATION_RE.match(segment)
                for segment in segments)
 
