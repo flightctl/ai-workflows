@@ -1,6 +1,6 @@
 ---
 name: share-session
-version: 0.1.0
+version: 0.1.1
 description: >-
   Saves a chat that went wrong as a private zip for a maintainer, and can describe a
   problem in an ai-workflows workflow as a GitHub issue. Use when a user wants to

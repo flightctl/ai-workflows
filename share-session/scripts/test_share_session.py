@@ -21,6 +21,11 @@ import share_session
 # A made-up value that must never appear in the output.
 PLANTED = "hunter2-very-hidden"
 UUID = "01a2a886-1cae-758a-8df2-63fe43ea336f"
+# A 1x1 PNG, small enough to slip past the long-blob heuristic.
+SMALL_PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+    "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
 
 
 def text(value, kind="text"):
@@ -153,6 +158,72 @@ OPENCODE = {
         },
     ],
 }
+OPENCODE_V2 = {
+    "info": {"id": "ses_1", "title": "make a prototype", "time": {"updated": 2}},
+    "messages": [
+        {"id": "m1", "type": "user", "text": "make a prototype"},
+        {
+            "id": "m2",
+            "type": "assistant",
+            "model": {"id": "oc-test", "providerID": "test"},
+            "content": [
+                {"type": "reasoning", "text": "hidden thinking"},
+                {"type": "text", "text": "On it"},
+                {
+                    "type": "tool",
+                    "name": "bash",
+                    "state": {
+                        "status": "completed",
+                        "input": {"command": "deploy"},
+                        "content": [
+                            {"type": "text", "text": f"password={PLANTED}\nfailed: E42"}
+                        ],
+                    },
+                },
+            ],
+        },
+        {
+            "id": "m3",
+            "type": "assistant",
+            "model": {"id": "oc-test", "providerID": "test"},
+            "content": [
+                {
+                    "type": "tool",
+                    "name": "bash",
+                    "state": {
+                        "status": "error",
+                        "input": {"command": "deploy"},
+                        "error": {"type": "tool.error", "message": "error: E43"},
+                        "content": [{"type": "text", "text": "partial output"}],
+                    },
+                }
+            ],
+        },
+        {"id": "m4", "type": "synthetic", "text": "background job finished"},
+        {
+            "id": "m5",
+            "type": "shell",
+            "command": "echo hello",
+            "status": "exited",
+            "exit": 0,
+            "output": {"output": "hello", "cursor": 5, "size": 5, "truncated": False},
+        },
+        {"id": "m6", "type": "shell", "command": "sleep 100", "status": "running"},
+        {
+            "id": "m7",
+            "type": "user",
+            "text": "look at this pixel",
+            "files": [
+                {
+                    "data": SMALL_PNG,
+                    "mime": "image/png",
+                    "source": {"type": "inline"},
+                    "name": "pixel.png",
+                }
+            ],
+        },
+    ],
+}
 
 
 class HomeTest(unittest.TestCase):
@@ -202,16 +273,30 @@ class HomeTest(unittest.TestCase):
         connection.commit()
         connection.close()
 
-    def fake_opencode(self):
+    def fake_opencode(self, legacy=False):
         listing = [{"id": "ses_1", "title": "make a prototype", "updated": 1, "directory": "/w"}]
         self.write("list.json", [listing])
-        self.write("export.json", [OPENCODE])
+        self.write("export.json", [OPENCODE if legacy else OPENCODE_V2])
         command = self.home / "bin" / "opencode"
         command.parent.mkdir()
+        if legacy:
+            # OpenCode 1.x: top-level export; `session export` prints help and fails.
+            cases = (
+                'case "$1" in\n'
+                f'session) if [ "$2" = list ]; then cat "{self.home}/list.json"; '
+                'else echo "usage: opencode session list"; exit 1; fi ;;\n'
+                f'export) echo "Exporting session" >&2; cat "{self.home}/export.json" ;;\n'
+                '*) echo "unsupported: $*" >&2; exit 1 ;;\nesac\n'
+            )
+        else:
+            cases = (
+                'case "$1 $2" in\n'
+                f'"session list") cat "{self.home}/list.json" ;;\n'
+                f'"session export") echo "Exporting session" >&2; cat "{self.home}/export.json" ;;\n'
+                '*) echo "unsupported: $*" >&2; exit 1 ;;\nesac\n'
+            )
         command.write_text(
-            '#!/bin/sh\ncase "$1" in\n'
-            f'session) cat "{self.home}/list.json" ;;\n'
-            f'export) echo "Exporting session" >&2; cat "{self.home}/export.json" ;;\nesac\n',
+            '#!/bin/sh\n' f'echo "$*" >> "{self.home}/opencode-args.log"\n' + cases,
             encoding="utf-8",
         )
         command.chmod(0o755)
@@ -392,6 +477,92 @@ class ToolTests(HomeTest):
         # A session from another project is not listed, but can be exported.
         code, result = self.bundle("opencode", "opencode -s ses_other")
         self.assertEqual(code, 0, result)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_v2_transcript(self):
+        self.fake_opencode()
+        _, files = self.check("opencode", "ses_1", "oc-test")
+        transcript = files["transcript.md"]
+        self.assertIn("## Assistant\n\nOn it", transcript)
+        self.assertNotIn("hidden thinking", transcript)
+        self.assertNotIn("background job finished", transcript)
+        # Error states can carry content too; both stay visible.
+        self.assertIn("error: E43", transcript)
+        self.assertIn("partial output", transcript)
+        # Settled shell commands are included; running ones are not.
+        self.assertIn("echo hello", transcript)
+        self.assertIn("hello\n[exited, exit code 0]", transcript)
+        self.assertNotIn("sleep 100", transcript)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_v2_attachments_are_removed_from_zip(self):
+        self.fake_opencode()
+        _, files = self.check("opencode", "ses_1", "oc-test")
+        raw = files["raw/session.json"]
+        self.assertNotIn(SMALL_PNG, raw)
+        self.assertIn("[removed image or binary data]", raw)
+        self.assertIn('"mime": "image/png"', raw)
+        self.assertIn("pixel.png", raw)
+        self.assertIn("look at this pixel", files["transcript.md"])
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_export_uses_session_subcommand(self):
+        self.fake_opencode()
+        self.check("opencode", "ses_1", "oc-test")
+        calls = (self.home / "opencode-args.log").read_text(encoding="utf-8").splitlines()
+        self.assertIn("session export ses_1", calls)
+        self.assertFalse(any(call.startswith("export ") for call in calls), calls)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_1x_export_fallback(self):
+        self.fake_opencode(legacy=True)
+        self.check("opencode", "ses_1", "oc-test")
+        calls = (self.home / "opencode-args.log").read_text(encoding="utf-8").splitlines()
+        self.assertIn("session export ses_1", calls)
+        self.assertIn("export ses_1", calls)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_export_error_names_current_command(self):
+        self.fake_opencode()
+        (self.home / "bin" / "opencode").write_text(
+            '#!/bin/sh\n'
+            'if [ "$1 $2" = "session list" ]; then\n'
+            f'  cat "{self.home}/list.json"\n'
+            '  exit 0\n'
+            'fi\n'
+            'if [ "$1 $2" = "session export" ]; then\n'
+            '  echo "session export broke" >&2\n'
+            'else\n'
+            '  echo "legacy export broke" >&2\n'
+            'fi\n'
+            'exit 1\n',
+            encoding="utf-8",
+        )
+        code, error = self.bundle("opencode", "ses_1")
+        self.assertEqual(code, 2)
+        self.assertIn("opencode session export failed", error)
+        self.assertIn("session export broke", error)
+        self.assertIn("legacy export broke", error)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_1x_error_is_kept_when_session_export_is_unsupported(self):
+        self.fake_opencode()
+        (self.home / "bin" / "opencode").write_text(
+            '#!/bin/sh\n'
+            'if [ "$1 $2" = "session list" ]; then\n'
+            f'  cat "{self.home}/list.json"\n'
+            '  exit 0\n'
+            'fi\n'
+            'if [ "$1 $2" = "session export" ]; then\n'
+            '  exit 1\n'
+            'fi\n'
+            'echo "legacy export broke" >&2\n'
+            'exit 1\n',
+            encoding="utf-8",
+        )
+        code, error = self.bundle("opencode", "ses_1")
+        self.assertEqual(code, 2)
+        self.assertIn("legacy export broke", error)
 
     def test_opencode_missing(self):
         os.environ["PATH"] = ""
