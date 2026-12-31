@@ -364,7 +364,15 @@ _NEGATED_REQUIREMENT_RE = re.compile(
     r"|\b(?:do|does|did|will|would|should|can|could)n't"
     r"|\bnever|\bnot)\s+"
     r"(?:requires?|needs?|depends?\s+on|uses?|calls?|invokes?|exercises?)\b"
-    r"(?:(?!\bbut\b)[^.!?;])*$",
+    r"(?:(?!\bbut\b|\b(?:and|then|also)\s+"
+    r"(?:uses?|requires?|needs?|calls?|invokes?|depends?\s+on|"
+    r"verifies?|checks?|opens?|runs?|validates?)\b)[^.!?;])*$",
+    re.IGNORECASE,
+)
+_NEGATED_AFTER_REF_RE = re.compile(
+    r"^\s*(?:(?:is|are|was|were|be)\s+)?(?:(?:not|never)\s+"
+    r"(?:required|needed|used|involved|necessary|relevant|related)"
+    r"|unrelated|irrelevant|out\s+of\s+scope)\b",
     re.IGNORECASE,
 )
 _UNRESOLVED_DEPENDENCY_RE = re.compile(
@@ -1152,6 +1160,23 @@ def _extract_epic_refs_from_text(text: str) -> list[str]:
     return refs
 
 
+def _positive_epic_refs(text: str) -> list[str]:
+    """Return epic references in *text* that are not negated in context."""
+    refs: list[str] = []
+    for match in _VALUE_EPIC_REF_RE.finditer(text):
+        verb_negated = bool(
+            _NEGATED_REQUIREMENT_RE.search(text[:match.start()]))
+        after_negated = bool(
+            _NEGATED_AFTER_REF_RE.match(text[match.end():]))
+        for ref in _split_epic_list(match.group(1)):
+            if verb_negated or after_negated:
+                continue
+            if _is_negated_epic_ref(text, ref):
+                continue
+            refs.append(ref)
+    return refs
+
+
 def _is_negated_epic_ref(match_text: str, ref: str) -> bool:
     """Return True when *ref* is directly negated in *match_text*."""
     # "Not possible without Epic N" is a positive dependency trigger,
@@ -1347,9 +1372,6 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                                 f"requires later Epic {ref}"),
                                 })
                                 reported_later_refs.add(ref)
-                        elif (ref_idx < epic_idx
-                                and not _is_negated_epic_ref(gap, ref)):
-                            referenced_predecessors.add(ref_idx)
                     # A negated reference can hide a later reference in
                     # the same clause ("Requires not Epic 2 but Epic 3").
                     # Scan the rest of the clause so only the negated
@@ -1376,11 +1398,13 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                             f"Epic {ref}"),
                                     })
                                     reported_later_refs.add(ref)
-                            elif (ref_idx < epic_idx
-                                    and not verb_negated
-                                    and not _is_negated_epic_ref(
-                                        remainder, ref)):
-                                referenced_predecessors.add(ref_idx)
+                # Predecessor references may appear outside requirement
+                # phrasing (e.g. "Use the API from Epic 1"). Scan the
+                # full validation field, excluding negated references.
+                for ref in _positive_epic_refs(validation):
+                    ref_idx = int(ref)
+                    if ref_idx < epic_idx:
+                        referenced_predecessors.add(ref_idx)
                 for ref_idx in sorted(referenced_predecessors - declared_deps):
                     violations.append({
                         "code": "undeclared_validation_dependency",
