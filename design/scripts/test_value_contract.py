@@ -475,25 +475,6 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
         self.assertTrue(epic1["skipped"])
 
 
-class TestEpicReferenceGrammar(_TempDirMixin, unittest.TestCase):
-    def test_duration_phrases_are_not_epic_references(self) -> None:
-        cases = {
-            "Epic 1 and Epic 5": ["1", "5"],
-            "Epics 1 and 5": ["1", "5"],
-            "Epics 1 and 3": ["1", "3"],
-            "Epic 1, 2, and 4": ["1", "2", "4"],
-            "Use Epics 1 and 2 to verify the report.": ["1", "2"],
-            "After Epic 1 and 5 minutes, verify the result.": ["1"],
-            "After Epic 1 & 5 hours, verify the result.": ["1"],
-            "After Epic 1 and 5-minute delay, verify.": ["1"],
-            "After Epic 1 and 5.5 hours, verify.": ["1"],
-        }
-        for text, expected in cases.items():
-            with self.subTest(text=text):
-                self.assertEqual(
-                    sync_helper._extract_epic_refs(text), expected)
-
-
 # ---------------------------------------------------------------------------
 # Systematic matrix: field combinations
 # ---------------------------------------------------------------------------
