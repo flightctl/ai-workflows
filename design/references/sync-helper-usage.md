@@ -318,7 +318,10 @@ requirement, and a negated reference does not hide a later reference in
 the same clause (`Requires not Epic 2 but Epic 3` still flags Epic 3).
 Negation also stops at a new positive requirement (`Requires Epic 1
 and does not require Epic 3, and uses the CLI from Epic 4` still flags
-Epic 4). Placeholder values such as `None — schema
+Epic 4). Negation applies per occurrence, so a later positive mention
+of the same epic is still checked (`Call the API from Epic 1, not Epic
+1's CLI` still requires Epic 1), and negation covers every member of a
+list (`without Epics 1 and 2`). Placeholder values such as `None — schema
 only`, `None yet`, and `None for now` are rejected, while meaningful
 prose beginning with "None" (e.g., `None of the enrolled devices
 require manual intervention`) is accepted.

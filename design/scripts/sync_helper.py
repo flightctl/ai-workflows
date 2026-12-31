@@ -1169,6 +1169,30 @@ def _extract_epic_refs_from_text(text: str) -> list[str]:
     return refs
 
 
+def _is_negated_ref_occurrence(
+    text: str, list_start: int, list_text: str, ref: str
+) -> bool:
+    """Return True when *ref* is negated at this list occurrence.
+
+    Whole-list negation comes from the text before the list's
+    ``Epic``/``Epics`` keyword; per-member negation comes from text
+    before that member inside the list.
+    """
+    # "Not possible without Epic N" is a positive dependency trigger,
+    # not a negation of the referenced epic.
+    if text.lower().lstrip().startswith("not possible"):
+        return False
+    prefix = re.sub(r"Epics?\s*$", "", text[:list_start],
+                    flags=re.IGNORECASE)
+    if _NEGATED_EPIC_REF_PREFIX_RE.search(prefix):
+        return True
+    for match in re.finditer(
+            rf"\bEpics?\s+{re.escape(ref)}\b", list_text, re.IGNORECASE):
+        if _NEGATED_EPIC_REF_PREFIX_RE.search(list_text[:match.start()]):
+            return True
+    return False
+
+
 def _positive_epic_refs(text: str) -> list[str]:
     """Return epic references in *text* that are not negated in context."""
     refs: list[str] = []
@@ -1180,22 +1204,23 @@ def _positive_epic_refs(text: str) -> list[str]:
         for ref in _split_epic_list(match.group(1)):
             if verb_negated or after_negated:
                 continue
-            if _is_negated_epic_ref(text, ref):
+            if _is_negated_ref_occurrence(
+                    text, match.start(), match.group(0), ref):
                 continue
             refs.append(ref)
     return refs
 
 
 def _is_negated_epic_ref(match_text: str, ref: str) -> bool:
-    """Return True when *ref* is directly negated in *match_text*."""
+    """Return True when *ref* is negated at its first list occurrence."""
     # "Not possible without Epic N" is a positive dependency trigger,
     # not a negation of the referenced epic.
     if match_text.lower().startswith("not possible"):
         return False
-    for match in re.finditer(
-            rf"\bEpics?\s+{re.escape(ref)}\b", match_text, re.IGNORECASE):
-        if _NEGATED_EPIC_REF_PREFIX_RE.search(match_text[:match.start()]):
-            return True
+    for match in _VALUE_EPIC_REF_RE.finditer(match_text):
+        if ref in _split_epic_list(match.group(1)):
+            return _is_negated_ref_occurrence(
+                match_text, match.start(), match.group(0), ref)
     return False
 
 
@@ -1371,7 +1396,8 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                         ref_idx = int(ref)
                         if ref_idx > epic_idx:
                             if (ref not in reported_later_refs
-                                    and not _is_negated_epic_ref(gap, ref)):
+                                    and not _is_negated_ref_occurrence(
+                                        gap, match.start(1), gap, ref)):
                                 violations.append({
                                     "code": "validation_requires_later_epic",
                                     "message": (f"{epic_file.name} "
@@ -1394,8 +1420,9 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                             if ref_idx > epic_idx:
                                 if (ref not in reported_later_refs
                                         and not verb_negated
-                                        and not _is_negated_epic_ref(
-                                            remainder, ref)):
+                                        and not _is_negated_ref_occurrence(
+                                            remainder, ref_match.start(),
+                                            ref_match.group(0), ref)):
                                     violations.append({
                                         "code": (
                                             "validation_requires_later_epic"),

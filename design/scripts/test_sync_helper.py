@@ -5257,6 +5257,97 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
             codes = {v["code"] for v in entry["violations"]}
             self.assertIn("missing_dependencies", codes)
 
+    def test_negated_repeat_does_not_hide_positive_reference(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Call the API from Epic 1, not Epic 1's CLI, and verify the report.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic2_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-2-inventory-report.md")
+        codes = {v["code"] for v in epic2_result["violations"]}
+        self.assertIn("undeclared_validation_dependency", codes)
+
+    def test_negated_repeat_with_declared_predecessor_passes(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Call the API from Epic 1, not Epic 1's CLI, and verify the report.
+- **Dependencies:** Epic 1
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_negated_epic_list_is_not_dependency(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        _make_epic(self.stories_dir, 2, "inventory-store")
+        epic3 = _make_epic(self.stories_dir, 3, "inventory-report")
+        _set_epic_value_contract(epic3, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Run the report CLI without Epics 1 and 2.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_positive_epic_list_requires_declaration(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        _make_epic(self.stories_dir, 2, "inventory-store")
+        epic3 = _make_epic(self.stories_dir, 3, "inventory-report")
+        _set_epic_value_contract(epic3, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Run the report CLI using Epics 1 and 2.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic3_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-3-inventory-report.md")
+        codes = {v["code"] for v in epic3_result["violations"]}
+        self.assertIn("undeclared_validation_dependency", codes)
+        messages = " ".join(v["message"] for v in epic3_result["violations"])
+        self.assertIn("Epic 1", messages)
+        self.assertIn("Epic 2", messages)
+
+    def test_negated_list_then_positive_requirement(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        _make_epic(self.stories_dir, 2, "inventory-store")
+        epic3 = _make_epic(self.stories_dir, 3, "inventory-report")
+        _set_epic_value_contract(epic3, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Run without Epics 1 and 2 but use Epic 2 for checks.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic3_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-3-inventory-report.md")
+        codes = {v["code"] for v in epic3_result["violations"]}
+        self.assertIn("undeclared_validation_dependency", codes)
+        messages = " ".join(v["message"] for v in epic3_result["violations"])
+        self.assertIn("Epic 2", messages)
+        self.assertNotIn("Epic 1", messages)
+
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
         _set_epic_value_contract(epic, """
