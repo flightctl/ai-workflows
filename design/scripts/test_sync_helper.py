@@ -494,28 +494,6 @@ class TestDetectChangesFresh(_TmpDirMixin, unittest.TestCase):
         for item in result["items"]:
             self.assertEqual(item["category"], "new")
 
-    def test_fresh_sync_uses_implementation_order(self) -> None:
-        _make_epic(self.stories_dir, 1, "first")
-        _make_epic(self.stories_dir, 2, "second")
-        (self.artifacts / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n"
-            "| 2 | [Second](06-stories/epic-2-second.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
-            "| 1 | [First](06-stories/epic-1-first.md) | M | "
-            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
-            encoding="utf-8",
-        )
-        result = sync_helper.detect_changes(self.artifacts)
-        indices = [
-            item["epic_index"] for item in result["items"]
-            if item["type"] == "epic"
-        ]
-        self.assertEqual(indices, [2, 1])
-
     def test_fresh_sync_removed_skipped(self) -> None:
         _make_epic(self.stories_dir, 1, "building")
         _make_epic(self.stories_dir, 2, "removed", removed=True)
@@ -4371,28 +4349,20 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("unknown fields", flat)
         self.assertIn("duplicate keys", flat)
         self.assertIn("test-only validation", flat)
-        self.assertIn("active earlier epics", flat)
-        self.assertIn("later, self, missing, or removed", flat)
+        self.assertIn("self, missing, or removed", flat)
+        self.assertIn("dependency cycle", flat)
         self.assertIn("schema repair", flat)
         self.assertIn("Consolidate only when", flat)
         self.assertIn("exists only because another epic was considered too large",
                       flat)
         self.assertIn("do not invoke the", flat.lower())
 
-    def test_step7_metadata_error_recovery(self) -> None:
-        """Step 7 tells the agent how to recover from 05-epics.md errors."""
+    def test_step7_cycle_recovery(self) -> None:
+        """Step 7 tells the agent how to repair a dependency cycle."""
         step7 = self._decompose_md.split("### Step 7:")[1].split("### Step 8:")[0]
         flat = " ".join(step7.split())
-        self.assertIn("unparseable Epics table", flat)
-        self.assertIn("unreadable file", flat)
-        self.assertIn("ask the user for help", flat)
-        self.assertIn("index repair", flat)
-        self.assertIn("missing_from_implementation_order", flat)
-        self.assertIn(
-            "Place the row so each declared dependency appears earlier",
-            flat)
-        self.assertIn(
-            "Do not change that epic's contract or scope", flat)
+        self.assertIn("`dependency_cycle`", flat)
+        self.assertIn("merge the epics", flat)
 
     def test_review_requires_standalone_testability_proof(self) -> None:
         """Review must prove each epic is testable on its own."""
@@ -4402,6 +4372,7 @@ class TestDecomposePhaseContract(unittest.TestCase):
         flat = " ".join(review_md.split())
         self.assertIn("What can a user do with this epic alone", flat)
         self.assertIn("HIGH structural finding", flat)
+        self.assertIn("epic is later when it depends on this one", flat)
         self.assertIn("if size were", flat.lower())
         self.assertIn("ignored", flat.lower())
 
@@ -4430,13 +4401,12 @@ class TestDecomposePhaseContract(unittest.TestCase):
         step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
         self.assertIn("list active epics only", step3.lower())
 
-    def test_step3a_index_rows_are_implementation_order(self) -> None:
-        """Step 3a defines Epics table row order as implementation order."""
+    def test_step3a_index_is_for_readers_only(self) -> None:
+        """Step 3a: epic order comes from contracts, not from the table."""
         step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
         flat = " ".join(step3.split())
-        self.assertIn("List rows in implementation order", flat)
-        self.assertIn("stable", flat)
-        self.assertIn("value-contract gate reads this row order", flat)
+        self.assertIn("No tool reads `05-epics.md`", flat)
+        self.assertIn("Epic Value Contract `dependencies`", flat)
 
     def test_step4_active_only_story_authoring(self) -> None:
         """Step 4 creates directories and stories for active epics only."""
@@ -4698,14 +4668,14 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn("stop the entire", step4)
         self.assertIn("sync", step4)
 
-    def test_sync_step5a_uses_implementation_order(self) -> None:
+    def test_sync_step5a_uses_dependency_order(self) -> None:
         sync_path = (Path(__file__).resolve().parent.parent
                      / "skills" / "sync.md")
         sync_md = sync_path.read_text(encoding="utf-8")
         step5 = sync_md.split("### Step 5:")[1].split("### Step 6:")[0]
         flat = " ".join(step5.split())
         self.assertIn("change-plan order", flat)
-        self.assertIn("implementation", flat)
+        self.assertIn("contract `dependencies`", flat)
         self.assertIn("Do not sort epics by filename number", flat)
 
     def test_sync_step5_has_epic_ref_guard(self) -> None:
@@ -4718,6 +4688,15 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn('"epic-{N}"', flat)
         self.assertIn("skip it and continue", flat)
         self.assertIn("transitively", flat)
+        self.assertIn(
+            "contract `dependencies` include an epic with no Jira key", flat)
+
+    def test_sync_leaves_contract_sentences_as_written(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        rules = sync_path.read_text(encoding="utf-8").split("## Process")[0]
+        self.assertIn(
+            "sentences in an Epic Value Contract stay as written", rules)
 
     def test_sync_step8_reports_blocked_epics(self) -> None:
         sync_path = (Path(__file__).resolve().parent.parent
@@ -4746,12 +4725,12 @@ class TestReviseValueContractGate(unittest.TestCase):
         self.assertIn("{step, surface}", flat)
         self.assertIn("structurally valid but stale", flat)
 
-    def test_revise_reorder_updates_index_order(self) -> None:
+    def test_revise_reorder_updates_contract_dependencies(self) -> None:
         step2 = self._revise_md.split("### Step 2:")[1].split(
             "### Step 3:")[0]
         flat = " ".join(step2.split())
-        self.assertIn("reorder the Epics table rows", flat)
-        self.assertIn("value-contract gate reads table row order", flat)
+        self.assertIn("update the contract `dependencies`", flat)
+        self.assertIn("Do not rename files", flat)
 
     def test_revise_stages_complete_stories_tree(self) -> None:
         step3 = self._revise_md.split("### Step 3:")[1].split(
@@ -4768,9 +4747,7 @@ class TestReviseValueContractGate(unittest.TestCase):
         self.assertIn("revise-staging", flat)
         self.assertIn("including unchanged epics", flat)
         self.assertIn("Do not proceed to Step 5", flat)
-        self.assertIn("missing_from_implementation_order", flat)
-        self.assertIn("top-level `05-epics.md` error", flat)
-        self.assertIn("index repair", flat)
+        self.assertIn("`dependency_cycle`", flat)
 
     def test_revise_schema_repair_without_scope_change(self) -> None:
         flat = " ".join(self._revise_md.split())
@@ -5741,6 +5718,23 @@ class TestEpicRefExtraction(unittest.TestCase):
     def test_mixed_with_story(self) -> None:
         result = sync_helper._extract_epic_refs("Epic 2 and Story 1.01")
         self.assertEqual(result, ["2"])
+
+    def test_duration_phrases_are_not_epic_references(self) -> None:
+        cases = {
+            "Epic 1 and Epic 5": ["1", "5"],
+            "Epics 1 and 5": ["1", "5"],
+            "Epics 1 and 3": ["1", "3"],
+            "Epic 1, 2, and 4": ["1", "2", "4"],
+            "Use Epics 1 and 2 to verify the report.": ["1", "2"],
+            "After Epic 1 and 5 minutes, verify the result.": ["1"],
+            "After Epic 1 & 5 hours, verify the result.": ["1"],
+            "After Epic 1 and 5-minute delay, verify.": ["1"],
+            "After Epic 1 and 5.5 hours, verify.": ["1"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(
+                    sync_helper._extract_epic_refs(text), expected)
 
 
 class TestJiraKeyRegex(unittest.TestCase):

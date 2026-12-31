@@ -19,7 +19,7 @@ must leave the system in a stable state.
 
 - **Epics are user-value oriented.** Organize around user outcomes, not technical layers. "Image Building Workflow" is a good epic; "API Development" is not.
 - **Each epic is standalone.** An epic delivers complete functionality and enables future epics without requiring them.
-- **Every active epic has an Epic Value Contract.** The contract is a JSON object in the epic file with `user_outcome`, `user_facing_surface`, `standalone_validation` (an array of `{step, surface}` objects), and `dependencies` (an array of earlier epic indices). At least one validation step must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or `manual`). An epic with no user-facing surface, or whose validation requires a later epic, is not a valid epic — merge its scope into the earliest epic that supplies the surface, or make it a prerequisite story.
+- **Every active epic has an Epic Value Contract.** The contract is a JSON object in the epic file with `user_outcome`, `user_facing_surface`, `standalone_validation` (an array of `{step, surface}` objects), and `dependencies` (an array of the epic indices it needs). At least one validation step must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or `manual`). An epic with no user-facing surface, or whose validation requires a later epic, is not a valid epic — merge its scope into the earliest epic that supplies the surface, or make it a prerequisite story.
 - **Every `[DEV]` story includes functionality AND testing.** Each `[DEV]` story adds a capability and the tests that validate it — or, for a justified behavior-preserving prerequisite, restructures existing code and includes tests demonstrating that existing behavior is preserved. Tests should validate the software's contract, not its implementation. `[DEV]` stories must include comprehensive unit tests; integration tests should be included when natural, but may be split into a separate `[DEV]` story when the integration test surface warrants it. Use the test types appropriate to what the story changes — unit tests for isolated logic, integration tests for component interactions (database, API, services), and e2e tests for user-facing workflows. Match the project's existing test infrastructure as captured in `01-context.md`.
 - **`[QE]` stories track standalone e2e test automation.** The QE team owns e2e test automation, manual test execution, and negative test coverage as separate stories. These are not "just tests" — they represent dedicated QE work that tracks independently from the unit/integration tests embedded in `[DEV]` stories. Each epic should include at least one `[QE]` story when the feature has e2e-testable surface.
 - **Every story leaves the system stable.** Code merges to main via CI/CD. All locally-executable tests must pass.
@@ -101,7 +101,9 @@ Before writing, plan:
 3. **Prove standalone user value before accepting a boundary.** For
    each candidate epic, draft its Epic Value Contract: the user outcome,
    the user-facing surface, the standalone validation steps, and the
-   earlier epics those steps depend on. Reject a boundary when:
+   earlier epics those steps depend on. "Later" means the other epic
+   depends on this one, directly or through others; epic numbers and
+   table rows do not decide it. Reject a boundary when:
    - the epic has no user outcome or user-facing surface;
    - its only validation is unit/integration tests or direct database
      inspection;
@@ -206,11 +208,11 @@ work from the active plan triggers retirement.
 
 ### Step 3: Write Epics
 
-This step produces two things: a metadata index (`05-epics.md`) and one file
-per epic. Each epic file has a 1:1 correspondence with a Jira Epic issue —
+This step produces two things: an overview for readers (`05-epics.md`) and
+one file per epic. Each epic file has a 1:1 correspondence with a Jira Epic issue —
 its content is what `/sync` will push to Jira.
 
-#### 3a: Write Epic Metadata
+#### 3a: Write the Epic Overview
 
 Write `.artifacts/design/{issue-key}/05-epics.md`:
 
@@ -229,11 +231,11 @@ Write `.artifacts/design/{issue-key}/05-epics.md`:
 | 1 | [{title}](06-stories/epic-1-{slug}.md) | {size} | [{N} stories](06-stories/epic-1/) | FR-1, FR-2, NFR-1 | None |
 | 2 | [{title}](06-stories/epic-2-{slug}.md) | {size} | [{N} stories](06-stories/epic-2/) | FR-3, NFR-2 | Epic 1 |
 
-List rows in implementation order. The `#` column is the epic's stable
-identity, not its order; `/revise` may reorder rows without renumbering
-files. The value-contract gate reads this row order as the staged
-implementation order. Every active epic must have a row; an epic
-missing from a non-empty table is rejected.
+List rows in implementation order for the reader. The `#` column is the
+epic's stable identity, not its order; `/revise` may reorder rows without
+renumbering files. No tool reads `05-epics.md` for order: the value gate
+and `/sync` take epic order from each Epic Value Contract `dependencies`
+array. Keep the Dependencies column in line with those arrays.
 
 {PRD Requirements column: list the primary requirements for quick reference.
  If an epic maps to more than ~8 requirements, list the most significant
@@ -310,9 +312,9 @@ string) and `surface` (one of `api`, `cli`, `ui`, `e2e`, `manual`,
 declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or `manual`);
 `unit`, `integration`, `database`, and `other` steps may accompany it
 but cannot replace it. `dependencies` is an array of epic indices (for
-example, `[1, 2]`); use `[]` when there are none. Any `Epic N` reference
-in a step's `step` text must also appear in `dependencies`; the
-validator does not infer dependencies from prose. The validator rejects
+example, `[1, 2]`); use `[]` when there are none. List every epic that a
+validation step needs: the validator does not read step text, so only the
+decomposition review can notice a missing entry. The validator rejects
 nulls, empty strings, unknown fields (including unknown step fields),
 invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
 and non-whitespace content outside the JSON block.
@@ -737,16 +739,11 @@ decomposition review. Verify:
    sections, missing or empty required fields, unknown fields,
    duplicate keys, invalid or missing step surfaces, test-only
    validation (no `api`, `cli`, `ui`, `e2e`, or `manual` surface), or
-   dependencies that are not active earlier epics (later, self,
-   missing, or removed). "Earlier" means the `05-epics.md` table row
-   order (implementation order), with epic-number order as the fallback
-   only when the table is absent or empty. An active epic missing from
-   a non-empty table is rejected, and its dependencies cannot be
-   ordered; an unreadable or unparseable `05-epics.md` — including
-   table-like content outside a parseable Epics table — fails the gate
-   closed. Also reject any epic that exists only because another epic
-   was considered too large — that is a planning judgment the helper
-   cannot infer.
+   dependencies that are not other active epics (self, missing, or
+   removed), or a dependency cycle. An epic may depend on one with a
+   higher number. Also reject any epic that exists only because another
+   epic was considered too large — that is a planning judgment the
+   helper cannot infer.
 
    This is a blocking check: if it fails, do not invoke the
    decomposition review and do not report success. Correct the contract
@@ -762,16 +759,10 @@ decomposition review. Verify:
    never rename, renumber, or move files). Re-run this check after
    correcting the contract or boundaries.
 
-   If the gate reports a top-level `05-epics.md` error, repair the index
-   rather than the contracts: for an unparseable Epics table, correct
-   the header/rows and re-run the gate; for an unreadable file, stop and
-   ask the user for help. Do not change epic scope for an index repair.
-
-   If the gate reports `missing_from_implementation_order` for an active
-   epic, add that epic's row to the non-empty Epics table in
-   `05-epics.md`. Place the row so each declared dependency appears
-   earlier in the table. Re-run the gate. Do not change that epic's
-   contract or scope for this repair.
+   If the gate reports `dependency_cycle`, the message names the path.
+   Remove a dependency only when the epic does not need it. When the
+   epics really need each other, merge the epics, following the same
+   identity and retirement rules. Re-run the gate.
 
 If structural issues are found, fix them before proceeding. Do not
 invoke a review on incomplete artifacts.
@@ -918,7 +909,7 @@ should not resolve them unilaterally.
 
 ## Output
 
-- `.artifacts/design/{issue-key}/05-epics.md` (epic metadata and ordering)
+- `.artifacts/design/{issue-key}/05-epics.md` (overview for readers)
 - `.artifacts/design/{issue-key}/06-stories/epic-{N}-{slug}.md` (one per epic)
 - `.artifacts/design/{issue-key}/06-stories/epic-{N}/story-{NN}-{slug}.md` (one per story)
 - `.artifacts/design/{issue-key}/07-coverage.md`

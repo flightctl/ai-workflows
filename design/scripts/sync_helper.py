@@ -69,15 +69,12 @@ if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
 from value_contract import (  # noqa: E402
-    EPIC_LIST_PATTERN,
     VALUE_CONTRACT_SECTION,
-    ImplementationOrderError,
     has_duplicate_contract_sections,
     has_removed_status,
+    order_epics,
     parse_contract_section,
-    read_implementation_order,
     render_contract_section,
-    split_epic_list as _split_epic_list,
     validate_value_contracts,
 )
 
@@ -312,10 +309,32 @@ _STORY_REF_RE = re.compile(
     r"(\d+\.\d+(?:\s*,\s*\d+\.\d+)*)"
 )
 
+_DURATION_UNIT_PATTERN = (
+    r"(?:ms|msecs?|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|"
+    r"h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos?|months?|"
+    r"y|yrs?|years?)"
+)
+_EPIC_LIST_PATTERN = (
+    rf"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*"
+    rf"(?:Epics?\s+\d+|"
+    rf"(?!\d+(?:\.\d+)?[\s-]+{_DURATION_UNIT_PATTERN}\b)\d+))*")
+
 # Pattern: "Epic 1", "Epic 2", "Epics 1, 2", "Epics 1 and 3"
 _EPIC_REF_RE = re.compile(
-    rf"(?:Epics|Epic)\s+({EPIC_LIST_PATTERN})", re.IGNORECASE
+    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE
 )
+
+
+def _split_epic_list(text: str) -> list[str]:
+    """Split a captured epic list into numeric references."""
+    refs: list[str] = []
+    for part in re.split(r"\s*(?:,|and|&)\s*", text.strip(),
+                         flags=re.IGNORECASE):
+        match = re.fullmatch(r"(?:Epics?\s+)?(\d+)", part.strip(),
+                             re.IGNORECASE)
+        if match:
+            refs.append(match.group(1))
+    return refs
 
 
 def _build_ref_lookup(manifest: dict[str, Any]) -> dict[str, str]:
@@ -444,29 +463,22 @@ def _discover_artifact_files(artifacts_dir: Path) -> tuple[list[Path], list[Path
     return epic_files, story_files
 
 
-def _order_epic_files(
-    artifacts_dir: Path, epic_files: list[Path],
-) -> list[Path]:
-    """Order epics by the staged ``05-epics.md`` implementation order.
+def _order_epic_files(epic_files: list[Path]) -> list[Path]:
+    """Order epics so each follows its contract ``dependencies``.
 
-    Falls back to the incoming numeric order when the Epics table is
-    absent or empty. An unreadable or unparseable ``05-epics.md`` fails
-    closed.
+    Independent epics keep epic-number order. An epic whose contract is
+    missing or invalid counts as having no dependencies:
+    ``validate-value-contracts`` reports it before any Jira write.
     """
-    try:
-        order = read_implementation_order(artifacts_dir)
-    except ImplementationOrderError as exc:
-        fail(str(exc))
-    if not order:
-        return epic_files
+    order = order_epics({
+        _parse_epic_index(path.name) or 0:
+            _epic_contract_dependencies(path) or []
+        for path in epic_files
+    })
     position = {idx: pos for pos, idx in enumerate(order)}
     return sorted(
         epic_files,
-        key=lambda path: (
-            position.get(_parse_epic_index(path.name), len(position)),
-            _parse_epic_index(path.name) or 0,
-            path.name,
-        ),
+        key=lambda path: position[_parse_epic_index(path.name) or 0],
     )
 
 
@@ -534,7 +546,7 @@ def detect_changes(artifacts_dir: str | Path) -> dict[str, Any]:
     manifest = load_manifest(manifest_path)
 
     epic_files, story_files = _discover_artifact_files(artifacts_dir)
-    epic_files = _order_epic_files(artifacts_dir, epic_files)
+    epic_files = _order_epic_files(epic_files)
 
     items: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -1968,18 +1980,25 @@ def render_epic_description(
     value_contract_text = sections.get(VALUE_CONTRACT_SECTION, "")
     ac_text = sections.get("Acceptance Criteria", "")
 
-    parts = ["## Summary", "", summary_text, ""]
+    refs = manifest or {}
+    parts = ["## Summary", "", resolve_refs(summary_text, refs), ""]
     if value_contract_text:
         if has_duplicate_contract_sections(content_text):
             rendered_contract = None
         else:
-            rendered_contract = render_contract_section(value_contract_text)
+            keys = _build_ref_lookup(refs)
+            rendered_contract = render_contract_section(
+                value_contract_text,
+                epic_key=lambda idx: keys.get(f"epic-{idx}"),
+            )
         if rendered_contract is not None:
             parts.extend([
                 f"## {VALUE_CONTRACT_SECTION}", "", rendered_contract, "",
             ])
     if ac_text:
-        parts.extend(["## Acceptance Criteria", "", ac_text, ""])
+        parts.extend([
+            "## Acceptance Criteria", "", resolve_refs(ac_text, refs), "",
+        ])
 
     parts.extend([
         "## Design Reference", "",
@@ -1987,9 +2006,7 @@ def render_epic_description(
         f"Feature: {feature_key}" if feature_key else "Feature:",
     ])
 
-    description = "\n".join(parts)
-    description = resolve_refs(description, manifest or {})
-    return description
+    return "\n".join(parts)
 
 
 def render_story_description(

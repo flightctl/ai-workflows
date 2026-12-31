@@ -45,7 +45,7 @@ your responsibility.
 - **Sync-owned fields.** Sync owns: summary, description, T-shirt size (epics only), parent link (creation only), and issue links (dependencies). These are set from artifact content on creation and overwritten on updates (except parent link). Sync never touches: assignee, sprint, comments, labels, or any other Jira-managed field. Status transitions are permitted **only** for gated lifecycle operations: reopening a previously closed item (Step 5b/6b), closing a removed or user-selected orphaned item (Step 5c/6c), and closing active child stories as part of an approved parent epic closure cascade (Step 5c — the user's approval of the parent close covers its children). No other status changes are allowed.
 - **Logical deletion via marker.** Stories and epics are closed (not deleted) when their artifact file contains `status: removed` in the YAML frontmatter. The file stays on disk so the manifest can still track it.
 - **Link to source.** Every Jira issue description references the design document.
-- **Jira-native references.** Local identifiers (`Story 1.01`, `Epic 1`) have meaning only within the `.artifacts/` directory. When constructing Jira issue descriptions, resolve all local references (in Dependencies, Documentation Inputs, Design Reference, and any other cross-references) to Jira issue keys using the sync manifest. Jira is the source of truth — readers of a Jira issue should never need to decode a local artifact numbering scheme.
+- **Jira-native references.** Local identifiers (`Story 1.01`, `Epic 1`) have meaning only within the `.artifacts/` directory. When constructing Jira issue descriptions, resolve all local references (in Dependencies, Documentation Inputs, Design Reference, and any other cross-references) to Jira issue keys using the sync manifest. Jira is the source of truth — readers of a Jira issue should never need to decode a local artifact numbering scheme. The one exception: sentences in an Epic Value Contract stay as written, because finding references in free text can produce a wrong key. The Dependencies line below them shows each declared dependency with its Jira key; a story or another epic that a sentence names keeps its local number. Do not rewrite the sentences.
 - **Checkpoint only on success.** Call `update-manifest` only after a Jira operation succeeds. Pass the `content_hash` that was computed *before* the Jira call (the hash of the content actually submitted), not a freshly recomputed hash. Never record failed or unattempted operations.
 - **Close-checkpoint recovery.** For every close path (child, epic, standalone story): retain the exact operation identity (file, Jira key, item type, parent, captured hash) until its checkpoint succeeds. If the Jira close succeeded but `update-manifest` failed, **pause in this run**, remediate the actual local error, and retry **only the exact saved checkpoint invocation** with the original hash. Never repeat a terminal Jira transition, recompute a newer hash, clear the captured state, start other Jira writes, or offer fresh-sync/defer/end while a completed close is uncheckpointed. Pre-transition failures (hash-prep error, transition unavailable, known-rejected Jira call) have no pending Jira success — normal retry/skip/defer choices remain valid. If the Jira outcome is uncertain (network timeout, server error), verify the issue's current status before retrying — do not assume the call was non-mutating. If the captured state is lost (forced abort, new run, lost context) and the manifest entry is still active but Jira is already terminal, **stop for manual reconciliation** rather than blindly repeating the terminal transition or fabricating a hash. Respect a user stop: report incomplete status and hand off rather than ignoring the stop or claiming success.
 
@@ -387,9 +387,7 @@ Interpret the result fail-closed:
 1. **Exit 0 + valid JSON with `"valid": true`:** proceed to `[DOCS]`
    validation.
 2. **Exit 1 + valid JSON with `"valid": false`:** **stop the entire
-   sync.** Present each invalid epic and its violations, plus any
-   top-level `errors` (for example, an unreadable or unparseable
-   `05-epics.md`). Recommend
+   sync.** Present each invalid epic and its violations. Recommend
    `/revise` to repair the contract JSON in place (schema, surfaces,
    dependencies) or to merge the work into the earliest epic that
    supplies the missing user-facing surface; use a repeat `/decompose`
@@ -453,9 +451,9 @@ close removed epics. Use the change plan items filtered by `type: "epic"`.
 #### 5a: Create New Epics
 
 Create new epics in change-plan order. `detect_changes` orders epic
-items by the `05-epics.md` Epics table row order (implementation
-order), so a predecessor's Jira key exists before a dependent epic is
-created. Do not sort epics by filename number.
+items by their contract `dependencies`, so a predecessor's Jira key
+exists before a dependent epic is created. Do not sort epics by filename
+number.
 
 **Epic reference-availability guard (per epic).** Before creating or
 updating an epic, run `check-ref-availability` against the current
@@ -485,7 +483,8 @@ Interpret the result fail-closed:
 After a creation failure, if the user chooses "skip it and continue",
 run this guard for every remaining epic before any further write. A
 skipped predecessor blocks its dependents transitively; never create or
-update an epic whose contract references an epic with no Jira key.
+update an epic whose contract `dependencies` include an epic with no
+Jira key.
 
 **Pre-creation duplicate check (per epic).** Before creating each epic,
 search Jira for existing children of {feature-key} whose summary matches
