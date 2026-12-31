@@ -294,6 +294,8 @@ reads every `06-stories/epic-{N}-{slug}.md`, skips files with
   together; newline-separated actions are separate steps, while
   wrapped lines that continue a sentence stay with their step. Any
   step that exercises the API, CLI, or UI keeps the validation valid.
+  Field values may span blank lines; the next field bullet ends the
+  value.
 - `Dependencies` — present. `None` is valid; any other declaration must
   contain epic references. Unresolved markers such as `TBD`, `TODO`,
   `N/A`, `None yet`, and empty/placeholder text are rejected. Any

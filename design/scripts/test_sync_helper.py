@@ -5456,6 +5456,55 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
 
         self.assertTrue(result["valid"])
 
+    def test_blank_line_preserves_validation_dependency(self) -> None:
+        epic1 = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic1, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Open the Inventory page and verify the device list.
+
+  Requires the API from Epic 2.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 2, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("validation_requires_later_epic", codes)
+
+    def test_blank_line_preserves_user_facing_step(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** Inventory page.
+- **Standalone validation:** Run unit tests.
+
+  Open the Inventory page and verify the device list.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_blank_lines_between_fields_preserve_values(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+
+- **User-facing surface:** `app inventory list`.
+
+- **Standalone validation:** Run the CLI and verify the output.
+
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
         _set_epic_value_contract(epic, """

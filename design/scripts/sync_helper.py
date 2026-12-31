@@ -1114,12 +1114,9 @@ def _parse_value_contract(section_text: str) -> dict[str, str]:
         if match:
             current = _normalize_contract_field(match.group(1))
             fields[current] = match.group(2).strip()
-        elif current is not None:
-            if line.strip():
-                fields[current] = (
-                    fields[current] + "\n" + line.strip()).strip()
-            else:
-                current = None
+        elif current is not None and line.strip():
+            fields[current] = (
+                fields[current] + "\n" + line.strip()).strip()
     return fields
 
 
