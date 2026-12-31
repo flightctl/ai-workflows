@@ -149,7 +149,7 @@ copy the canonical `03-design.md`, `04-testplan.md`, and `06-stories/`
 into it. In both cases, ensure the complete `06-stories/` tree is
 present in staging (copy any missing epic and story files from
 canonical), because Step 4's value-contract gate must validate every
-active epic, not only the ones being edited. Also copy `05-epics.md`
+active epic, not only the ones being edited; also copy `05-epics.md`
 and `07-coverage.md` into it when they exist, so their approved edits
 are staged too (never create them when absent). If
 `04-testplan.md` is missing
