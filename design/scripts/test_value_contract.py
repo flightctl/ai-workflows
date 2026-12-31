@@ -41,10 +41,13 @@ def _valid_contract(**overrides) -> dict:
             "GET /api/v1/inventory, `app inventory list`, Inventory page."
         ),
         "standalone_validation": [
-            "Apply the schema.",
-            "Call the API with curl and verify devices are returned.",
-            "Run `app inventory list` and verify the same devices.",
-            "Open the Inventory page and verify the same devices.",
+            {"step": "Apply the schema.", "surface": "other"},
+            {"step": "Call the API with curl and verify devices are returned.",
+             "surface": "api"},
+            {"step": "Run `app inventory list` and verify the same devices.",
+             "surface": "cli"},
+            {"step": "Open the Inventory page and verify the same devices.",
+             "surface": "ui"},
         ],
         "dependencies": [],
     }
@@ -172,7 +175,8 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
             raw_section=("## Epic Value Contract\n\n```json\n"
                          '{"user_outcome": "a", "user_outcome": "b", '
                          '"user_facing_surface": "CLI", '
-                         '"standalone_validation": ["Run the CLI"], '
+                         '"standalone_validation": ['
+                         '{"step": "Run the CLI", "surface": "cli"}], '
                          '"dependencies": []}\n```\n\n'),
         )
         result = value_contract.validate_value_contracts(self.tmpdir)
@@ -216,13 +220,44 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
         self.assertIn("missing_standalone_validation", codes)
         self.assertIn("invalid_dependencies", codes)
 
-    def test_non_string_validation_steps_fail(self) -> None:
-        contract = _valid_contract(standalone_validation=["Run the CLI", 7])
-        _write_epic(self.stories_dir, 1, "inventory", contract=contract)
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        codes = {v["code"] for v in result["epics"][0]["violations"]}
-        self.assertIn("invalid_standalone_validation", codes)
+    def _assert_invalid_steps(self, steps) -> None:
+        case_dir = Path(tempfile.mkdtemp())
+        try:
+            stories = case_dir / "06-stories"
+            stories.mkdir()
+            _write_epic(
+                stories, 1, "inventory",
+                contract=_valid_contract(standalone_validation=steps),
+            )
+            result = value_contract.validate_value_contracts(case_dir)
+            self.assertFalse(result["valid"])
+            codes = {
+                v["code"]
+                for entry in result["epics"]
+                for v in entry["violations"]
+            }
+            self.assertIn("invalid_standalone_validation", codes)
+        finally:
+            shutil.rmtree(case_dir, ignore_errors=True)
+
+    def test_non_object_validation_steps_fail(self) -> None:
+        for steps in (["Run the CLI"], [7], [None], ["Run the CLI", 7]):
+            with self.subTest(steps=steps):
+                self._assert_invalid_steps(steps)
+
+    def test_malformed_validation_step_objects_fail(self) -> None:
+        cases = [
+            [{"surface": "cli"}],
+            [{"step": "Run the CLI"}],
+            [{"step": "", "surface": "cli"}],
+            [{"step": "None", "surface": "cli"}],
+            [{"step": "Run the CLI", "surface": "cli", "extra": "x"}],
+            [{"step": "Run the CLI", "surface": "unknown"}],
+            [{"step": "Run the CLI", "surface": None}],
+        ]
+        for steps in cases:
+            with self.subTest(steps=steps):
+                self._assert_invalid_steps(steps)
 
     def test_removed_epic_is_skipped(self) -> None:
         _write_epic(self.stories_dir, 1, "old", contract=None, removed=True)
@@ -242,14 +277,9 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
         codes = {v["code"] for v in result["epics"][0]["violations"]}
         self.assertIn("duplicate_value_contract", codes)
 
-    def test_coordinated_test_only_actions_fail(self) -> None:
-        for step in [
-            "Run unit tests and run integration tests.",
-            "Run unit tests, run integration tests.",
-            "Run unit tests and then run integration tests.",
-            "Run unit tests & run integration tests.",
-        ]:
-            with self.subTest(step=step):
+    def test_test_only_surfaces_fail(self) -> None:
+        for surface in ("unit", "integration", "database"):
+            with self.subTest(surface=surface):
                 case_dir = Path(tempfile.mkdtemp())
                 try:
                     stories = case_dir / "06-stories"
@@ -257,7 +287,10 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
                     _write_epic(
                         stories, 1, "foundation",
                         contract=_valid_contract(
-                            standalone_validation=[step],
+                            standalone_validation=[
+                                {"step": "Run the checks.",
+                                 "surface": surface},
+                            ],
                         ),
                     )
                     result = value_contract.validate_value_contracts(case_dir)
@@ -271,22 +304,88 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
                 finally:
                     shutil.rmtree(case_dir, ignore_errors=True)
 
-    def test_coordinated_mixed_actions_pass(self) -> None:
+    def test_neutral_surface_alone_fails(self) -> None:
         contract = _valid_contract(
             standalone_validation=[
-                "Run unit tests and open the Inventory page.",
+                {"step": "Apply the schema.", "surface": "other"},
+            ],
+        )
+        _write_epic(self.stories_dir, 1, "inventory", contract=contract)
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+    def test_user_facing_surfaces_pass(self) -> None:
+        for surface in ("api", "cli", "ui", "e2e", "manual"):
+            with self.subTest(surface=surface):
+                case_dir = Path(tempfile.mkdtemp())
+                try:
+                    stories = case_dir / "06-stories"
+                    stories.mkdir()
+                    _write_epic(
+                        stories, 1, "inventory",
+                        contract=_valid_contract(
+                            standalone_validation=[
+                                {"step": "Run unit tests.",
+                                 "surface": "unit"},
+                                {"step": "Exercise the feature.",
+                                 "surface": surface},
+                            ],
+                        ),
+                    )
+                    result = value_contract.validate_value_contracts(case_dir)
+                    self.assertTrue(
+                        result["valid"],
+                        f"unexpected violations: "
+                        f"{result['epics'][0]['violations']}",
+                    )
+                finally:
+                    shutil.rmtree(case_dir, ignore_errors=True)
+
+    def test_surface_declaration_controls_classification(self) -> None:
+        """The declared surface, not the prose, drives the gate."""
+        contract = _valid_contract(
+            standalone_validation=[
+                {"step": "Open the Inventory page.", "surface": "unit"},
+            ],
+        )
+        _write_epic(self.stories_dir, 1, "inventory", contract=contract)
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+        contract = _valid_contract(
+            standalone_validation=[
+                {"step": "Run unit tests.", "surface": "ui"},
             ],
         )
         _write_epic(self.stories_dir, 1, "inventory", contract=contract)
         result = value_contract.validate_value_contracts(self.tmpdir)
         self.assertTrue(result["valid"])
 
+    def test_no_natural_language_classifier(self) -> None:
+        """The gate must not reintroduce prose classification."""
+        for name in (
+            "_INVALID_VALIDATION_RE",
+            "_COORDINATED_ACTION_RE",
+            "_QUALIFIER_SUFFIX_RE",
+            "_WITH_QUALIFIER_SUFFIX_RE",
+            "_split_step_text",
+            "_is_test_only_validation",
+        ):
+            self.assertFalse(hasattr(value_contract, name), name)
+
     def test_path_parameters_and_json_examples_pass(self) -> None:
         contract = _valid_contract(
             user_facing_surface="GET /devices/{device_id}",
             standalone_validation=[
-                "Call GET /devices/{device_id} and verify the device.",
-                'Check the report API with {"pattern":"a{2}"} and verify.',
+                {"step": "Call GET /devices/{device_id} and verify the device.",
+                 "surface": "api"},
+                {"step": 'Check the report API with {"pattern":"a{2}"} '
+                         "and verify.",
+                 "surface": "api"},
             ],
         )
         _write_epic(self.stories_dir, 1, "inventory", contract=contract)
@@ -301,6 +400,9 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
         self.assertIn("User outcome", rendered)
         self.assertIn("User-facing surface", rendered)
         self.assertIn("Standalone validation", rendered)
+        self.assertIn("[api]", rendered)
+        self.assertIn("[cli]", rendered)
+        self.assertIn("[ui]", rendered)
         self.assertIn("Epic 1, Epic 2", rendered)
 
     def test_render_invalid_contract_returns_none(self) -> None:
@@ -353,7 +455,8 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
             self.stories_dir, 2, "two",
             contract=_valid_contract(
                 standalone_validation=[
-                    "Use the API from Epic 1 to open the report.",
+                    {"step": "Use the API from Epic 1 to open the report.",
+                     "surface": "api"},
                 ],
                 dependencies=[],
             ),
@@ -369,7 +472,8 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
             self.stories_dir, 2, "two",
             contract=_valid_contract(
                 standalone_validation=[
-                    "Use the API from Epic 1 to open the report.",
+                    {"step": "Use the API from Epic 1 to open the report.",
+                     "surface": "api"},
                 ],
                 dependencies=[1],
             ),
@@ -384,7 +488,8 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
             self.stories_dir, 3, "three",
             contract=_valid_contract(
                 standalone_validation=[
-                    "Use Epics 1 and 2 to verify the report.",
+                    {"step": "Use Epics 1 and 2 to verify the report.",
+                     "surface": "api"},
                 ],
                 dependencies=[1],
             ),
@@ -402,7 +507,8 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
             self.stories_dir, 2, "two",
             contract=_valid_contract(
                 standalone_validation=[
-                    "This does not require Epic 1.",
+                    {"step": "This does not require Epic 1.",
+                     "surface": "api"},
                 ],
                 dependencies=[],
             ),
@@ -463,12 +569,18 @@ class TestValueContractMatrix(_TempDirMixin, unittest.TestCase):
         (None, False),
     ]
     validations = [
-        (["Run the CLI and verify the output."], True),
-        (["Run unit tests.", "Open the Inventory page."], True),
-        (["Run unit tests."], False),
-        (["Run unit tests.", "Run integration tests."], False),
+        ([{"step": "Run the CLI and verify the output.",
+           "surface": "cli"}], True),
+        ([{"step": "Run unit tests.", "surface": "unit"},
+          {"step": "Open the Inventory page.", "surface": "ui"}], True),
+        ([{"step": "Run unit tests.", "surface": "unit"}], False),
+        ([{"step": "Run unit tests.", "surface": "unit"},
+          {"step": "Run integration tests.", "surface": "integration"}],
+         False),
+        ([{"step": "Apply the schema.", "surface": "other"}], False),
         ([], False),
-        ([""], False),
+        ([{"step": "", "surface": "cli"}], False),
+        ([{"step": "Run the CLI", "surface": "bogus"}], False),
         ([None], False),
         ("Run the CLI", False),
     ]
@@ -533,65 +645,70 @@ class TestValueContractMatrix(_TempDirMixin, unittest.TestCase):
 # Test-only validation matrix
 # ---------------------------------------------------------------------------
 
-class TestTestOnlyValidationMatrix(_TempDirMixin, unittest.TestCase):
-    test_only_steps = [
-        "Run unit tests.",
-        "Run only unit tests.",
-        "Only run unit tests.",
-        "Run just unit tests.",
-        "Just run unit tests.",
-        "Run the unit test suite.",
-        "Run unit tests alone.",
-        "Run unit tests by themselves.",
-        "Run unit tests exclusively.",
-        "Run unit tests for now.",
-        "Run unit tests to verify the CLI.",
-        "Run unit tests to verify the CLI and UI.",
-        "Run unit & integration tests.",
-        "Run unit tests and integration tests.",
-        "Run unit tests plus integration tests.",
-        "Run automated unit tests.",
-        "Run unit testing.",
-        "Run integration testing.",
-        "Run unit tests for the inventory package.",
-        "Run unit tests in the inventory package.",
-        "Run unit tests for the API.",
-        "Run unit tests with integration tests.",
-        "Run unit tests with the database.",
-        "Run integration tests for the inventory package.",
-        "Run integration tests with the real database.",
-        "Run unit tests for the inventory package and integration tests.",
-        "Run unit tests and run integration tests.",
-        "Run unit tests, then run integration tests.",
-        "Direct database inspection.",
-        "Not possible without Epic 2.",
-    ]
-    user_facing_steps = [
-        "Run the CLI and verify the output.",
-        "Open the Inventory page.",
-        "Run unit tests, then exercise the CLI.",
-        "Run unit tests and e2e tests.",
-        "Run e2e tests.",
-        "Run unit tests to verify the CLI, then open the UI.",
-        "Run unit tests to verify the CLI; open UI.",
-        "Run unit tests by themselves, then open the UI.",
-        "Run unit tests with the API.",
-        "Run unit tests with the UI.",
-        "Run unit tests with the CLI.",
-        "Run unit tests with e2e tests.",
-        "Run unit tests with manual tests.",
-        "Run integration tests using the real CLI.",
-        "Run integration tests with the actual UI.",
-        "Run integration tests using their API.",
-        "Run integration tests with the real database UI.",
-        "Run unit tests for the inventory package and open the UI.",
-        "Run unit tests for the inventory package and e2e tests.",
-        "Use the API to open the report.",
-    ]
+class TestValidationSurfaceMatrix(_TempDirMixin, unittest.TestCase):
+    """Systematic surface combinations: the gate is a set check."""
 
-    def test_test_only_steps_rejected(self) -> None:
-        for index, step in enumerate(self.test_only_steps, start=1):
-            with self.subTest(step=step):
+    surfaces = (
+        "api", "cli", "ui", "e2e", "manual",
+        "unit", "integration", "database", "other",
+    )
+    user_facing = frozenset({"api", "cli", "ui", "e2e", "manual"})
+
+    def test_surface_combinations(self) -> None:
+        case_count = 0
+        for length in (1, 2, 3):
+            for combo in itertools.product(self.surfaces, repeat=length):
+                expected = any(
+                    surface in self.user_facing for surface in combo)
+                steps = [
+                    {"step": f"Validation step {index}.",
+                     "surface": surface}
+                    for index, surface in enumerate(combo, start=1)
+                ]
+                with self.subTest(surfaces=combo, expected=expected):
+                    case_dir = Path(tempfile.mkdtemp())
+                    try:
+                        stories = case_dir / "06-stories"
+                        stories.mkdir()
+                        _write_epic(
+                            stories, 1, "inventory",
+                            contract=_valid_contract(
+                                standalone_validation=steps,
+                            ),
+                        )
+                        result = value_contract.validate_value_contracts(
+                            case_dir)
+                        self.assertEqual(
+                            result["valid"], expected,
+                            f"violations: {result['epics'][0]['violations']}",
+                        )
+                        if not expected:
+                            codes = {
+                                v["code"]
+                                for v in result["epics"][0]["violations"]
+                            }
+                            self.assertIn(
+                                "non_user_facing_validation", codes)
+                        case_count += 1
+                    finally:
+                        shutil.rmtree(case_dir, ignore_errors=True)
+        self.assertGreater(case_count, 800)
+
+    def test_reported_prose_cases_are_rejected_by_surface(self) -> None:
+        """Regression cases from review: prose no longer matters."""
+        cases = [
+            [
+                {"step": "First, run unit tests.", "surface": "unit"},
+                {"step": "Then, run integration tests.",
+                 "surface": "integration"},
+            ],
+            [
+                {"step": "Inspect the database directly.",
+                 "surface": "database"},
+            ],
+        ]
+        for steps in cases:
+            with self.subTest(steps=steps):
                 case_dir = Path(tempfile.mkdtemp())
                 try:
                     stories = case_dir / "06-stories"
@@ -599,14 +716,11 @@ class TestTestOnlyValidationMatrix(_TempDirMixin, unittest.TestCase):
                     _write_epic(
                         stories, 1, "foundation",
                         contract=_valid_contract(
-                            standalone_validation=[step],
+                            standalone_validation=steps,
                         ),
                     )
                     result = value_contract.validate_value_contracts(case_dir)
-                    self.assertFalse(
-                        result["valid"],
-                        f"expected test-only rejection: {step}",
-                    )
+                    self.assertFalse(result["valid"])
                     codes = {
                         v["code"]
                         for entry in result["epics"]
@@ -616,33 +730,12 @@ class TestTestOnlyValidationMatrix(_TempDirMixin, unittest.TestCase):
                 finally:
                     shutil.rmtree(case_dir, ignore_errors=True)
 
-    def test_user_facing_steps_accepted(self) -> None:
-        for index, step in enumerate(self.user_facing_steps, start=1):
-            with self.subTest(step=step):
-                case_dir = Path(tempfile.mkdtemp())
-                try:
-                    stories = case_dir / "06-stories"
-                    stories.mkdir()
-                    _write_epic(
-                        stories, 1, "inventory",
-                        contract=_valid_contract(
-                            standalone_validation=[step],
-                        ),
-                    )
-                    result = value_contract.validate_value_contracts(case_dir)
-                    self.assertTrue(
-                        result["valid"],
-                        f"unexpected violations: "
-                        f"{result['epics'][0]['violations']}",
-                    )
-                finally:
-                    shutil.rmtree(case_dir, ignore_errors=True)
-
     def test_mixed_steps_accepted(self) -> None:
         contract = _valid_contract(
             standalone_validation=[
-                "Run unit tests.",
-                "Open the Inventory page and verify the device list.",
+                {"step": "Run unit tests.", "surface": "unit"},
+                {"step": "Open the Inventory page and verify the device list.",
+                 "surface": "ui"},
             ],
         )
         _write_epic(self.stories_dir, 1, "inventory", contract=contract)

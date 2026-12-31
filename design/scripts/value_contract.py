@@ -9,7 +9,13 @@ The contract is a fenced JSON block inside an epic's
 ``user_facing_surface``
     Non-empty string.
 ``standalone_validation``
-    Non-empty array of non-empty step strings.
+    Non-empty array of step objects.  Each object has exactly ``step``
+    (a non-empty string) and ``surface`` (one of ``api``, ``cli``,
+    ``ui``, ``e2e``, ``manual``, ``unit``, ``integration``,
+    ``database``, ``other``).  At least one step must declare a
+    user-facing surface (``api``, ``cli``, ``ui``, ``e2e``, or
+    ``manual``); test-only and neutral steps may accompany it but
+    cannot replace it.
 ``dependencies``
     Array of positive epic indices (integers).  An empty array means
     no predecessor epics.
@@ -52,38 +58,16 @@ _MISSING_VALUE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Test-only validation phrases.  A contract is rejected when every
-# validation step matches one of these forms.
-_INVALID_VALIDATION_RE = re.compile(
-    r"^(?:"
-    r"(?:(?:only|just)\s+)?"
-    r"(?:(?:run|execute|perform|do|validate|verify|use|using)\b[\s,]*"
-    r"(?:(?:by|with|via)\s+)?"
-    r"(?:(?:running|executing|performing|using)\s+)?)?"
-    r"(?:only\s+|just\s+)?"
-    r"(?:the\s+)?"
-    r"(?:"
-    r"unit(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)integration\s+"
-    r"(?:tests?(?:\s+suite)?|testing)"
-    r"|integration(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)unit\s+"
-    r"(?:tests?(?:\s+suite)?|testing)"
-    r"|(?:(?:unit|integration|automated)\s+)*"
-    r"(?:tests?(?:\s+suite)?|testing)"
-    r"(?:\s*(?:/|\+|&|,|and|plus|with)\s*"
-    r"(?:(?:the\s+)?(?:unit|integration|automated)\s+)*"
-    r"(?:tests?(?:\s+suite)?|testing))*"
-    r"|direct\s+database\s+inspection"
-    r"|database\s+inspection"
-    r")"
-    r"(?:\s+only|\s+alone|\s+by\s+themselves|\s+exclusively)?"
-    r"(?:\s+to\s+(?:verify|validate|check|confirm)\b"
-    r"(?:(?!\bthen\b)[^.!?;])*)?"
-    r"|not\s+possible\b.*"
-    r")"
-    r"(?:\s+(?:for\s+now|currently|at\s+this\s+time|at\s+this\s+stage|yet))?"
-    r"\.?$",
-    re.IGNORECASE,
+# Validation surfaces.  A contract must include at least one step that
+# exercises a user-facing surface.  Test-only and neutral steps may
+# accompany it, but cannot replace it.
+_USER_FACING_SURFACES = frozenset({"api", "cli", "ui", "e2e", "manual"})
+_TEST_ONLY_SURFACES = frozenset({"unit", "integration", "database"})
+_NEUTRAL_SURFACES = frozenset({"other"})
+_VALIDATION_SURFACES = (
+    _USER_FACING_SURFACES | _TEST_ONLY_SURFACES | _NEUTRAL_SURFACES
 )
+_STEP_FIELDS = frozenset({"step", "surface"})
 
 
 class _DuplicateKeyError(ValueError):
@@ -231,96 +215,6 @@ def _is_missing_string(value: Any) -> bool:
             or bool(_MISSING_VALUE_RE.match(value.strip())))
 
 
-_LIST_MARKER_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+")
-_COORDINATED_ACTION_RE = re.compile(
-    r"(?:\s*(?:,|&|\+)|\s+\b(?:and|then|with)\b)\s+"
-    r"(?=(?:the\s+)?(?:run|execute|perform|open|verify|check|use|call|"
-    r"invoke|exercise|validate|test|start|stop|create|delete|update|"
-    r"apply|configure|install|deploy|navigate|go|click|select|enter|"
-    r"submit|ensure|confirm|inspect|review|read|write|build|make|add|"
-    r"remove|set|get|list|describe|show|view|wait|log|sign|enable|"
-    r"disable|register|fetch|query|request|send|receive|compare|assert|"
-    r"e2e\s+tests?|ui\s+tests?|api\s+tests?|cli\s+tests?|"
-    r"manual\s+tests?|acceptance\s+tests?|regression\s+tests?|"
-    r"smoke\s+tests?|sanity\s+tests?|exploratory\s+tests?)\b)"
-    r"|\s*\bthen\b\s+",
-    re.IGNORECASE,
-)
-_QUALIFIER_SUFFIX_RE = re.compile(
-    r"\s+(?:for|in|within|against|on)\s+"
-    r"(?:the\s+)?[\w.,-]+(?:\s+[\w.,-]+){0,6}$",
-    re.IGNORECASE,
-)
-_WITH_QUALIFIER_SUFFIX_RE = re.compile(
-    r"\s+(?:with|using|via)\s+"
-    r"(?!(?:the\s+)?(?:[\w.-]+\s+){0,2}(?:api|ui|cli|e2e|manual)\b)"
-    r"(?:the\s+)?[\w.,-]+(?:\s+[\w.,-]+){0,6}$",
-    re.IGNORECASE,
-)
-_CONTINUATION_START_RE = re.compile(
-    r"^(?:and|or|but|to|with|for|by|that|which|when|while|after|before|"
-    r"into|from|on|in|of|as|at|than)\b",
-    re.IGNORECASE,
-)
-_STEP_START_RE = re.compile(
-    r"^(?:run|execute|perform|open|verify|check|use|call|invoke|exercise|"
-    r"validate|test|start|stop|create|delete|update|apply|configure|"
-    r"install|deploy|navigate|go|click|select|enter|submit|ensure|"
-    r"confirm|inspect|review|read|write|build|make|add|remove|set|"
-    r"get|list|describe|show|view|wait|log|sign|enable|disable|"
-    r"register|fetch|query|request|send|receive|compare|assert)\b",
-    re.IGNORECASE,
-)
-
-
-def _split_step_text(text: str) -> list[str]:
-    """Split a validation step into individual actions."""
-    raw_steps: list[str] = []
-    current = ""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        marker = _LIST_MARKER_RE.match(stripped)
-        if marker:
-            if current:
-                raw_steps.append(current)
-            current = stripped[marker.end():].strip()
-            continue
-        if not current:
-            current = stripped
-            continue
-        if _CONTINUATION_START_RE.match(stripped):
-            current = f"{current} {stripped}"
-            continue
-        if _STEP_START_RE.match(stripped):
-            raw_steps.append(current)
-            current = stripped
-            continue
-        current = f"{current} {stripped}"
-    if current:
-        raw_steps.append(current)
-
-    steps: list[str] = []
-    for raw in raw_steps:
-        for segment in re.split(r"(?<=[.!?])\s+|;", raw):
-            segment = re.sub(r"^\s*(?:then|next|finally|also)\s+", "",
-                             segment.strip(), flags=re.IGNORECASE)
-            if not segment:
-                continue
-            for action in _COORDINATED_ACTION_RE.split(segment):
-                action = action.strip()
-                stripped = _QUALIFIER_SUFFIX_RE.sub("", action)
-                stripped = _WITH_QUALIFIER_SUFFIX_RE.sub("", stripped)
-                stripped = re.sub(r"[\s,]+(?:and|then|also)?$", "",
-                                  stripped, flags=re.IGNORECASE)
-                if stripped and _INVALID_VALIDATION_RE.match(stripped):
-                    steps.append(stripped)
-                elif action:
-                    steps.append(action)
-    return steps
-
-
 def split_epic_list(text: str) -> list[str]:
     """Split a captured epic list into numeric references."""
     refs: list[str] = []
@@ -341,15 +235,11 @@ def _extract_epic_refs(text: str) -> list[str]:
     return refs
 
 
-def _is_test_only_validation(steps: list[str]) -> bool:
-    """Return True when every validation step is test-only."""
-    segments: list[str] = []
-    for step in steps:
-        segments.extend(_split_step_text(step))
-    if not segments:
-        return True
-    return all(_INVALID_VALIDATION_RE.match(segment)
-               for segment in segments)
+def _has_user_facing_validation(steps: list[dict[str, Any]]) -> bool:
+    """Return True when at least one step declares a user-facing surface."""
+    return any(
+        step["surface"] in _USER_FACING_SURFACES for step in steps
+    )
 
 
 def _violation(code: str, message: str) -> dict[str, str]:
@@ -446,20 +336,37 @@ def parse_contract_section(
                 "standalone_validation must be a non-empty array",
             ))
         else:
-            bad_steps = [
-                step for step in steps
-                if not isinstance(step, str) or not step.strip()
-                or _is_missing_string(step)
-            ]
-            if bad_steps:
+            invalid_step = False
+            for step in steps:
+                if not isinstance(step, dict):
+                    invalid_step = True
+                    break
+                if set(step) - _STEP_FIELDS:
+                    invalid_step = True
+                    break
+                if "step" not in step or "surface" not in step:
+                    invalid_step = True
+                    break
+                if _is_missing_string(step["step"]):
+                    invalid_step = True
+                    break
+                surface = step["surface"]
+                if (not isinstance(surface, str)
+                        or surface not in _VALIDATION_SURFACES):
+                    invalid_step = True
+                    break
+            if invalid_step:
                 violations.append(_violation(
                     "invalid_standalone_validation",
-                    "standalone_validation entries must be non-empty strings",
+                    "standalone_validation entries must be objects with "
+                    "exactly a non-empty 'step' string and a 'surface' "
+                    "of: " + ", ".join(sorted(_VALIDATION_SURFACES)),
                 ))
-            elif _is_test_only_validation(steps):
+            elif not _has_user_facing_validation(steps):
                 violations.append(_violation(
                     "non_user_facing_validation",
-                    "standalone_validation is test-only",
+                    "standalone_validation has no user-facing surface "
+                    "(api, cli, ui, e2e, or manual)",
                 ))
 
     if "dependencies" not in contract:
@@ -595,10 +502,13 @@ def validate_epic_files(epic_files: list[Path]) -> dict[str, Any]:
                 steps = contract.get("standalone_validation")
                 if isinstance(steps, list):
                     for step in steps:
-                        if isinstance(step, str):
+                        if not isinstance(step, dict):
+                            continue
+                        step_text = step.get("step")
+                        if isinstance(step_text, str):
                             referenced.update(
                                 int(ref)
-                                for ref in _extract_epic_refs(step)
+                                for ref in _extract_epic_refs(step_text)
                             )
                 for ref_idx in sorted(referenced - declared):
                     entry["violations"].append(_violation(
@@ -635,7 +545,8 @@ def render_contract_section(section_text: str | None) -> str | None:
         "- **Standalone validation:**",
     ]
     for step in steps:
-        lines.append(f"  - {step.replace(chr(10), ' ')}")
+        text = step["step"].replace(chr(10), " ")
+        lines.append(f"  - [{step['surface']}] {text}")
     dep_text = ", ".join(f"Epic {dep}" for dep in deps) if deps else "None"
     lines.append(f"- **Dependencies:** {dep_text}")
     return "\n".join(lines)

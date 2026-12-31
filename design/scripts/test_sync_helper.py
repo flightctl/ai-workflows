@@ -194,7 +194,14 @@ _DEFAULT_CONTRACT_JSON = '''## Epic Value Contract
   "user_outcome": "Users can perform the epic's acceptance behavior through the feature surface.",
   "user_facing_surface": "API endpoint and CLI command.",
   "standalone_validation": [
-    "Exercise the acceptance criteria through the API and CLI using only this epic."
+    {
+      "step": "Exercise the acceptance criteria through the API using only this epic.",
+      "surface": "api"
+    },
+    {
+      "step": "Exercise the acceptance criteria through the CLI using only this epic.",
+      "surface": "cli"
+    }
   ],
   "dependencies": []
 }

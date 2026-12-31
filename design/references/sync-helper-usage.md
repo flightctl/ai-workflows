@@ -290,10 +290,10 @@ containing exactly one fenced JSON block and no other content:
   "user_outcome": "Operators can list device inventory (FR-1).",
   "user_facing_surface": "GET /api/v1/inventory, `app inventory list`, Inventory page.",
   "standalone_validation": [
-    "Apply the schema.",
-    "Call the API with curl and verify devices are returned.",
-    "Run `app inventory list` and verify the same devices.",
-    "Open the Inventory page and verify the same devices."
+    {"step": "Apply the schema.", "surface": "other"},
+    {"step": "Call the API with curl and verify devices are returned.", "surface": "api"},
+    {"step": "Run `app inventory list` and verify the same devices.", "surface": "cli"},
+    {"step": "Open the Inventory page and verify the same devices.", "surface": "ui"}
   ],
   "dependencies": []
 }
@@ -303,28 +303,26 @@ Schema:
 
 - `user_outcome` — non-empty string.
 - `user_facing_surface` — non-empty string.
-- `standalone_validation` — non-empty array of non-empty step strings.
-  It is rejected when every step is test-only (unit/integration tests
-  or direct database inspection), including coordinated actions
-  (`Run unit tests and run integration tests`) and package qualifiers
-  (`Run unit tests for the inventory package`). Qualifiers that name a
-  user-facing surface are preserved (`Run integration tests using the
-  real CLI` stays valid). Any step that exercises the API, CLI, or UI
-  keeps it valid.
+- `standalone_validation` — non-empty array of step objects. Each
+  object has exactly `step` (non-empty string) and `surface` (one of
+  `api`, `cli`, `ui`, `e2e`, `manual`, `unit`, `integration`,
+  `database`, `other`). At least one step must declare a user-facing
+  surface (`api`, `cli`, `ui`, `e2e`, or `manual`); `unit`,
+  `integration`, `database`, and `other` steps may accompany it but
+  cannot replace it. The gate reads the declared `surface`; it does not
+  interpret the step prose.
 - `dependencies` — array of positive epic indices (integers). `[]` means
   none. Each must be an active earlier epic; later, self, missing, and
   removed targets are rejected.
 
-The parser is strict: unknown fields, duplicate keys, malformed JSON,
-multiple JSON blocks, non-whitespace content outside the JSON block,
-and files with more than one `## Epic Value Contract` section are
-rejected. Dependencies are declared explicitly: any `Epic N` reference
-in `standalone_validation` must appear in `dependencies`. This is a
-literal reference check, not natural-language inference — avoid
-mentioning epics in validation steps unless they are declared.
-Coordinated test-only actions (e.g., `Run unit tests and run integration
-tests`) are rejected; a step that exercises the API, CLI, or UI keeps
-the validation valid.
+The parser is strict: unknown fields (including unknown step fields),
+invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
+non-whitespace content outside the JSON block, and files with more than
+one `## Epic Value Contract` section are rejected. Dependencies are
+declared explicitly: any `Epic N` reference in a step's `step` text
+must appear in `dependencies`. This is a literal reference check, not
+natural-language inference — avoid mentioning epics in validation steps
+unless they are declared.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
 is invalid. JSON is printed in both cases.

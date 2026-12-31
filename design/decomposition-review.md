@@ -100,11 +100,14 @@ requirements.
 
    Base the answer on the epic's `## Epic Value Contract` JSON fields
    (`user_outcome`, `user_facing_surface`, `standalone_validation`,
-   `dependencies`). Validation may use the epic itself and the
+   `dependencies`). Each `standalone_validation` entry declares a
+   `surface`; at least one must be user-facing (`api`, `cli`, `ui`,
+   `e2e`, or `manual`). Validation may use the epic itself and the
    predecessor epics declared in its `dependencies` list. If the answer
    requires a later epic, or an undeclared epic's API, CLI, UI, or QE
-   work — or the only validation is unit/integration tests or direct
-   database inspection — that is a HIGH structural finding. A schema/store/projection/foundation epic
+   work — or no validation step declares a user-facing surface (only
+   `unit`, `integration`, `database`, or `other`) — that is a HIGH
+   structural finding. A schema/store/projection/foundation epic
    separated from the epic that supplies its user-facing surface is the
    canonical failure; flag it HIGH, not as a preference.
    Also ask whether each boundary would still exist if size were

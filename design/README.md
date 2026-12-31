@@ -158,7 +158,7 @@ The decomposition follows the team's Jira hierarchy:
 
 Key constraints:
 - Each epic delivers complete functionality independently
-- Every active epic declares a structured JSON Epic Value Contract (user outcome, user-facing surface, standalone validation, dependencies); `/decompose` and `/sync` block epics that cannot be exercised independently
+- Every active epic declares a structured JSON Epic Value Contract (user outcome, user-facing surface, standalone validation steps with declared surfaces, dependencies); `/decompose` and `/sync` block epics that cannot be exercised independently
 - Each story leaves the system in a stable state (CI/CD to main)
 - Every `[DEV]` story includes both functionality and testing (no deferred test stories)
 - `[DOCS]` stories use a dedicated template with Documentation Scope and Documentation Inputs instead of Implementation Guidance and Testing Approach
