@@ -73,9 +73,10 @@ git branch --show-current
 normal branch setup below. Otherwise, read the checkpoint as data and
 verify all of the following before deleting it or resuming work:
 
-- The recorded task number and title identify exactly one task in
-  `02-plan.md`. The recorded parent and tree are full Git object IDs
-  resolving to a commit and a tree, respectively.
+- The task, branch, parent and tree fields each occur exactly once and
+  are non-empty. The recorded task number and title identify exactly one
+  task in `02-plan.md`. The recorded parent and tree are full Git object
+  IDs resolving to a commit and a tree, respectively.
 - The recorded branch matches both the plan and the current branch.
   Detached HEAD is not a match.
 - `git status` succeeds and shows no in-progress merge, rebase,
@@ -83,6 +84,9 @@ verify all of the following before deleting it or resuming work:
 
 On a failed check, unreadable or malformed record, or ambiguous match,
 stop and report the blocker; preserve the checkpoint and user changes.
+If `test_selection` is present, it must occur once and satisfy the JSON
+schema in Step 4h. Its absence is allowed for older checkpoints, including
+`Done` cleanup. Do not apply the `Pending` test gate to a `Done` task.
 If the matching task is `Done`, verify the checkpoint's `sync_commit`
 field before removing it: the field must be present exactly once (not
 duplicated or ambiguous) and non-empty. Verify it is exactly one full
@@ -101,24 +105,56 @@ or the `sync_commit` field is missing, ambiguous, empty, or not a
 valid full commit ID, preserve the checkpoint and stop for user
 confirmation; do not treat a check error as proof of absence or
 presence. Ancestry verification confirms reachability at this point;
-it is not proof against later reverts. Older `Pending` checkpoints
-without a `sync_commit` field retain their existing recovery path;
-this ancestry check applies only to the `Done` cleanup route.
+it is not proof against later reverts. This ancestry check applies only
+to the `Done` cleanup route; `Pending` recovery requires exact HEAD below.
 Otherwise, it must be the first `Pending` task; stop
 and keep the record if it is not. Honor both Step 4 pre-task gates before
 resuming: a pending scope decision still routes to `/revise`, and an
 unmet prerequisite still requires the confirmation specified in Step 4.
 
-Run `git status --porcelain=v1 --untracked-files=normal` and stop if it
-fails. Ignore `.artifacts/` paths for this status check, as in Step 3 of
-`validate.md`. Use the checkpoint to distinguish two cases:
+Run `git status --porcelain=v1 --untracked-files=normal
+--ignore-submodules=none` and stop if it fails. Ignore `.artifacts/` paths
+for this status check, as in Step 3 of `validate.md`.
+
+**Pending post-sync recovery:** If `sync_commit` is present, it must occur
+exactly once, be non-empty, and resolve to exactly the stored full canonical
+commit ID using the same `rev-parse` check as the `Done` route. Require a
+clean implementation worktree, the matching task still `Pending`, the same
+planned and checkpoint branch, and current HEAD exactly equal to that ID.
+If `test_selection` is present, require exactly one valid selection under
+Step 4h. If it is absent, recover only if HEAD is the exact original task
+commit: inspect its headers to require exactly one parent, then verify
+`git rev-parse HEAD^ HEAD^{tree}` equals the recorded parent and tree. On
+any command error or mismatch, stop and preserve the checkpoint; matching
+`sync_commit` alone does not prove a post-update legacy record.
+
+For that exact original commit, establish the Step 4h pre-sync selection
+from the verified task delta and original guidance without running tests.
+If the selection or its scope cannot be proven, stop. Re-read the checkpoint
+and confirm the record is unchanged, the task is still `Pending`, and the
+branch, clean worktree and HEAD still match. Only then atomically add
+`test_selection`, using a same-directory temporary file and rename without
+changing any existing field; re-read and verify the complete record and
+state before proceeding. On any failed check or write, preserve the
+original proof and stop.
+
+Duplicates, malformed fields, command errors, or any mismatch also stop.
+Do not use the `Done` ancestry rule here. Skip branch setup, Steps 4a–4g
+and the sync operation: resume at Step 4h's **Post-sync test gate** without
+committing or syncing again. If interrupted before `sync_commit` was safely
+recorded, do not infer it from a similar commit.
+
+For a `Pending` checkpoint without `sync_commit`, retain the pre-sync
+recovery below. A saved selection without `sync_commit` is incomplete proof:
+stop and preserve it. Use the checkpoint to distinguish two cases:
 
 - **HEAD is still the recorded parent:** Verify that the index tree from
   `git write-tree` matches the recorded tree, that the reviewed task delta
   is still staged, and that there are no unstaged or untracked changes
   outside `.artifacts/`. If so, skip the remaining branch setup below
   and Steps 4a–4f; resume at Step 4g using the existing checkpoint. Do
-  not rerun earlier task steps or rewrite the checkpoint.
+  not redo implementation or rewrite the checkpoint. Step 4g may re-run
+  selected tests solely to recover missing test evidence.
 - **HEAD has changed:** Verify that the implementation worktree is clean
   and HEAD is a single-parent commit with the recorded parent and tree.
   Inspect only the commit headers from `git cat-file -p HEAD` to count
@@ -330,15 +366,51 @@ Write the production code that makes the tests from 4b pass:
 
 #### 4d: Run Tests
 
-Look up the test commands from the **Pre-PR Checks** section of
-`01-context.md`. Each entry has a purpose label (e.g., "unit test",
-"integration test"). Match the label to the type of tests you wrote:
+**Select tests:** Use the task's added or modified tests and affected
+packages, the task plan, the **Pre-PR Checks** in `01-context.md`, and
+applicable project test instructions and declared targets. Match each
+command's purpose label (e.g., "unit test", "integration test") to the
+tests written for the task. Use this same selection rule on resume:
 
 1. Run the unit test command for the specific package first (fast feedback)
-2. If integration tests were written, run the integration test command
+2. If integration tests were written and the project already declares a
+   focused integration target covering the task's tests, run that target
+   for feedback. Consult existing project instructions or build targets if
+   needed; do not invent a target. Otherwise leave integration execution to
+   `/validate`.
 
-Run each test command as a separate invocation — do not chain commands.
-Fix any failures before proceeding.
+If the test scope or a command cannot be established, or it is unclear
+whether an applicable focused target exists, stop and report the uncertainty;
+do not treat it as an empty selection or silently omit a target. A known
+absence of an applicable target defers integration to `/validate` as above.
+Run each selected command as a separate invocation — do not chain commands.
+On failure or interruption, leave the task `Pending` and preserve user
+changes; fix failures before proceeding.
+
+**Test outputs and tested inputs.** For a test here or in Step 4h that emits
+reports, use a repository-declared, supported report-output option to direct
+them to a newly allocated private scratch directory outside the worktree only
+when test selection, inputs and working directory remain equivalent. Do not
+invent flags or environment settings. If no such option is available, run
+normally.
+Compare the worktree before and after each command, including untracked and
+pre-existing dirty paths. In Step 4d, an attributable, in-scope change to
+an intended task input is handled by the retest rule below; any other
+unexpected write or uncertain origin stops the task `Pending` and is
+reported. In Step 4h and staged checkpoint recovery, any change to the
+verified snapshot or unexpected dirty state stops with the checkpoint intact.
+Do not use ignore rules to hide output, change those rules, or delete or move
+user files. Inspect known output paths even if ignored; the `.artifacts/`
+exception is for workflow state, not arbitrary test reports. Absence from
+Git status alone does not prove that a command wrote nothing there.
+
+For each passing selected test, retain evidence of the task inputs and
+selection actually tested, including file presence, bytes and modes for
+relevant source, tests and configuration. Include staged, unstaged and
+untracked task inputs; HEAD or the index alone is not sufficient. Compare
+before and after the command. If a test changes its inputs, re-run affected
+selected tests on the final inputs; stop if a stable tested state cannot be
+established. Keep secret values out of the evidence.
 
 If a test failure is ambiguous, use diagnostic failure routing (see below).
 
@@ -353,6 +425,18 @@ Run them scoped to the affected files or packages where possible. Fix
 any issues before committing — formatting and lint errors should be
 part of the task's commit, not a separate cleanup commit later.
 
+After these checks, compare the actual task inputs with the last passing
+Step 4d evidence. If inputs changed, re-run the affected selected tests on
+the final inputs before review; apply the same selection rule and do not
+silently narrow it, including when test configuration changes. If no
+selected tests are affected and that can be established, do not invent
+tests or run deferred integration. An empty overall selection cannot satisfy
+the required unit test; stop `Pending` if that selection is missing or
+uncertain. If inputs are unchanged, including a no-op formatter, do not add
+a test run. Apply this comparison after any later check that changes task
+inputs too; stop `Pending` if the tested state or selection cannot be
+established.
+
 If the lint tool reports errors and all error locations are in files
 you did not modify in this task, the errors are from pre-existing code
 or downstream callers not yet updated after an interface change — skip
@@ -361,8 +445,8 @@ the lint for this commit and note the skip in the implementation report
 before committing. The full validation suite in `/validate` will catch
 any remaining issues once all tasks are complete and the code compiles.
 
-Do not run the full validation suite here — save expensive checks
-(full test suite, coverage analysis, integration tests) for `/validate`.
+Do not run the full validation suite here — save full test suites,
+coverage analysis, and full integration tests for `/validate`.
 
 #### 4f: Code Review
 
@@ -382,6 +466,12 @@ git branch --show-current   # must match plan branch
 ```
 
 Stop on any capture or command error; report and preserve staged work.
+Before review, verify the intended staged task bytes and other relevant
+task inputs match the passing Step 4d evidence. If they changed, re-run
+affected selected tests, stage the intended final inputs, and pin the new
+snapshot before review, provided HEAD and branch remain unchanged. If
+equivalence cannot be established or either changes, stop with the task
+`Pending`; do not review or commit an untested snapshot.
 Verify the branch matches the plan and the task matches the current
 task number. The review below uses the frozen diff
 `git diff {reviewed_parent} {reviewed_tree}` so its acceptance
@@ -415,8 +505,8 @@ If the gate made code fixes, its internal re-review of the original
 frozen diff cannot certify the new state. Regardless of the gate's
 re-review result when fixes were made: re-run the task-scoped tests
 (Step 4d) and fast quality checks (Step 4e) to verify the fixes; if
-any check modified files (e.g. a formatter), re-run the task-scoped
-tests to confirm the final state passes. Once the required checks pass
+any check actually changed task inputs since the last passing evidence,
+re-run the affected selected tests. Once the required checks pass
 and all mutating operations finish, stage only the intended final task
 edits — including any formatter
 changes to those files — and verify the staged bytes are the tested
@@ -475,9 +565,9 @@ does, verify each mapped TC ID before proceeding to commit:
    Eventually/Consistently in Ginkgo, polling in pytest).
 3. If a TC ID mapped to this task has no corresponding test with
    sufficient assertion depth, write the missing test (Step 4b), run
-   it (Step 4d), run the fast quality checks (Step 4e); if any check
-   modified files, re-run Step 4d (same sequencing as the gate-fix
-   path above). Once the required checks pass and all mutating
+   it (Step 4d), run the fast quality checks (Step 4e); if a check
+   actually changed task inputs since the last passing evidence, re-run
+   the affected selected tests. Once the required checks pass and all mutating
    operations finish, stage only the intended final task edits — new
    tests and any formatter changes to
    already-staged task files — and verify the staged bytes match the
@@ -504,8 +594,10 @@ references a testplan that the code phase cannot use.
 verify that the pinned pair has not drifted: `git rev-parse HEAD` must
 equal `reviewed_parent`, `git write-tree` must equal `reviewed_tree`,
 and `git branch --show-current` must equal the captured active branch.
+Also verify the reviewed task inputs still match the passing test evidence.
 On mismatch or command error, stop, report, and preserve staged work;
-require re-review of the new state. The
+require any affected Step 4d tests on the final inputs and re-review of the
+new state before committing. The
 `reviewed_parent`, `reviewed_tree`, and verified branch are passed to
 Step 4g as the accepted proof for this task.
 
@@ -523,12 +615,12 @@ pending, stop and leave the task `Pending`.
 After approval, verify the state has not changed: run
 `git rev-parse HEAD` and `git write-tree` and confirm they equal
 `reviewed_parent` and `reviewed_tree` respectively; confirm the current
-branch matches the plan. If any value differs, the staged content is
-not the content that was reviewed: stop, leave the task `Pending`,
-preserve the user's working-tree changes, and require the new staged
-diff to go through Step 4f review (and renewed approval when required)
-before retrying. Do not silently re-stage, unstage, substitute a
-different snapshot, or create a checkpoint for the unreviewed state.
+branch matches the plan and the task inputs still match the passing test
+evidence. If any value differs, the reviewed or tested state no longer
+matches: stop, leave the task `Pending`, preserve the user's work, and
+require the needed Step 4d reruns and Step 4f review (and renewed approval
+when required) before retrying. Do not silently re-stage, unstage, substitute
+a different snapshot, or create a checkpoint for the unreviewed state.
 
 Atomically write a checkpoint to
 `.artifacts/implement/{issue-key}/.task-checkpoint` with these fields,
@@ -559,15 +651,27 @@ changes, and require the new staged diff to go through Step 4f review
 and renewed approval; do not auto-stage, replace the checkpoint, or
 restart without asking. If the existing checkpoint differs from the
 expected state, stop and ask the user before any restart.
+If passing tests for the checkpoint's exact task inputs cannot be
+established, re-derive the Step 4d selection from the verified checkpoint
+parent/tree task delta and applicable project guidance. Run those selected
+tests on the staged worktree to re-establish evidence, using Step 4d's
+output rule. Before and after each test, require the checkpoint fields,
+branch, HEAD and index tree to remain unchanged, with no unstaged or
+untracked changes outside `.artifacts/`. If selection, test results or the
+unchanged state cannot be established, stop `Pending` and keep the original
+checkpoint; do not infer coverage from the recorded tree, auto-stage, or
+replace the checkpoint. The existing review still applies only to that
+unchanged tree; any change requires re-review and renewed approval as above.
 
 **Both paths — final pre-commit check.**
 
 Immediately before attempting the commit, verify that
 `git rev-parse HEAD` equals the checkpoint `parent`, `git write-tree`
 equals the checkpoint `tree`, and the current branch matches the
-checkpoint `branch`. This check applies on every attempt, including
-each retry. On mismatch, leave the task `Pending`, preserve the
-checkpoint and user changes, and require the new staged diff to go
+checkpoint `branch`; also verify the task inputs match passing test
+evidence. This check applies on every attempt, including each retry. On
+mismatch or unavailable test evidence, leave the task `Pending`, preserve
+the checkpoint and user changes, and require the new staged diff to go
 through Step 4f review and renewed approval before retrying. No commit
 on errors or mismatch; no auto-restaging or replacing an existing
 checkpoint; no lost user changes. A changed snapshot requires
@@ -634,14 +738,36 @@ Check whether new commits exist on the base branch:
 git rev-list --count HEAD..origin/{local-base}
 ```
 
-If the count command fails, report the error and stop. Do not infer the
-base is current from missing output.
+If the count command fails, report the error and stop with the task
+`Pending` and checkpoint intact. Do not infer the base is current from
+missing output. If updates are needed, run `git rev-parse --verify
+origin/{local-base}^{commit}` to capture a full `sync_base` SHA and stop on
+error; verify that SHA is an ancestor after the update.
 
-If the count is 0, skip the base update. For a task not resumed from a
-checkpoint, proceed directly to Step 4i. For a resumed task, re-run the
-task's tests on current HEAD before proceeding.
+If the count is 0, skip the base update. A task not resumed from a
+checkpoint proceeds directly to Step 4i's **No-retest completion proof**;
+do not collect a new test inventory or run another test here. For a resumed
+task, establish the selection below, then proceed to **Record post-sync
+proof** and the test gate without updating the base.
 
-If new commits exist, sync the branch with the base. Check whether a
+**Establish pre-sync selection.** When a retest is required, including
+either Step 4g or Step 4h resume, inspect the verified checkpoint `parent`
+and `tree` task delta (`git diff {parent} {tree}`), relevant snapshot
+files, task plan, validation profile, and applicable project guidance and
+targets. Use the Step 4d selection rule; do not use the aggregate base-sync
+diff. Retain each selected command, working directory and its non-empty
+test scope with evidence from the original snapshots sufficient to identify
+the selected tests. Record exact test identities or repository-declared
+selectors with evidence establishing the non-empty set they select. Also
+retain whether integration was selected, deferred, or not applicable. This
+selection step does not execute tests. If selection, scope or applicability
+cannot be established, stop with the task `Pending` and the checkpoint
+intact. Do not invent an empty selection or silently drop a target.
+Integration genuinely deferred under Step 4d remains pending `/validate`,
+not passed.
+
+If new commits exist, establish that selection before updating the base,
+then sync the branch with the base. Check whether a
 PR has already been created by looking for
 `.artifacts/implement/{issue-key}/publish-metadata.json`.
 
@@ -659,9 +785,9 @@ comments and disrupts reviewers:
 git merge origin/{local-base}
 ```
 
-If the operation applies cleanly, re-run the task's tests to confirm
-the committed work still passes against the updated base. If tests
-fail, diagnose using the failure routing in Step 5.
+If the operation applies cleanly, proceed to **Record post-sync proof**.
+On interruption or an error other than conflicts, stop, report the error,
+and leave the task `Pending` with the checkpoint intact.
 
 **If there are conflicts:**
 
@@ -671,29 +797,100 @@ fail, diagnose using the failure routing in Step 5.
 4. Proceed only after the user approves the resolution (or resolves it
    themselves)
 5. After resolution, run `git rebase --continue` or commit the merge
-   resolution as appropriate, then re-run the task's tests
+   resolution as appropriate. Once the operation completes, proceed to
+   **Record post-sync proof**.
 
-For any task resumed from a checkpoint, proceed to Step 4i only after the
-task's tests pass on current HEAD. If the tests fail or are interrupted,
-leave the task `Pending` and keep the checkpoint. Use Step 5 to diagnose
-failures.
+**Record post-sync proof.** Before running any post-sync test or test
+discovery command, verify the checkpoint still has exactly the original
+task, branch, parent and tree fields, the task is still `Pending`, the
+current branch matches, no Git operation is in progress, and the
+implementation worktree is clean (Step 3 rules). If the base was updated,
+run `git merge-base --is-ancestor {sync_base} HEAD` and require exit 0; also
+verify the completed sync retained the reviewed task changes or the
+user-approved conflict resolution. If either cannot be established, stop.
+If no update was needed, HEAD must still be the verified task commit from
+Step 4g or Step 3. Capture the full canonical current commit with
+`git rev-parse --verify HEAD^{commit}`. With neither new field already
+present, atomically add both `sync_commit` and
+`test_selection` to the checkpoint without changing the original fields:
+write a temporary file in the same directory and rename it over the record.
+Store `test_selection` as one JSON object on one line:
+
+```text
+test_selection: {"integration":"selected|deferred|not-applicable","checks":[{"kind":"unit|integration","command":"...","cwd":"...","scope":["..."],"evidence":["..."]}]}
+sync_commit: {full-commit-id}
+```
+
+Use the actual integration state, commands, repository-root-relative working
+directories, non-empty test scopes and original snapshot evidence established
+above, not the placeholders. Evidence must identify the original snapshot
+paths and definitions that establish each scope; verify it against the
+checkpoint snapshots on recovery. Parse JSON as data with duplicate-key and type
+checks; reject missing, invalid or ambiguous fields. Checks must include the
+required unit tests and, when selected, focused integration tests; the
+integration state must agree with the checks. Verify commands against the
+project guidance before running them; never source the checkpoint as shell
+code or store secret values. If the selection cannot be safely recorded,
+stop. Re-read the record and verify every field, selection, branch,
+clean worktree and unchanged HEAD before any post-sync test. A duplicate,
+invalid, different or failed write/read stops with the task `Pending` and
+the original proof retained. If interrupted before this proof is safely
+written, Step 3 must not infer a post-sync commit.
+
+**Post-sync test gate.** On a fresh or recovered path, validate the unique
+canonical `sync_commit`, original proof fields and saved `test_selection`;
+verify the task is still `Pending`, branch and clean worktree match, and HEAD
+is exactly `sync_commit`. Missing, malformed or duplicate selection stops
+at this gate; only Step 3's exact-original-commit path may reconstruct a
+missing selection before reaching it.
+
+Run every selected test on that current HEAD, never against the historical
+snapshot. Prove each command still selects the saved scope. If a command is
+unavailable or its scope changed, use a replacement only when the current
+repository declares it and evidence proves it selects the same non-empty
+tests as the saved original scope. Compare exact test identities or use
+authoritative repository selector definitions proving the same test set; a
+similar name, an assumption, or an empty run is not evidence. If equivalence
+or execution cannot be established, stop with the task `Pending` and
+checkpoint intact. For each command, verify branch, clean worktree and exact
+HEAD before and after execution; require success and evidence that the
+intended non-empty test scope actually ran. If any check fails, is
+interrupted, runs no tests, or cannot prove its scope, stop and keep the
+checkpoint; diagnose failures using Step 5. Apply Step 4d's test-output
+isolation rule; an unexpected dirty worktree remains `Pending` and is
+reported, even after a passing command. Do not repeat sync or commit on
+recovery. Only after all selected tests pass on the verified HEAD proceed to
+Step 4i.
 
 #### 4i: Update Plan
 
-**Record post-sync commit.** Before changing the task status, verify
-that the original task, branch, parent and tree fields still match the
-checkpoint verified for this task. Capture the full current post-sync
-commit ID on the verified branch after Step 4h completes, using
-`git rev-parse --verify HEAD^{commit}`. If the matching checkpoint has
-no `sync_commit`, add it by atomically replacing the record without
-changing the original proof fields. If it already has exactly one valid
-`sync_commit` equal to that HEAD, reuse it unchanged: a previous run
-may have stopped before writing `Done`. On duplicate, invalid, or
-different values, stop and preserve the record rather than overwriting
-it. Re-read the record and confirm all original fields, exactly one
-matching `sync_commit`, and unchanged HEAD and branch before marking
-the task `Done`. On any failed check or write, report and keep the task
-`Pending` and checkpoint intact.
+Follow exactly one completion-proof branch: use **No-retest completion
+proof** only when routed there from Step 4h; otherwise use **Retest
+completion proof**. After that branch succeeds, mark the task `Done` below.
+
+**No-retest completion proof.** Only a fresh task routed directly here by
+Step 4h's zero-count path may use this branch. Verify the original task,
+branch, parent and tree fields, `Pending` status, clean worktree, planned
+branch and HEAD equal to the task commit verified in Step 4g. Verify the
+task inputs and test selection still match the passing Step 4d evidence;
+if they changed or cannot be verified, stop `Pending` and require affected
+tests on the final inputs before completion. Capture the full canonical
+HEAD as `sync_commit`. If `test_selection` is present, stop and preserve
+the checkpoint. If `sync_commit` is absent, add it by
+atomically replacing the checkpoint without changing the original fields;
+if it occurs exactly once and equals HEAD, reuse it. Stop on invalid,
+duplicate or different values. Re-read and verify the fields, exact HEAD
+and branch before marking `Done`. No `test_selection` is required here.
+An interrupted `Pending` checkpoint with only `sync_commit` follows Step
+3's exact-original-commit check; if verified, it retests rather than using
+this in-memory route. Otherwise it stops with the checkpoint intact.
+
+**Retest completion proof.** After the Step 4h test gate, re-read the
+checkpoint and verify the original task, branch, parent and tree fields,
+exactly one valid `sync_commit` and `test_selection`, the unchanged branch
+and clean HEAD equal to `sync_commit`, and successful Step 4h test results
+for that selection and commit. On any failed check in either branch, report
+and keep the task `Pending` and checkpoint intact.
 
 Mark the task as completed in `02-plan.md`:
 - Change `Pending` to `Done`
