@@ -617,6 +617,61 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         codes = {v["code"] for v in epic1["violations"]}
         self.assertIn("forward_dependency", codes)
 
+    def test_incomplete_table_rejects_unlisted_epic_dependency(self) -> None:
+        # Table order is 3, 1; epic 2 is missing. Mixing table order with
+        # numeric fallback would accept the 1 -> 3 -> 2 -> 1 cycle.
+        _write_epic_index(self.tmpdir, [3, 1])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[3]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[1]))
+        _write_epic(self.stories_dir, 3, "three",
+                    contract=_valid_contract(dependencies=[2]))
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        codes = {
+            v["code"] for e in result["epics"] for v in e["violations"]
+        }
+        self.assertIn("forward_dependency", codes)
+
+
+class TestEpicReferenceGrammar(_TempDirMixin, unittest.TestCase):
+    def test_duration_phrases_are_not_epic_references(self) -> None:
+        cases = {
+            "Epic 1 and Epic 5": ["1", "5"],
+            "Epics 1 and 5": ["1", "5"],
+            "Epics 1 and 3": ["1", "3"],
+            "Epic 1, 2, and 4": ["1", "2", "4"],
+            "Use Epics 1 and 2 to verify the report.": ["1", "2"],
+            "After Epic 1 and 5 minutes, verify the result.": ["1"],
+            "After Epic 1 & 5 hours, verify the result.": ["1"],
+            "After Epic 1 and 5-minute delay, verify.": ["1"],
+            "After Epic 1 and 5.5 hours, verify.": ["1"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(
+                    value_contract._extract_epic_refs(text), expected)
+
+    def test_duration_step_does_not_require_undeclared_epic(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(
+            self.stories_dir, 2, "two",
+            contract=_valid_contract(
+                standalone_validation=[
+                    {"step": "After Epic 1 and 5 minutes, verify the result.",
+                     "surface": "api"},
+                ],
+                dependencies=[1],
+            ),
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(
+            result["valid"],
+            f"violations: {[e['violations'] for e in result['epics']]}",
+        )
+
 
 # ---------------------------------------------------------------------------
 # Systematic matrix: field combinations

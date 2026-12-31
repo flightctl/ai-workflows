@@ -266,8 +266,9 @@ the staged copies in `revise-staging/`):
   scope, boundary, or ordering changed. At least one validation step
   must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or
   `manual`); dependencies must be active epics in earlier
-  `05-epics.md` table rows (epic-number order is the fallback when the
-  table is absent).
+  `05-epics.md` table rows. Epic-number order is the fallback only when
+  the table is absent or empty; an epic missing from a non-empty table
+  cannot be ordered, so its dependencies are rejected.
 
 **`[DOCS]` story re-evaluation (if any `[DOCS]` story is affected):**
 

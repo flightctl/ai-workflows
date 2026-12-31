@@ -48,8 +48,15 @@ _EPIC_TABLE_ROW_RE = re.compile(
     r"^\s*\|\s*\d+\s*\|\s*\[[^\]]*\]\(\s*06-stories/epic-(\d+)[^)]*\)",
     re.IGNORECASE,
 )
+_DURATION_UNIT_PATTERN = (
+    r"(?:ms|msecs?|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|"
+    r"h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos?|months?|"
+    r"y|yrs?|years?)"
+)
 EPIC_LIST_PATTERN = (
-    r"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*(?:Epics?\s+)?\d+)*")
+    rf"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*"
+    rf"(?:Epics?\s+\d+|"
+    rf"(?!\d+(?:\.\d+)?[\s-]+{_DURATION_UNIT_PATTERN}\b)\d+))*")
 _EPIC_REF_RE = re.compile(
     rf"(?:Epics|Epic)\s+({EPIC_LIST_PATTERN})", re.IGNORECASE)
 
@@ -442,12 +449,16 @@ def _dependency_precedes(
 ) -> bool:
     """Return True when *dep* precedes *idx* in implementation order.
 
-    Falls back to epic-number order when either epic is absent from the
-    staged ``05-epics.md`` table.
+    Epic-number order is used only when the ``05-epics.md`` table is
+    absent or empty. When a table exists, both epics must appear in it;
+    an epic missing from the table cannot be placed in the order, so the
+    dependency is rejected.
     """
+    if not order:
+        return dep < idx
     if dep in order and idx in order:
         return order.index(dep) < order.index(idx)
-    return dep < idx
+    return False
 
 
 def validate_epic_files(

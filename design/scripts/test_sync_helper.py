@@ -411,6 +411,14 @@ class TestResolveRefs(unittest.TestCase):
         result = sync_helper.resolve_refs("Epics 1 and 3.", self.manifest)
         self.assertEqual(result, "Epics EDM-101, 3 [unresolved].")
 
+    def test_duration_after_epic_list_not_resolved(self) -> None:
+        text = "After Epic 1 and 5 minutes, verify the result."
+        result = sync_helper.resolve_refs(text, self.manifest)
+        self.assertEqual(
+            result,
+            "After Epic EDM-101 and 5 minutes, verify the result.",
+        )
+
     def test_repeated_epic_label_list_refs(self) -> None:
         result = sync_helper.resolve_refs("Epic 1, Epic 2.", self.manifest)
         self.assertEqual(result, "Epics EDM-101, EDM-102.")

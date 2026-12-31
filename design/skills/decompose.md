@@ -232,7 +232,8 @@ Write `.artifacts/design/{issue-key}/05-epics.md`:
 List rows in implementation order. The `#` column is the epic's stable
 identity, not its order; `/revise` may reorder rows without renumbering
 files. The value-contract gate reads this row order as the staged
-implementation order.
+implementation order. Every active epic must have a row; an epic
+missing from a non-empty table cannot be ordered.
 
 {PRD Requirements column: list the primary requirements for quick reference.
  If an epic maps to more than ~8 requirements, list the most significant
@@ -739,9 +740,11 @@ decomposition review. Verify:
    dependencies that are not active earlier epics (later, self,
    missing, or removed). "Earlier" means the `05-epics.md` table row
    order (implementation order), with epic-number order as the fallback
-   when the table is absent. Also reject any epic that exists only
-   because another epic was considered too large — that is a planning
-   judgment the helper cannot infer.
+   only when the table is absent or empty. An epic missing from a
+   non-empty table cannot be ordered, so its dependencies are rejected.
+   Also reject any epic that exists only because another epic was
+   considered too large — that is a planning judgment the helper cannot
+   infer.
 
    This is a blocking check: if it fails, do not invoke the
    decomposition review and do not report success. Correct the contract
