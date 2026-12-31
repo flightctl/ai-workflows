@@ -94,8 +94,13 @@ def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _has_removed_status(path: Path) -> bool:
-    """Return True when the file's frontmatter has ``status: removed``."""
+def has_removed_status(path: str | Path) -> bool:
+    """Return True when the file's frontmatter has ``status: removed``.
+
+    Uses the same simple ``key: value`` parsing as
+    ``sync_helper.read_frontmatter``: keys and values are
+    whitespace-trimmed and compared case-insensitively.
+    """
     try:
         with open(path, "r", encoding="utf-8") as handle:
             if handle.readline().rstrip("\n") != "---":
@@ -104,8 +109,10 @@ def _has_removed_status(path: Path) -> bool:
                 line = line.rstrip("\n")
                 if line == "---":
                     break
-                if line.strip().lower() == "status: removed":
-                    return True
+                if ":" in line:
+                    key, _, value = line.partition(":")
+                    if key.strip().lower() == "status":
+                        return value.strip().lower() == "removed"
     except OSError:
         return False
     return False
@@ -425,6 +432,19 @@ class ImplementationOrderError(ValueError):
     """Raised when ``05-epics.md`` exists but cannot provide an order."""
 
 
+def _is_separator_cells(cells: list[str]) -> bool:
+    return bool(cells) and all(
+        cell and set(cell) <= set("-: ") for cell in cells)
+
+
+def _looks_like_epic_data_row(line: str, cells: list[str]) -> bool:
+    if _EPIC_TABLE_ROW_RE.match(line):
+        return True
+    if re.search(r"epic-\d+", line, re.IGNORECASE):
+        return True
+    return bool(cells) and cells[0].strip().isdigit()
+
+
 def read_implementation_order(
     artifacts_dir: str | Path,
 ) -> list[int] | None:
@@ -450,10 +470,27 @@ def read_implementation_order(
     saw_table_line = False
     saw_header = False
     saw_separator = False
-    saw_data_row = False
+    global_saw_table_line = False
+    global_saw_separator = False
+    global_saw_data_row = False
     order: list[int] = []
     for line in text.splitlines():
         stripped = line.strip()
+        has_pipe = "|" in line
+        global_cells = (
+            [cell.strip() for cell in stripped.strip("|").split("|")]
+            if has_pipe else []
+        )
+        if has_pipe:
+            if not global_saw_table_line:
+                global_saw_table_line = True
+                if _looks_like_epic_data_row(line, global_cells):
+                    global_saw_data_row = True
+            elif (not global_saw_separator
+                  and _is_separator_cells(global_cells)):
+                global_saw_separator = True
+            else:
+                global_saw_data_row = True
         if stripped.startswith("## "):
             if in_epics:
                 break
@@ -465,27 +502,25 @@ def read_implementation_order(
         cells = [cell.strip() for cell in stripped.strip("|").split("|")]
         if not saw_table_line:
             saw_table_line = True
-            if "#" in cells and any(
-                    "epic" in cell.lower() for cell in cells):
+            if (not _looks_like_epic_data_row(line, cells)
+                    and "#" in cells and any(
+                        "epic" in cell.lower() for cell in cells)):
                 saw_header = True
             continue
         if not saw_header:
             # The table started with an unparseable header. A separator
             # alone is still an empty table; any data row is not.
-            if cells and all(
-                    cell and set(cell) <= set("-: ") for cell in cells):
+            if _is_separator_cells(cells):
                 saw_separator = True
                 continue
             raise ImplementationOrderError(
                 f"{path}: Epics table has an unparseable header")
         if not saw_separator:
-            if cells and all(
-                    cell and set(cell) <= set("-: ") for cell in cells):
+            if _is_separator_cells(cells):
                 saw_separator = True
                 continue
             raise ImplementationOrderError(
                 f"{path}: Epics table is missing its separator row")
-        saw_data_row = True
         match = _EPIC_TABLE_ROW_RE.match(line)
         if not match:
             raise ImplementationOrderError(
@@ -493,9 +528,13 @@ def read_implementation_order(
         idx = int(match.group(1))
         if idx not in order:
             order.append(idx)
-    if not saw_table_line or not saw_data_row:
-        return None
-    return order
+    if order:
+        return order
+    if global_saw_data_row:
+        raise ImplementationOrderError(
+            f"{path}: contains table-like content but no parseable "
+            f"Epics table")
+    return None
 
 
 def _dependency_precedes(
@@ -524,7 +563,7 @@ def validate_epic_files(
     active_indices: set[int] = set()
     for path in epic_files:
         idx = _parse_epic_index(path.name)
-        if idx is not None and not _has_removed_status(path):
+        if idx is not None and not has_removed_status(path):
             active_indices.add(idx)
 
     results: list[dict[str, Any]] = []
@@ -541,7 +580,7 @@ def validate_epic_files(
             "valid": True,
             "violations": [],
         }
-        if _has_removed_status(path):
+        if has_removed_status(path):
             entry["active"] = False
             entry["skipped"] = True
             results.append(entry)
@@ -596,6 +635,10 @@ def validate_epic_files(
                             f"{path.name} depends on Epic {dep}, which is "
                             f"not an active epic",
                         ))
+                    elif order and idx not in order:
+                        # The missing table row is reported separately;
+                        # dependency order cannot be evaluated.
+                        continue
                     elif not _dependency_precedes(dep, idx, order):
                         entry["violations"].append(_violation(
                             "forward_dependency",

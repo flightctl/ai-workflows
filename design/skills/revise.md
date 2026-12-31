@@ -421,6 +421,15 @@ when the epic genuinely lacks standalone user value or validation.
 Re-run the gate after every correction. Do not proceed to Step 5 until
 it passes.
 
+If the gate reports a top-level `05-epics.md` error, repair the index
+rather than the contracts: for an unparseable Epics table, correct the
+header/rows and re-run the gate; for an unreadable file, stop and ask
+the user for help. If the gate reports
+`missing_from_implementation_order` for an active epic, add that epic's
+row to the non-empty Epics table, placed so each declared dependency
+appears earlier, and re-run the gate. Do not change epic scope or
+contracts for an index repair.
+
 ### Step 5: Update Artifacts
 
 **Handoff receipt (when consuming a handoff).** Before any save or

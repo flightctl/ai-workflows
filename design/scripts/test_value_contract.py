@@ -632,7 +632,20 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         codes = {
             v["code"] for e in result["epics"] for v in e["violations"]
         }
-        self.assertIn("forward_dependency", codes)
+        self.assertIn("missing_from_implementation_order", codes)
+
+    def test_missing_from_table_skips_order_checks(self) -> None:
+        _write_epic_index(self.tmpdir, [2])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[2]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[]))
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
+        codes = {v["code"] for v in epic1["violations"]}
+        self.assertIn("missing_from_implementation_order", codes)
+        self.assertNotIn("forward_dependency", codes)
 
     def test_unparseable_index_fails_closed(self) -> None:
         _write_epic(self.stories_dir, 1, "one",
@@ -688,6 +701,76 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
         codes = {v["code"] for v in epic1["violations"]}
         self.assertIn("forward_dependency", codes)
+
+    def test_singular_epic_heading_with_table_fails_closed(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epic\n\n"
+            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+            "Dependencies |\n"
+            "|---|------|-------------|---------|-----------------|"
+            "--------------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
+            "| 1 | [One](06-stories/epic-1-one.md) | M | "
+            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
+        self.assertIn("table-like content", result["errors"][0])
+
+    def test_no_outer_pipe_table_fails_closed(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "# | Epic\n"
+            "---|---\n"
+            "2 | [Two](06-stories/epic-2-two.md)\n"
+            "1 | [One](06-stories/epic-1-one.md)\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
+        self.assertIn("table-like content", result["errors"][0])
+
+    def test_single_row_without_header_fails_closed(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
+        self.assertIn("table-like content", result["errors"][0])
+
+    def test_removed_status_whitespace_is_shared(self) -> None:
+        (self.stories_dir / "epic-1-one.md").write_text(
+            "---\nstatus:  removed\n---\n# Epic 1: one\n",
+            encoding="utf-8",
+        )
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        _write_epic_index(self.tmpdir, [1, 2])
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(result["valid"])
+        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
+        self.assertFalse(epic1["active"])
+        self.assertTrue(epic1["skipped"])
 
     def test_active_epic_missing_from_table_fails(self) -> None:
         _write_epic_index(self.tmpdir, [1])

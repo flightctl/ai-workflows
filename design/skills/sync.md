@@ -457,6 +457,36 @@ items by the `05-epics.md` Epics table row order (implementation
 order), so a predecessor's Jira key exists before a dependent epic is
 created. Do not sort epics by filename number.
 
+**Epic reference-availability guard (per epic).** Before creating or
+updating an epic, run `check-ref-availability` against the current
+on-disk manifest with the epic's qualified ID:
+
+```bash
+REF_ERR=$(mktemp) || { echo "FATAL: cannot create temp file" >&2; exit 1; }
+REF_EXIT=0
+REF_CHECK=$(python3 "$SYNC_HELPER" check-ref-availability \
+  .artifacts/design/{issue-key}/ \
+  "epic-{N}" 2>"$REF_ERR") || REF_EXIT=$?
+REF_ERR_TEXT=$(cat "$REF_ERR")
+rm -f "$REF_ERR"
+```
+
+Interpret the result fail-closed:
+
+- **Ready:** proceed with the create/update.
+- **Blocked:** do not create or update the epic, and do not write a
+  description containing `[unresolved]`. Record it as blocked and
+  continue with independent epics. Dependents of a blocked epic are
+  also blocked because the missing Jira key remains unavailable; the
+  guard reports them on the next check.
+- **Any other result:** stop and report `REF_EXIT`, `REF_ERR_TEXT`, and
+  raw `REF_CHECK`.
+
+After a creation failure, if the user chooses "skip it and continue",
+run this guard for every remaining epic before any further write. A
+skipped predecessor blocks its dependents transitively; never create or
+update an epic whose contract references an epic with no Jira key.
+
 **Pre-creation duplicate check (per epic).** Before creating each epic,
 search Jira for existing children of {feature-key} whose summary matches
 the epic title. Use a JQL query like:
@@ -514,9 +544,16 @@ first call to populate the manifest's `feature_key` field.
 successfully (they are already recorded in the manifest) and which one
 failed, including the error. Offer to: (a) retry the failed epic, or
 (b) skip it and continue with the remaining epics. Do not silently
-continue past a failure.
+continue past a failure. If the user skips it, apply the epic
+reference-availability guard above to every remaining epic before any
+further write; dependents of the skipped epic are blocked.
 
 #### 5b: Update Changed Epics
+
+**Reference-availability guard.** Before calling `prepare` for a
+changed or reopened epic, run the same `check-ref-availability` guard
+as in Step 5a with this epic's qualified ID. If it is blocked, skip the
+update and do not write a description containing `[unresolved]`.
 
 For each epic categorized as **Changed** or **Reopened**, prepare the
 updated description and hash using the epic `prepare` recipe from the

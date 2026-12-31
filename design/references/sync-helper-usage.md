@@ -317,7 +317,8 @@ Schema:
   table row order (implementation order). Epic-number order is the
   fallback only when the table is absent or empty; an active epic
   missing from a non-empty table is rejected, and its dependencies
-  cannot be ordered. An unreadable or unparseable `05-epics.md` fails
+  cannot be ordered. An unreadable or unparseable `05-epics.md` —
+  including table-like content outside a parseable Epics table — fails
   the gate closed.
 
 The parser is strict: unknown fields (including unknown step fields),

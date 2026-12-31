@@ -742,7 +742,8 @@ decomposition review. Verify:
    order (implementation order), with epic-number order as the fallback
    only when the table is absent or empty. An active epic missing from
    a non-empty table is rejected, and its dependencies cannot be
-   ordered; an unreadable or unparseable `05-epics.md` fails the gate
+   ordered; an unreadable or unparseable `05-epics.md` — including
+   table-like content outside a parseable Epics table — fails the gate
    closed. Also reject any epic that exists only because another epic
    was considered too large — that is a planning judgment the helper
    cannot infer.

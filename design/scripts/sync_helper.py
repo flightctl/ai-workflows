@@ -73,6 +73,8 @@ from value_contract import (  # noqa: E402
     VALUE_CONTRACT_SECTION,
     ImplementationOrderError,
     has_duplicate_contract_sections,
+    has_removed_status,
+    parse_contract_section,
     read_implementation_order,
     render_contract_section,
     split_epic_list as _split_epic_list,
@@ -141,19 +143,6 @@ def read_frontmatter(filepath: str | Path) -> dict[str, str]:
                 key, _, value = line.partition(":")
                 result[key.strip()] = value.strip()
     return result
-
-
-def has_removed_status(filepath: str | Path) -> bool:
-    """Return True if the file's frontmatter has ``status: removed``.
-
-    Returns False (not removed) if the file cannot be read -- the caller
-    will encounter the error when reading the file for other purposes.
-    """
-    try:
-        fm = read_frontmatter(filepath)
-    except OSError:
-        return False
-    return fm.get("status", "").lower() == "removed"
 
 
 def _validate_manifest_shape(manifest: Any, source: str) -> dict[str, Any]:
@@ -1644,7 +1633,8 @@ def check_ref_availability(
     reads its artifact file, extracts required refs (Dependencies and
     Contributing stories for DOCS), and checks each against the
     current manifest.  Also verifies that the owning epic has a Jira
-    key (required for story creation).
+    key (required for story creation).  Epic IDs (``epic-N``) are
+    checked against their Epic Value Contract ``dependencies``.
 
     Returns a dict with:
 
@@ -1667,6 +1657,68 @@ def check_ref_availability(
     blocked: list[dict[str, Any]] = []
 
     for qid in story_qids:
+        epic_match = re.fullmatch(r"epic-(\d+)", qid)
+        if epic_match:
+            epic_idx = int(epic_match.group(1))
+            candidates = sorted(
+                path for path in stories_dir.glob("epic-*.md")
+                if _parse_epic_index(path.name) == epic_idx)
+            if not candidates:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"artifact file not found for {qid}"})
+                continue
+            if len(candidates) > 1:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"ambiguous: multiple files match {qid}: "
+                              f"{', '.join(c.name for c in candidates)}"})
+                continue
+            path = candidates[0]
+            if has_removed_status(path):
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"{qid} is marked removed"})
+                continue
+            try:
+                sections = _extract_sections(path)
+            except OSError as exc:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"cannot read {path.name}: {exc}"})
+                continue
+            contract, violations = parse_contract_section(
+                sections.get(VALUE_CONTRACT_SECTION))
+            if contract is None or violations:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"{qid} has an invalid Epic Value Contract"})
+                continue
+            deps = contract.get("dependencies")
+            if not isinstance(deps, list):
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"{qid} has invalid dependencies"})
+                continue
+            missing: list[str] = []
+            refs: dict[str, str] = {}
+            for dep in deps:
+                if not isinstance(dep, int) or isinstance(dep, bool):
+                    continue
+                dep_qid = f"epic-{dep}"
+                key = available.get(dep_qid)
+                if key:
+                    refs[dep_qid] = key
+                else:
+                    missing.append(dep_qid)
+            if missing:
+                blocked.append({
+                    "qid": qid, "missing": missing,
+                    "reason": "required epic has no Jira key"})
+            else:
+                ready.append({"qid": qid, "refs": refs})
+            continue
+
         # Parse epic_index and story_index from qualified ID
         m = re.fullmatch(r"story-(\d+)\.(\d+)", qid)
         if not m:
@@ -2428,7 +2480,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_check.add_argument(
         "story_qids", nargs="+",
-        help="Qualified story IDs (e.g. story-1.01 story-2.03).",
+        help="Qualified story or epic IDs (e.g. story-1.01 epic-2).",
     )
 
     # compute-cascade-closures

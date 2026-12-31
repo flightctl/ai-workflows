@@ -351,6 +351,11 @@ class TestFrontmatter(_TmpDirMixin, unittest.TestCase):
         _write(p, "---\nstatus: removed\n---\n# Title\n")
         self.assertTrue(sync_helper.has_removed_status(p))
 
+    def test_removed_status_extra_whitespace(self) -> None:
+        p = Path(self.tmpdir) / "f.md"
+        _write(p, "---\nstatus:  removed\n---\n# Title\n")
+        self.assertTrue(sync_helper.has_removed_status(p))
+
     def test_no_frontmatter(self) -> None:
         p = Path(self.tmpdir) / "f.md"
         _write(p, "# Title\nNo frontmatter here.\n")
@@ -4703,6 +4708,17 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn("implementation", flat)
         self.assertIn("Do not sort epics by filename number", flat)
 
+    def test_sync_step5_has_epic_ref_guard(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step5 = sync_md.split("### Step 5:")[1].split("### Step 6:")[0]
+        flat = " ".join(step5.split())
+        self.assertIn("Epic reference-availability guard", flat)
+        self.assertIn('"epic-{N}"', flat)
+        self.assertIn("skip it and continue", flat)
+        self.assertIn("transitively", flat)
+
 
 class TestReviseValueContractGate(unittest.TestCase):
     """/revise must update contracts and validate staged artifacts."""
@@ -4742,6 +4758,9 @@ class TestReviseValueContractGate(unittest.TestCase):
         self.assertIn("revise-staging", flat)
         self.assertIn("including unchanged epics", flat)
         self.assertIn("Do not proceed to Step 5", flat)
+        self.assertIn("missing_from_implementation_order", flat)
+        self.assertIn("top-level `05-epics.md` error", flat)
+        self.assertIn("index repair", flat)
 
     def test_revise_schema_repair_without_scope_change(self) -> None:
         flat = " ".join(self._revise_md.split())
@@ -6074,6 +6093,57 @@ class TestCheckRefAvailability(_TmpDirMixin, unittest.TestCase):
         self.assertEqual(len(r["ready"]), 0)
         self.assertEqual(len(r["blocked"]), 1)
         self.assertTrue(any("story-9.99" in m for m in r["blocked"][0]["missing"]))
+
+    def test_epic_dependencies_available(self) -> None:
+        """Epic whose contract dependencies have keys is ready."""
+        _make_epic(self.sd, 1, "building")
+        dep = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep)
+        dep.write_text(dep.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        _make_manifest(self.arts, [{
+            "file": "epic-1-building.md", "jira_key": "EDM-101",
+            "content_hash": "h", "synced_status": "active",
+            "stories": [],
+        }])
+        r = sync_helper.check_ref_availability(
+            ["epic-2"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["ready"]), 1)
+        self.assertEqual(r["ready"][0]["qid"], "epic-2")
+        self.assertEqual(r["blocked"], [])
+
+    def test_epic_missing_dependency_blocked(self) -> None:
+        """Epic whose contract dependency has no key is blocked."""
+        _make_epic(self.sd, 1, "building")
+        dep = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep)
+        dep.write_text(dep.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        _make_manifest(self.arts, [])
+        r = sync_helper.check_ref_availability(
+            ["epic-2"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["ready"]), 0)
+        self.assertEqual(len(r["blocked"]), 1)
+        self.assertEqual(r["blocked"][0]["missing"], ["epic-1"])
+
+    def test_skipped_predecessor_blocks_dependents(self) -> None:
+        """A skipped epic blocks direct and transitive dependents."""
+        _make_epic(self.sd, 1, "building")
+        dep2 = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep2)
+        dep2.write_text(dep2.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        dep3 = _make_epic(self.sd, 3, "verify")
+        _add_contract(dep3)
+        dep3.write_text(dep3.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [2]'))
+        _make_manifest(self.arts, [])
+        r = sync_helper.check_ref_availability(
+            ["epic-2", "epic-3"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["blocked"]), 2)
+        blocked = {b["qid"]: b["missing"] for b in r["blocked"]}
+        self.assertEqual(blocked["epic-2"], ["epic-1"])
+        self.assertEqual(blocked["epic-3"], ["epic-2"])
 
     def test_after_recording_key_becomes_ready(self) -> None:
         """After recording a key, story becomes ready."""
