@@ -4372,6 +4372,7 @@ class TestDecomposePhaseContract(unittest.TestCase):
         flat = " ".join(review_md.split())
         self.assertIn("What can a user do with this epic alone", flat)
         self.assertIn("HIGH structural finding", flat)
+        self.assertIn("epic is later when it depends on this one", flat)
         self.assertIn("if size were", flat.lower())
         self.assertIn("ignored", flat.lower())
 

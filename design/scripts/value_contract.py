@@ -538,12 +538,12 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
 def render_contract_section(
     section_text: str | None,
     resolve_prose: Callable[[str], str] = str,
-    resolve_dependencies: Callable[[str], str] = str,
+    dependency_label: Callable[[int], str] = "Epic {}".format,
 ) -> str | None:
     """Render a valid contract as human-readable markdown for Jira.
 
-    The two callables replace local references with Jira keys, so the
-    caller can treat free text and declared dependencies differently.
+    *resolve_prose* maps each free-text value to the text to show.
+    *dependency_label* maps a dependency's epic index to its label.
     """
     contract, violations = parse_contract_section(section_text)
     if contract is None or violations:
@@ -558,6 +558,6 @@ def render_contract_section(
     for step in contract["standalone_validation"]:
         text = resolve_prose(step["step"].replace(chr(10), " "))
         lines.append(f"  - [{step['surface']}] {text}")
-    dep_text = ", ".join(f"Epic {dep}" for dep in deps) if deps else "None"
-    lines.append(f"- **Dependencies:** {resolve_dependencies(dep_text)}")
+    dep_text = ", ".join(dependency_label(dep) for dep in deps) or "None"
+    lines.append(f"- **Dependencies:** {dep_text}")
     return "\n".join(lines)

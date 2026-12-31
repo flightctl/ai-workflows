@@ -107,7 +107,10 @@ requirements.
    requires a later epic, or an undeclared epic's API, CLI, UI, or QE
    work — or no validation step declares a user-facing surface (only
    `unit`, `integration`, `database`, or `other`) — that is a HIGH
-   structural finding. A schema/store/projection/foundation epic
+   structural finding. Another epic is later when it depends on this one,
+   directly or through others. Epic numbers and `05-epics.md` rows do not
+   decide it, so a dependency on a higher-numbered epic is fine.
+   A schema/store/projection/foundation epic
    separated from the epic that supplies its user-facing surface is the
    canonical failure; flag it HIGH, not as a preference.
    Also ask whether each boundary would still exist if size were

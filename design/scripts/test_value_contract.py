@@ -786,37 +786,50 @@ class TestEpicDependencyOrder(_TempDirMixin, unittest.TestCase):
         rc, result = self._run("validate-value-contracts", str(self.tmpdir))
         self.assertEqual((rc, result["valid"]), (0, True), result)
 
-    def test_jira_text_keeps_unknown_epics_in_steps_as_written(self) -> None:
-        epic = _write_epic(
-            self.stories_dir, 3, "e3",
-            contract=_valid_contract(
-                standalone_validation=[
-                    {"step": "Open the report that Epic 1 created.",
-                     "surface": "ui"},
-                    {"step": "Deploy without Epic 2 installed.",
-                     "surface": "cli"},
-                ],
-                dependencies=[1, 4],
-            ),
-        )
+    def _jira_lines(self, **contract) -> list[str]:
+        """Render Epic 3 for Jira when only Epic 1 and Story 1.01 have keys."""
+        epic = _write_epic(self.stories_dir, 3, "e3",
+                           contract=_valid_contract(**contract))
         manifest = self.tmpdir / "sync-manifest.json"
         manifest.write_text(json.dumps({
             "schema_version": 2, "feature_key": "EDM-1",
             "epics": [{
                 "file": "epic-1-e1.md", "jira_key": "EDM-101",
                 "title": "One", "content_hash": "x",
-                "synced_status": "active", "stories": [],
+                "synced_status": "active",
+                "stories": [{
+                    "file": "story-01-s.md", "jira_key": "EDM-201",
+                    "title": "S", "content_hash": "x",
+                    "synced_status": "active",
+                }],
             }],
         }), encoding="utf-8")
         _, result = self._run(
             "prepare", str(epic), str(manifest), "--type", "epic")
-        lines = result["description"].splitlines()
-        self.assertIn("  - [ui] Open the report that Epic EDM-101 created.",
-                      lines)
-        self.assertIn("  - [cli] Deploy without Epic 2 installed.", lines)
-        # A declared dependency without a key must stay visible as a problem.
-        self.assertIn("- **Dependencies:** Epics EDM-101, 4 [unresolved]",
-                      lines)
+        return result["description"].splitlines()
+
+    def test_jira_text_only_replaces_references_that_have_a_key(self) -> None:
+        cases = {
+            "Open the report that Epic 1 created.":
+                "Open the report that Epic EDM-101 created.",
+            "Deploy without Epic 2 installed.":
+                "Deploy without Epic 2 installed.",
+            "Use Epics 2 and 4 together.": "Use Epics 2 and 4 together.",
+            "Use Epic 2 and Epic 4.": "Use Epic 2 and Epic 4.",
+            "Check that epic 2 works.": "Check that epic 2 works.",
+            "Use Epics 1, 2 & 4.": "Use Epics EDM-101, 2 & 4.",
+            "Repeat Stories 1.01, 2.03.": "Repeat Stories EDM-201, 2.03.",
+        }
+        lines = self._jira_lines(standalone_validation=[
+            {"step": step, "surface": "cli"} for step in cases])
+        for step, expected in cases.items():
+            with self.subTest(step=step):
+                self.assertIn(f"  - [cli] {expected}", lines)
+
+    def test_jira_text_marks_a_dependency_without_a_key(self) -> None:
+        self.assertIn(
+            "- **Dependencies:** Epic EDM-101, Epic 4 [unresolved]",
+            self._jira_lines(dependencies=[1, 4]))
 
 
 class TestDuplicateContractRendering(_TempDirMixin, unittest.TestCase):

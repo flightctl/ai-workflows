@@ -909,7 +909,7 @@ should not resolve them unilaterally.
 
 ## Output
 
-- `.artifacts/design/{issue-key}/05-epics.md` (epic metadata and ordering)
+- `.artifacts/design/{issue-key}/05-epics.md` (overview for readers)
 - `.artifacts/design/{issue-key}/06-stories/epic-{N}-{slug}.md` (one per epic)
 - `.artifacts/design/{issue-key}/06-stories/epic-{N}/story-{NN}-{slug}.md` (one per story)
 - `.artifacts/design/{issue-key}/07-coverage.md`

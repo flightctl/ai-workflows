@@ -325,8 +325,9 @@ non-whitespace content outside the JSON block, and files with more than
 one `## Epic Value Contract` section are rejected.
 
 The gate does not look for epic references in the contract's text. When
-`prepare` renders a contract, a reference in its text becomes a Jira key
-if one exists and otherwise stays as written. A declared dependency
+`prepare` renders a contract, each number in a reference such as
+`Epics 1 and 2` becomes a Jira key if one exists; everything else stays
+as written. A declared dependency
 without a key is still marked `[unresolved]`.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
