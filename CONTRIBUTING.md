@@ -417,6 +417,32 @@ prompt. The directory is optional and follows these conventions:
   - **Search/query scripts** (e.g., checking for existing PRs): May define their own exit code semantics in their docstrings (e.g., 0 = match found, 1 = no match, 2 = error). The docstring is the source of truth for these scripts.
 - Use Python 3 or bash — whichever fits the task
 
+### Do not parse data out of human text
+
+Text written for people changes shape without changing meaning: a second table,
+a `]` in a title, or a reordered row breaks a parser while the file still reads
+correctly. More regexes only move the problem to the next variant.
+
+- **Store a fact as data when a script acts on it.** Use a JSON file, one fenced
+  JSON block, or simple frontmatter fields, with a schema the script validates.
+  Reading that block out of a Markdown file is fine.
+- **Write each fact once.** If people also need to see it, generate the readable
+  form from the data, or treat the readable copy as information only.
+- **Leave the meaning of text to the model or a reviewer.** A script must not
+  infer facts such as order, dependencies, or status from prose or layout.
+- **If a review keeps finding new formats that a parser must accept, stop.** Move
+  the fact into structured data instead of extending the parser.
+
+For example, `design` takes epic order from the `dependencies` array in each
+epic's JSON contract, not from the row order of the table in `05-epics.md`.
+
+The rule covers files that our packages write. Scripts may still parse formats
+they do not control, such as tool output. Some older scripts do not follow the
+rule yet; do not extend their text parsing, and move the fact into data when you
+change that behavior.
+
+### Current use
+
 Currently, workflow scripts and `skills/report-bug/scripts/` use this pattern.
 
 ## Prompts

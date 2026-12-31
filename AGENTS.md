@@ -127,6 +127,7 @@ Critical for symlink resolution:
 5. **Artifact persistence**: Significant workflow outputs are saved to `.artifacts/{workflow-name}/{context}/`; simple skills persist artifacts only when their contract explicitly requires it
 6. **Read-only reviews**: skill-reviewer never modifies target skill files during review
 7. **Artifact isolation**: `.artifacts/{workflow-name}/` is each workflow's private state. Other workflows must never read from or write to another workflow's artifact directory. The shared interfaces between workflows are: Jira (canonical source for issue data), published docs repo files (PRDs, designs, testplans), and workspace-level config at `.artifacts/config.json`
+8. **Scripts never parse data out of human text**: If a script acts on a fact, the package stores that fact as structured data (JSON, or simple frontmatter fields) and the script reads only that. Do not recover facts from Markdown tables, headings, list order, or sentences with regexes. See [Scripts](CONTRIBUTING.md#scripts)
 
 ## Package Versioning
 
