@@ -9,6 +9,8 @@ operation in any sync run.
 The helper script lives at `scripts/sync_helper.py` under the design
 package root.  From the built-in phase file `skills/sync.md`, it is at
 `../scripts/sync_helper.py` — two directories up, then into `scripts/`.
+It imports `value_contract.py` from the same directory; keep both files
+together.
 
 To resolve the helper, record the absolute path of the **built-in**
 `design/skills/sync.md` that you are reading — not `design/SKILL.md`
@@ -280,61 +282,41 @@ blocked.
 
 Run `validate-value-contracts` before any Jira write (sync Step 4). It
 reads every `06-stories/epic-{N}-{slug}.md`, skips files with
-`status: removed`, and requires a `## Epic Value Contract` section with:
+`status: removed`, and requires a `## Epic Value Contract` section
+containing exactly one fenced JSON block and no other content:
 
-- `User outcome` — non-empty and not `None`.
-- `User-facing surface` — non-empty and not `None`. Path parameters
-  such as `GET /devices/{device_id}` are valid.
-- `Standalone validation` — non-empty, and not `None`,
-  `unit/integration tests only`, or `direct database inspection`.
-  Test-only validation is rejected regardless of whether `only` is
-  present or where it appears (`Run unit tests`, `Run only unit tests`,
-  `Only run unit tests`), including with trailing qualifiers like
-  `for now`. Multi-line and numbered test-only steps are evaluated
-  together; newline-separated actions are separate steps, while
-  wrapped lines that continue a sentence stay with their step. Any
-  step that exercises the API, CLI, or UI keeps the validation valid.
-  Field values may span blank lines; the next field bullet ends the
-  value.
-- `Dependencies` — present. `None` is valid; any other declaration must
-  contain epic references. Unresolved markers such as `TBD`, `TODO`,
-  `N/A`, `None yet`, and empty/placeholder text are rejected. Any
-  referenced epic must be an active earlier epic; later, self, missing,
-  and removed targets are rejected. Any predecessor referenced anywhere
-  in standalone validation (not only after `requires`) must also be
-  declared here. Later epics referenced anywhere in standalone
-  validation are also rejected. Lists may be comma- or
-  conjunction-separated,
-  including Oxford-comma forms (`Epics 1 and 3`, `Epic 1, Epic 3`,
-  `Epics 1, 2, and 4`, `Epics 1 AND 3`); conjunctions are
-  case-insensitive. The same list grammar is used when resolving
-  references in rendered Jira descriptions.
+```json
+{
+  "user_outcome": "Operators can list device inventory (FR-1).",
+  "user_facing_surface": "GET /api/v1/inventory, `app inventory list`, Inventory page.",
+  "standalone_validation": [
+    "Apply the schema.",
+    "Call the API with curl and verify devices are returned.",
+    "Run `app inventory list` and verify the same devices.",
+    "Open the Inventory page and verify the same devices."
+  ],
+  "dependencies": []
+}
+```
 
-The validator also rejects standalone-validation text that says it
-requires, depends on, needs, or is not possible without a later epic,
-including when words intervene between the verb and the epic reference
-(e.g., `Requires the API from Epic 2`). Negated independence statements
-(e.g., `This does not require Epic 2`) are not treated as dependencies,
-and a directly negated reference (e.g., `Requires the API, not Epic 3`)
-is not a dependency. Negated requirements in a later clause (e.g.,
-`Requires Epic 1 and does not require Epic 3`) are also ignored.
-Negation words elsewhere in the sentence do not hide a real
-requirement, and a negated reference does not hide a later reference in
-the same clause (`Requires not Epic 2 but Epic 3` still flags Epic 3).
-Negation also stops at a new positive requirement (`Requires Epic 1
-and does not require Epic 3, and uses the CLI from Epic 4` still flags
-Epic 4). Negation applies per occurrence, so a later positive mention
-of the same epic is still checked (`Call the API from Epic 1, not Epic
-1's CLI` still requires Epic 1), and negation covers every member of a
-list (`without Epics 1 and 2`). Placeholder values such as `None — schema
-only`, `None yet`, and `None for now` are rejected, while meaningful
-prose beginning with "None" (e.g., `None of the enrolled devices
-require manual intervention`) is accepted.
-Values containing unreplaced `{...}` segments (including partial or
-multi-line template placeholders) are rejected in all four fields.
-Single-token path parameters after `/` (e.g.,
-`/devices/{device_id}`) and brace-delimited segments that are valid JSON
-objects, including braces inside JSON strings, are allowed as examples.
+Schema:
+
+- `user_outcome` — non-empty string.
+- `user_facing_surface` — non-empty string.
+- `standalone_validation` — non-empty array of non-empty step strings.
+  It is rejected when every step is test-only (unit/integration tests
+  or direct database inspection); any step that exercises the API, CLI,
+  or UI keeps it valid.
+- `dependencies` — array of positive epic indices (integers). `[]` means
+  none. Each must be an active earlier epic; later, self, missing, and
+  removed targets are rejected.
+
+The parser is strict: unknown fields, duplicate keys, malformed JSON,
+multiple JSON blocks, and non-whitespace content outside the JSON block
+are rejected. Dependencies are declared explicitly: any `Epic N`
+reference in `standalone_validation` must appear in `dependencies`. This
+is a literal reference check, not natural-language inference — avoid
+mentioning epics in validation steps unless they are declared.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
 is invalid. JSON is printed in both cases.

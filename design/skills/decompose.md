@@ -19,7 +19,7 @@ must leave the system in a stable state.
 
 - **Epics are user-value oriented.** Organize around user outcomes, not technical layers. "Image Building Workflow" is a good epic; "API Development" is not.
 - **Each epic is standalone.** An epic delivers complete functionality and enables future epics without requiring them.
-- **Every active epic has an Epic Value Contract.** The contract names the user outcome, the user-facing surface, the standalone validation steps, and the earlier epics those steps depend on. An epic with no user-facing surface, or whose validation requires a later epic, is not a valid epic — merge its scope into the earliest epic that supplies the surface, or make it a prerequisite story.
+- **Every active epic has an Epic Value Contract.** The contract is a JSON object in the epic file with `user_outcome`, `user_facing_surface`, `standalone_validation` (an array of steps), and `dependencies` (an array of earlier epic indices). An epic with no user-facing surface, or whose validation requires a later epic, is not a valid epic — merge its scope into the earliest epic that supplies the surface, or make it a prerequisite story.
 - **Every `[DEV]` story includes functionality AND testing.** Each `[DEV]` story adds a capability and the tests that validate it — or, for a justified behavior-preserving prerequisite, restructures existing code and includes tests demonstrating that existing behavior is preserved. Tests should validate the software's contract, not its implementation. `[DEV]` stories must include comprehensive unit tests; integration tests should be included when natural, but may be split into a separate `[DEV]` story when the integration test surface warrants it. Use the test types appropriate to what the story changes — unit tests for isolated logic, integration tests for component interactions (database, API, services), and e2e tests for user-facing workflows. Match the project's existing test infrastructure as captured in `01-context.md`.
 - **`[QE]` stories track standalone e2e test automation.** The QE team owns e2e test automation, manual test execution, and negative test coverage as separate stories. These are not "just tests" — they represent dedicated QE work that tracks independently from the unit/integration tests embedded in `[DEV]` stories. Each epic should include at least one `[QE]` story when the feature has e2e-testable surface.
 - **Every story leaves the system stable.** Code merges to main via CI/CD. All locally-executable tests must pass.
@@ -273,10 +273,14 @@ frontmatter must be preserved:
 
 ## Epic Value Contract
 
-- **User outcome:** {user-facing result and the PRD requirement(s) it satisfies}
-- **User-facing surface:** {API endpoint, CLI command, UI page, report, or other surface a user exercises}
-- **Standalone validation:** {concrete steps that validate this epic using only this epic and its declared predecessor epics}
-- **Dependencies:** {earlier epics required by those validation steps, or "None"}
+```json
+{
+  "user_outcome": null,
+  "user_facing_surface": null,
+  "standalone_validation": [],
+  "dependencies": []
+}
+```
 
 ## Acceptance Criteria
 
@@ -289,6 +293,15 @@ Feature: {feature-key}
 PRD Requirements: {FR-1, FR-2, NFR-1, ...}
 Design sections: {§4.1 Architecture, §4.3 API Changes, or relevant subsections}
 ```
+
+Fill in the JSON object. `user_outcome` and `user_facing_surface` are
+non-empty strings. `standalone_validation` is a non-empty array of step
+strings. `dependencies` is an array of epic indices (for example,
+`[1, 2]`); use `[]` when there are none. Any `Epic N` reference in
+`standalone_validation` must also appear in `dependencies`; the
+validator does not infer dependencies from prose. The validator rejects
+nulls, empty strings, unknown fields, duplicate keys, malformed JSON,
+multiple JSON blocks, and non-whitespace content outside the JSON block.
 
 The Epic Value Contract is mandatory for every active epic. `None`,
 `unit/integration tests only`, and `direct database inspection` do not
@@ -705,11 +718,12 @@ decomposition review. Verify:
    ```
 
    The command must exit 0 with `"valid": true`. It rejects an active
-   epic that lacks a user outcome or user-facing surface, has no valid
-   standalone validation, or declares a dependency that is not an active
-   earlier epic (later, self, missing, or removed). Also reject any epic
-   that exists only because another epic was considered too large — that
-   is a planning judgment the helper cannot infer.
+   epic with a missing or malformed JSON contract, missing or empty
+   required fields, unknown fields, duplicate keys, test-only
+   validation, or dependencies that are not active earlier epics
+   (later, self, missing, or removed). Also reject any epic that exists
+   only because another epic was considered too large — that is a
+   planning judgment the helper cannot infer.
 
    This is a blocking check: if it fails, do not invoke the
    decomposition review and do not report success. The required

@@ -397,8 +397,8 @@ Interpret the result fail-closed:
    `VALUE_JSON` (if any) as fatal diagnostics.
 
 The gate applies to every active epic (no `status: removed`), including
-unchanged epics — a legacy epic without a value contract blocks sync
-until it is corrected. Retired epics are skipped.
+unchanged epics — a legacy epic without a valid JSON value contract
+blocks sync until it is corrected. Retired epics are skipped.
 
 Before proceeding to Jira operations, validate `[DOCS]` stories
 against the quality criteria below. Only stories whose source is

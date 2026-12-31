@@ -6,6 +6,9 @@ workflow.  Each subcommand handles one discrete, deterministic
 operation -- the calling skill file retains ownership of AI-dependent
 work (Jira API calls, user approval, error handling/retry decisions).
 
+The Epic Value Contract schema and validation live in
+``value_contract.py`` alongside this script.
+
 Subcommands:
   detect-changes   Compare artifact files against sync manifest and
                    produce a compact JSON change plan.
@@ -29,9 +32,10 @@ Subcommands:
                             parent epic closures will perform;
                             output JSON with ``cascades`` list.
   validate-value-contracts  Validate that every active epic has a
-                            complete Epic Value Contract with standalone
-                            user-facing validation; output JSON with
-                            ``valid`` and per-epic ``violations``.
+                            complete JSON Epic Value Contract with
+                            standalone user-facing validation; output
+                            JSON with ``valid`` and per-epic
+                            ``violations``.
 
 Environment variables:
   None required.  All inputs come from command-line arguments and local
@@ -59,6 +63,18 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+from value_contract import (  # noqa: E402
+    EPIC_LIST_PATTERN,
+    VALUE_CONTRACT_SECTION,
+    render_contract_section,
+    split_epic_list as _split_epic_list,
+    validate_value_contracts,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -304,97 +320,10 @@ _STORY_REF_RE = re.compile(
     r"(\d+\.\d+(?:\s*,\s*\d+\.\d+)*)"
 )
 
-# Epic lists may be comma- or conjunction-separated, with an optional
-# repeated "Epic" before later numbers ("Epics 1 and 3", "Epic 1, Epic 3").
-_EPIC_LIST_PATTERN = (
-    r"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*(?:Epics?\s+)?\d+)*")
-
 # Pattern: "Epic 1", "Epic 2", "Epics 1, 2", "Epics 1 and 3"
 _EPIC_REF_RE = re.compile(
-    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE
+    rf"(?:Epics|Epic)\s+({EPIC_LIST_PATTERN})", re.IGNORECASE
 )
-
-# Epic Value Contract validation
-_VALUE_CONTRACT_SECTION = "Epic Value Contract"
-_VALUE_FIELD_RE = re.compile(r"^\s*[-*+]\s*\*\*(.+?)\*\*\s*:?\s*(.*)$")
-# Placeholder values are complete values (optionally followed by a
-# separator and explanation), not prose that merely starts with "None".
-_MISSING_VALUE_RE = re.compile(
-    r"^(?:none|n/a|na|not\s+applicable|tbd|todo)"
-    r"(?:\s+(?:yet|for\s+now|currently|at\s+this\s+time))?"
-    r"(?:\s*[—–\-:(,].*)?\.?$"
-    r"|^[—–-]+$",
-    re.IGNORECASE,
-)
-_INVALID_VALIDATION_RE = re.compile(
-    r"^(?:"
-    r"(?:(?:only|just)\s+)?"
-    r"(?:(?:run|execute|perform|do|validate|verify|use|using)\b[\s,]*"
-    r"(?:(?:by|with|via)\s+)?"
-    r"(?:(?:running|executing|performing|using)\s+)?)?"
-    r"(?:only\s+|just\s+)?"
-    r"(?:the\s+)?"
-    r"(?:"
-    r"unit\s+tests?\s*(?:/|\+|&|,|and|plus|with)\s*integration\s+"
-    r"(?:tests?(?:\s+suite)?|testing)"
-    r"|unit(?:\s*(?:/|\+|&|,|and|plus|with)\s*|\s+)integration\s+"
-    r"(?:tests?(?:\s+suite)?|testing)"
-    r"|unit\s+(?:tests?(?:\s+suite)?|testing)"
-    r"|integration\s+(?:tests?(?:\s+suite)?|testing)"
-    r"|tests?(?:\s+suite)?"
-    r"|automated\s+(?:(?:unit|integration)\s+)?"
-    r"(?:tests?(?:\s+suite)?|testing)"
-    r"|direct\s+database\s+inspection"
-    r"|database\s+inspection"
-    r")"
-    r"(?:\s+only|\s+alone|\s+by\s+themselves|\s+exclusively)?"
-    r"(?:\s+to\s+(?:verify|validate|check|confirm)\b"
-    r"(?:(?!\bthen\b)[^.!?;])*)?"
-    r"|not\s+possible\b.*"
-    r")"
-    r"(?:\s+(?:for\s+now|currently|at\s+this\s+time|at\s+this\s+stage|yet))?"
-    r"\.?$",
-    re.IGNORECASE,
-)
-_LATER_EPIC_VALIDATION_RE = re.compile(
-    r"\b(?:requires?|depends?\s+on|needs?|not\s+possible\s+without|"
-    r"only\s+after|blocked\s+by|waiting\s+on)\b"
-    rf"[^.!?\n]{{0,80}}?\bEpics?\s+({_EPIC_LIST_PATTERN})",
-    re.IGNORECASE,
-)
-_NEGATION_PREFIX_RE = re.compile(
-    r"(?:\bnot|\bn't|\bnever)\s*$", re.IGNORECASE)
-_NEGATION_GAP_RE = re.compile(r"\bnothing\s+from\b", re.IGNORECASE)
-_NEGATED_EPIC_REF_PREFIX_RE = re.compile(
-    r"(?:\bnot|\bwithout|\bexcluding|\binstead\s+of)\s*$",
-    re.IGNORECASE,
-)
-_NEGATED_REQUIREMENT_RE = re.compile(
-    r"(?:"
-    r"(?:\b(?:do|does|did|will|would|should|can|could|must|need|needs)\s+not"
-    r"|\b(?:do|does|did|will|would|should|can|could)n't"
-    r"|\bnever|\bnot)\s+"
-    r"(?:requires?|needs?|depends?\s+on|uses?|calls?|invokes?|exercises?)\b"
-    r"|\bwithout\s+(?:requiring|needing|using|calling|invoking)\b"
-    r")"
-    r"(?:(?!\bbut\b|\b(?:and|then|also)\s+"
-    r"(?:uses?|requires?|needs?|calls?|invokes?|depends?\s+on|"
-    r"verifies?|checks?|opens?|runs?|validates?)\b)[^.!?;])*$",
-    re.IGNORECASE,
-)
-_NEGATED_AFTER_REF_RE = re.compile(
-    r"^\s*(?:(?:is|are|was|were|be)\s+)?(?:(?:not|never)\s+"
-    r"(?:required|needed|used|involved|necessary|relevant|related)"
-    r"|unrelated|irrelevant|out\s+of\s+scope)\b",
-    re.IGNORECASE,
-)
-_VALID_NO_DEPENDENCY_RE = re.compile(
-    r"^none(?:\s*[—–\-:(,].*)?\.?$", re.IGNORECASE)
-
-_TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
-_VALUE_EPIC_REF_RE = re.compile(
-    rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE)
-_SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
 
 
 def _build_ref_lookup(manifest: dict[str, Any]) -> dict[str, str]:
@@ -1094,440 +1023,6 @@ def compute_cascade_closures(
     if errors:
         result["errors"] = errors
     return result
-
-
-# ---------------------------------------------------------------------------
-# Epic Value Contract validation
-# ---------------------------------------------------------------------------
-
-def _normalize_contract_field(name: str) -> str:
-    """Normalize a value-contract field name for lookup."""
-    return re.sub(r"\s+", " ", name.strip().rstrip(":").strip().lower())
-
-
-def _parse_value_contract(section_text: str) -> dict[str, str]:
-    """Parse ``- **Field:** value`` bullets from a value contract."""
-    fields: dict[str, str] = {}
-    current: str | None = None
-    for line in section_text.splitlines():
-        match = _VALUE_FIELD_RE.match(line)
-        if match:
-            current = _normalize_contract_field(match.group(1))
-            fields[current] = match.group(2).strip()
-        elif current is not None and line.strip():
-            fields[current] = (
-                fields[current] + "\n" + line.strip()).strip()
-    return fields
-
-
-def _is_template_placeholder(value: str) -> bool:
-    """Return True if *value* contains an unreplaced ``{...}`` segment.
-
-    Complete JSON object spans are treated as examples, not placeholders.
-    A single-token brace segment preceded by ``/`` (e.g.
-    ``/devices/{device_id}``) is treated as a path parameter.
-    """
-    decoder = json.JSONDecoder()
-    index = 0
-    length = len(value)
-    while index < length:
-        if value[index] != "{":
-            index += 1
-            continue
-        try:
-            _, end = decoder.raw_decode(value[index:])
-        except json.JSONDecodeError:
-            match = _TEMPLATE_PLACEHOLDER_RE.match(value, index)
-            if match is None:
-                index += 1
-                continue
-            content = match.group(0)[1:-1]
-            if (index > 0 and value[index - 1] == "/"
-                    and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", content)):
-                index = match.end()
-                continue
-            return True
-        index += end
-    return False
-
-
-def _is_missing_contract_value(value: str) -> bool:
-    """Return True for blank, placeholder, or None/TBD-style values."""
-    stripped = value.strip()
-    return (not stripped or bool(_MISSING_VALUE_RE.match(stripped))
-            or _is_template_placeholder(stripped))
-
-
-_LIST_MARKER_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+")
-_CONTINUATION_START_RE = re.compile(
-    r"^(?:and|or|but|to|with|for|by|that|which|when|while|after|before|"
-    r"into|from|on|in|of|as|at|than)\b",
-    re.IGNORECASE,
-)
-_STEP_START_RE = re.compile(
-    r"^(?:run|execute|perform|open|verify|check|use|call|invoke|exercise|"
-    r"validate|test|start|stop|create|delete|update|apply|configure|"
-    r"install|deploy|navigate|go|click|select|enter|submit|ensure|"
-    r"confirm|inspect|review|read|write|build|make|add|remove|set|"
-    r"get|list|describe|show|view|wait|log|sign|enable|disable|"
-    r"register|fetch|query|request|send|receive|compare|assert)\b",
-    re.IGNORECASE,
-)
-
-
-def _validation_steps(value: str) -> list[str]:
-    """Split a validation declaration into individual steps.
-
-    Newline-separated actions are separate steps, while wrapped lines
-    that continue a sentence stay with their step. List markers start
-    new steps. Each step is then split on sentence boundaries and
-    semicolons.
-    """
-    raw_steps: list[str] = []
-    current = ""
-    for line in value.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        marker = _LIST_MARKER_RE.match(stripped)
-        if marker:
-            if current:
-                raw_steps.append(current)
-            current = stripped[marker.end():].strip()
-            continue
-        if not current:
-            current = stripped
-            continue
-        if _CONTINUATION_START_RE.match(stripped):
-            current = f"{current} {stripped}"
-            continue
-        if _STEP_START_RE.match(stripped):
-            raw_steps.append(current)
-            current = stripped
-            continue
-        current = f"{current} {stripped}"
-    if current:
-        raw_steps.append(current)
-
-    steps: list[str] = []
-    for raw in raw_steps:
-        for segment in re.split(r"(?<=[.!?])\s+|;", raw):
-            segment = re.sub(r"^\s*(?:then|next|finally|also)\s+", "",
-                             segment.strip(), flags=re.IGNORECASE)
-            if segment:
-                steps.append(segment)
-    return steps
-
-
-def _is_test_only_validation(value: str) -> bool:
-    """Return True when every validation step is test-only."""
-    steps = _validation_steps(value)
-    if not steps:
-        return False
-    return all(_INVALID_VALIDATION_RE.match(step) for step in steps)
-
-
-def _extract_epic_refs_from_text(text: str) -> list[str]:
-    """Extract all epic references from *text* using the list grammar."""
-    refs: list[str] = []
-    for match in _VALUE_EPIC_REF_RE.finditer(text):
-        refs.extend(_split_epic_list(match.group(1)))
-    return refs
-
-
-def _is_negated_ref_occurrence(
-    text: str, list_start: int, list_text: str, ref: str
-) -> bool:
-    """Return True when *ref* is negated at this list occurrence.
-
-    Whole-list negation comes from the text before the list's
-    ``Epic``/``Epics`` keyword; per-member negation comes from text
-    before that member inside the list.
-    """
-    # "Not possible without Epic N" is a positive dependency trigger,
-    # not a negation of the referenced epic.
-    if text.lower().lstrip().startswith("not possible"):
-        return False
-    prefix = re.sub(r"Epics?\s*$", "", text[:list_start],
-                    flags=re.IGNORECASE)
-    if _NEGATED_EPIC_REF_PREFIX_RE.search(prefix):
-        return True
-    for match in re.finditer(
-            rf"\bEpics?\s+{re.escape(ref)}\b", list_text, re.IGNORECASE):
-        if _NEGATED_EPIC_REF_PREFIX_RE.search(list_text[:match.start()]):
-            return True
-    return False
-
-
-def _positive_epic_refs(text: str) -> list[str]:
-    """Return epic references in *text* that are not negated in context."""
-    refs: list[str] = []
-    for match in _VALUE_EPIC_REF_RE.finditer(text):
-        verb_negated = bool(
-            _NEGATED_REQUIREMENT_RE.search(text[:match.start()]))
-        after_negated = bool(
-            _NEGATED_AFTER_REF_RE.match(text[match.end():]))
-        for ref in _split_epic_list(match.group(1)):
-            if verb_negated or after_negated:
-                continue
-            if _is_negated_ref_occurrence(
-                    text, match.start(), match.group(0), ref):
-                continue
-            refs.append(ref)
-    return refs
-
-
-def _is_negated_epic_ref(match_text: str, ref: str) -> bool:
-    """Return True when *ref* is negated at its first list occurrence."""
-    # "Not possible without Epic N" is a positive dependency trigger,
-    # not a negation of the referenced epic.
-    if match_text.lower().startswith("not possible"):
-        return False
-    for match in _VALUE_EPIC_REF_RE.finditer(match_text):
-        if ref in _split_epic_list(match.group(1)):
-            return _is_negated_ref_occurrence(
-                match_text, match.start(), match.group(0), ref)
-    return False
-
-
-def _epic_size(sections: dict[str, str]) -> str:
-    """Extract the T-Shirt Size from the epic preamble, if present."""
-    match = _SIZE_RE.search(sections.get("_preamble", ""))
-    return match.group(1) if match else ""
-
-
-def _split_epic_list(text: str) -> list[str]:
-    """Split a captured epic list into numeric references.
-
-    Accepts comma- and conjunction-separated forms, including a repeated
-    ``Epic`` before later numbers (``Epics 1 and 3``, ``Epic 1, Epic 3``).
-    Conjunctions are case-insensitive (``AND``, ``And``).
-    """
-    refs: list[str] = []
-    for part in re.split(r"\s*(?:,|and|&)\s*", text.strip(),
-                         flags=re.IGNORECASE):
-        match = re.fullmatch(r"(?:Epics?\s+)?(\d+)", part.strip(),
-                             re.IGNORECASE)
-        if match:
-            refs.append(match.group(1))
-    return refs
-
-
-def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
-    """Validate that every active epic has a standalone user-value contract.
-
-    Retired epics (``status: removed``) are skipped. Returns a dict with
-    ``valid`` (bool), ``epics`` (per-epic results), and ``errors``.
-    """
-    artifacts_dir = Path(artifacts_dir)
-    epic_files, _ = _discover_artifact_files(artifacts_dir)
-    results: list[dict[str, Any]] = []
-    all_valid = True
-
-    # Dependencies must resolve to active epics so predecessor ordering is
-    # meaningful. Retired epics do not satisfy a dependency.
-    active_epic_indices: set[int] = set()
-    for epic_file in epic_files:
-        epic_idx = _parse_epic_index(epic_file.name)
-        if epic_idx is not None and not has_removed_status(epic_file):
-            active_epic_indices.add(epic_idx)
-
-    for epic_file in epic_files:
-        epic_idx = _parse_epic_index(epic_file.name)
-        entry: dict[str, Any] = {
-            "file": epic_file.name,
-            "epic_index": epic_idx,
-            "title": _extract_title_from_file(epic_file),
-            "size": "",
-            "active": True,
-            "valid": True,
-            "violations": [],
-        }
-        if has_removed_status(epic_file):
-            entry["active"] = False
-            entry["skipped"] = True
-            results.append(entry)
-            continue
-
-        try:
-            sections = _extract_sections(epic_file)
-        except OSError as exc:
-            entry["valid"] = False
-            entry["violations"].append({
-                "code": "unreadable_epic",
-                "message": f"cannot read {epic_file.name}: {exc}",
-            })
-            all_valid = False
-            results.append(entry)
-            continue
-
-        entry["size"] = _epic_size(sections)
-        contract = sections.get(_VALUE_CONTRACT_SECTION, "")
-        violations: list[dict[str, str]] = entry["violations"]
-
-        if not contract.strip():
-            violations.append({
-                "code": "missing_value_contract",
-                "message": (f"{epic_file.name} has no '## "
-                            f"{_VALUE_CONTRACT_SECTION}' section"),
-            })
-        else:
-            fields = _parse_value_contract(contract)
-            outcome = fields.get("user outcome", "")
-            surface = fields.get("user-facing surface", "")
-            validation = fields.get("standalone validation", "")
-            deps_present = "dependencies" in fields
-            deps = fields.get("dependencies", "")
-
-            if _is_missing_contract_value(outcome):
-                violations.append({
-                    "code": "missing_user_outcome",
-                    "message": f"{epic_file.name} has no user outcome",
-                })
-            if _is_missing_contract_value(surface):
-                violations.append({
-                    "code": "missing_user_facing_surface",
-                    "message": f"{epic_file.name} has no user-facing surface",
-                })
-            if _is_missing_contract_value(validation):
-                violations.append({
-                    "code": "missing_standalone_validation",
-                    "message": f"{epic_file.name} has no standalone validation",
-                })
-            elif _is_test_only_validation(validation):
-                violations.append({
-                    "code": "non_user_facing_validation",
-                    "message": (f"{epic_file.name} standalone validation is "
-                                f"not user-facing: "
-                                f"{validation.splitlines()[0]}"),
-                })
-            deps_refs = (
-                _extract_epic_refs_from_text(deps) if deps_present else [])
-            if (not deps_present or not deps.strip()
-                    or _is_template_placeholder(deps.strip())
-                    or (not deps_refs
-                        and not _VALID_NO_DEPENDENCY_RE.match(deps.strip()))):
-                violations.append({
-                    "code": "missing_dependencies",
-                    "message": (f"{epic_file.name} does not declare its "
-                                f"validation dependencies (use 'None' if "
-                                f"there are none)"),
-                })
-            else:
-                for ref in deps_refs:
-                    ref_idx = int(ref)
-                    if epic_idx is None:
-                        violations.append({
-                            "code": "invalid_dependency",
-                            "message": (f"{epic_file.name} cannot "
-                                        f"establish predecessor "
-                                        f"ordering for Epic {ref}"),
-                        })
-                    elif ref_idx > epic_idx:
-                        violations.append({
-                            "code": "forward_dependency",
-                            "message": (f"{epic_file.name} depends on "
-                                        f"later Epic {ref} for "
-                                        f"validation"),
-                        })
-                    elif ref_idx == epic_idx:
-                        violations.append({
-                            "code": "self_dependency",
-                            "message": (f"{epic_file.name} depends on "
-                                        f"itself for validation"),
-                        })
-                    elif ref_idx not in active_epic_indices:
-                        violations.append({
-                            "code": "unknown_dependency",
-                            "message": (f"{epic_file.name} depends on "
-                                        f"Epic {ref}, which is not an "
-                                        f"active epic"),
-                        })
-            declared_deps: set[int] = {
-                int(ref) for ref in deps_refs
-            }
-
-            if epic_idx is not None:
-                reported_later_refs: set[str] = set()
-                referenced_predecessors: set[int] = set()
-                for match in _LATER_EPIC_VALIDATION_RE.finditer(validation):
-                    before = re.split(
-                        r"[.!?\n]", validation[:match.start()])[-1]
-                    gap = match.group(0)
-                    if _NEGATION_PREFIX_RE.search(before) or (
-                            not gap.lower().startswith("not possible")
-                            and _NEGATION_GAP_RE.search(gap)):
-                        continue
-                    for ref in _split_epic_list(match.group(1)):
-                        ref_idx = int(ref)
-                        if ref_idx > epic_idx:
-                            if (ref not in reported_later_refs
-                                    and not _is_negated_ref_occurrence(
-                                        gap, match.start(1), gap, ref)):
-                                violations.append({
-                                    "code": "validation_requires_later_epic",
-                                    "message": (f"{epic_file.name} "
-                                                f"standalone validation "
-                                                f"requires later Epic {ref}"),
-                                })
-                                reported_later_refs.add(ref)
-                    # A negated reference can hide a later reference in
-                    # the same clause ("Requires not Epic 2 but Epic 3").
-                    # Scan the rest of the clause so only the negated
-                    # reference is excluded.
-                    remainder = re.split(
-                        r"[.!?\n;]", validation[match.end():])[0]
-                    for ref_match in _VALUE_EPIC_REF_RE.finditer(remainder):
-                        before_ref = remainder[:ref_match.start()]
-                        verb_negated = bool(
-                            _NEGATED_REQUIREMENT_RE.search(before_ref))
-                        for ref in _split_epic_list(ref_match.group(1)):
-                            ref_idx = int(ref)
-                            if ref_idx > epic_idx:
-                                if (ref not in reported_later_refs
-                                        and not verb_negated
-                                        and not _is_negated_ref_occurrence(
-                                            remainder, ref_match.start(),
-                                            ref_match.group(0), ref)):
-                                    violations.append({
-                                        "code": (
-                                            "validation_requires_later_epic"),
-                                        "message": (
-                                            f"{epic_file.name} standalone "
-                                            f"validation requires later "
-                                            f"Epic {ref}"),
-                                    })
-                                    reported_later_refs.add(ref)
-                # Predecessor references may appear outside requirement
-                # phrasing (e.g. "Use the API from Epic 1"). Scan the
-                # full validation field, excluding negated references.
-                for ref in _positive_epic_refs(validation):
-                    ref_idx = int(ref)
-                    if ref_idx < epic_idx:
-                        referenced_predecessors.add(ref_idx)
-                    elif (ref_idx > epic_idx
-                            and ref not in reported_later_refs):
-                        violations.append({
-                            "code": "validation_requires_later_epic",
-                            "message": (f"{epic_file.name} standalone "
-                                        f"validation requires later "
-                                        f"Epic {ref}"),
-                        })
-                        reported_later_refs.add(ref)
-                for ref_idx in sorted(referenced_predecessors - declared_deps):
-                    violations.append({
-                        "code": "undeclared_validation_dependency",
-                        "message": (f"{epic_file.name} standalone "
-                                    f"validation uses Epic {ref_idx} but "
-                                    f"Dependencies does not declare it"),
-                    })
-
-        entry["valid"] = not violations
-        if not entry["valid"]:
-            all_valid = False
-        results.append(entry)
-
-    return {"valid": all_valid, "epics": results, "errors": []}
 
 
 # ---------------------------------------------------------------------------
@@ -2328,13 +1823,17 @@ def render_epic_description(
         sections = _extract_sections(epic_path)
 
     summary_text = sections.get("Summary", "")
-    value_contract_text = sections.get(_VALUE_CONTRACT_SECTION, "")
+    value_contract_text = sections.get(VALUE_CONTRACT_SECTION, "")
     ac_text = sections.get("Acceptance Criteria", "")
 
     parts = ["## Summary", "", summary_text, ""]
     if value_contract_text:
+        rendered_contract = render_contract_section(value_contract_text)
         parts.extend([
-            f"## {_VALUE_CONTRACT_SECTION}", "", value_contract_text, "",
+            f"## {VALUE_CONTRACT_SECTION}", "",
+            rendered_contract if rendered_contract is not None
+            else value_contract_text,
+            "",
         ])
     if ac_text:
         parts.extend(["## Acceptance Criteria", "", ac_text, ""])

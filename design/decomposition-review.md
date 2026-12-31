@@ -98,13 +98,13 @@ requirements.
    > "What can a user do with this epic alone, and exactly how would
    > they verify it?"
 
-   Base the answer on the epic's `## Epic Value Contract` (user outcome,
-   user-facing surface, standalone validation, dependencies). Validation
-   may use the epic itself and the predecessor epics declared in its
-   Dependencies field. If the answer requires a later epic, or an
-   undeclared epic's API, CLI, UI, or QE work — or the only validation is
-   unit/integration tests or direct database inspection — that is a HIGH
-   structural finding. A schema/store/projection/foundation epic
+   Base the answer on the epic's `## Epic Value Contract` JSON fields
+   (`user_outcome`, `user_facing_surface`, `standalone_validation`,
+   `dependencies`). Validation may use the epic itself and the
+   predecessor epics declared in its `dependencies` list. If the answer
+   requires a later epic, or an undeclared epic's API, CLI, UI, or QE
+   work — or the only validation is unit/integration tests or direct
+   database inspection — that is a HIGH structural finding. A schema/store/projection/foundation epic
    separated from the epic that supplies its user-facing surface is the
    canonical failure; flag it HIGH, not as a preference.
    Also ask whether each boundary would still exist if size were
