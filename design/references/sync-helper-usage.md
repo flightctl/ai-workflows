@@ -287,14 +287,19 @@ reads every `06-stories/epic-{N}-{slug}.md`, skips files with
   such as `GET /devices/{device_id}` are valid.
 - `Standalone validation` — non-empty, and not `None`,
   `unit/integration tests only`, or `direct database inspection`.
-  Imperative forms such as `Run unit tests only` are rejected too,
-  including with trailing qualifiers like `for now`.
-- `Dependencies` — present. `None` is valid; unresolved markers such as
-  `TBD`, `TODO`, and `N/A` are rejected. Any referenced epic must be an
-  active earlier epic; later, self, missing, and removed targets are
-  rejected. Any predecessor referenced anywhere in standalone
-  validation (not only after `requires`) must also be declared here.
-  Lists may be comma- or conjunction-separated,
+  Test-only validation is rejected regardless of whether `only` is
+  present or where it appears (`Run unit tests`, `Run only unit tests`,
+  `Only run unit tests`), including with trailing qualifiers like
+  `for now`.
+- `Dependencies` — present. `None` is valid; any other declaration must
+  contain epic references. Unresolved markers such as `TBD`, `TODO`,
+  `N/A`, `None yet`, and empty/placeholder text are rejected. Any
+  referenced epic must be an active earlier epic; later, self, missing,
+  and removed targets are rejected. Any predecessor referenced anywhere
+  in standalone validation (not only after `requires`) must also be
+  declared here. Later epics referenced anywhere in standalone
+  validation are also rejected. Lists may be comma- or
+  conjunction-separated,
   including Oxford-comma forms (`Epics 1 and 3`, `Epic 1, Epic 3`,
   `Epics 1, 2, and 4`, `Epics 1 AND 3`); conjunctions are
   case-insensitive. The same list grammar is used when resolving

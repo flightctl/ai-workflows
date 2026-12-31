@@ -5129,6 +5129,134 @@ class TestEpicValueContractValidation(_TmpDirMixin, unittest.TestCase):
 
         self.assertTrue(result["valid"])
 
+    def test_later_epic_outside_requirement_verb_fails(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Use the API from Epic 4 to verify the report.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 4, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        epic2_result = next(e for e in result["epics"]
+                            if e["file"] == "epic-2-inventory-report.md")
+        codes = {v["code"] for v in epic2_result["violations"]}
+        self.assertIn("validation_requires_later_epic", codes)
+        messages = " ".join(v["message"] for v in epic2_result["violations"])
+        self.assertIn("Epic 4", messages)
+
+    def test_test_only_validation_word_order_variants_fail(self) -> None:
+        variants = [
+            "Run unit tests.",
+            "Run only unit tests.",
+            "Only run unit tests.",
+            "Run just unit tests.",
+            "Just run unit tests.",
+            "Run just the unit tests.",
+            "Run the unit test suite.",
+            "Run unit tests alone.",
+            "Run unit tests to verify the CLI.",
+            "Run unit tests to verify the CLI and UI.",
+            "Run unit & integration tests.",
+            "Run unit tests and integration tests.",
+            "Run unit tests & integration tests.",
+            "Run unit tests plus integration tests.",
+            "Run automated unit tests.",
+            "Run unit testing.",
+            "Run integration testing.",
+            "Run unit tests by themselves.",
+            "Run unit tests exclusively.",
+        ]
+        for text in variants:
+            with self.subTest(text=text):
+                self.assertTrue(
+                    sync_helper._INVALID_VALIDATION_RE.match(text),
+                    f"Expected test-only validation to be rejected: {text}")
+
+    def test_test_plus_user_facing_validation_passes(self) -> None:
+        variants = [
+            "Run unit tests, then exercise the CLI and verify the output.",
+            "Run unit tests and e2e tests.",
+            "Run e2e tests.",
+            "Run unit tests to verify the CLI, then open the UI.",
+            "Run unit tests to verify the CLI; open UI.",
+            "Run unit tests by themselves, then open the UI.",
+        ]
+        for text in variants:
+            with self.subTest(text=text):
+                self.assertFalse(
+                    sync_helper._INVALID_VALIDATION_RE.match(text),
+                    f"Expected user-facing validation to pass: {text}")
+
+    def test_foundation_epic_with_test_only_validation_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "foundation")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Inventory records are persisted.
+- **User-facing surface:** PostgreSQL schema and store.
+- **Standalone validation:** Run unit tests.
+- **Dependencies:** None
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("non_user_facing_validation", codes)
+
+    def test_dependencies_none_yet_fails(self) -> None:
+        epic = _make_epic(self.stories_dir, 1, "inventory")
+        _set_epic_value_contract(epic, """
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** None yet
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("missing_dependencies", codes)
+
+    def test_without_using_later_epic_is_not_dependency(self) -> None:
+        _make_epic(self.stories_dir, 1, "inventory-api")
+        epic2 = _make_epic(self.stories_dir, 2, "inventory-report")
+        _set_epic_value_contract(epic2, """
+- **User outcome:** Operators can view the inventory report.
+- **User-facing surface:** Inventory report page.
+- **Standalone validation:** Without using Epic 3, run the CLI and verify output.
+- **Dependencies:** None
+""")
+        _make_epic(self.stories_dir, 3, "inventory-export")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertTrue(result["valid"])
+
+    def test_invalid_dependency_declarations_fail(self) -> None:
+        for index, marker in enumerate(
+                ["{}", "None of the above", "-", "None yet"], start=1):
+            epic = _make_epic(self.stories_dir, index,
+                              f"inventory-{index}")
+            _set_epic_value_contract(epic, f"""
+- **User outcome:** Operators can list device inventory.
+- **User-facing surface:** `app inventory list`.
+- **Standalone validation:** Run the CLI and verify the output.
+- **Dependencies:** {marker}
+""")
+
+        result = sync_helper.validate_value_contracts(self.artifacts_dir)
+
+        self.assertFalse(result["valid"])
+        for entry in result["epics"]:
+            codes = {v["code"] for v in entry["violations"]}
+            self.assertIn("missing_dependencies", codes)
+
     def test_imperative_test_only_validation_fails(self) -> None:
         epic = _make_epic(self.stories_dir, 1, "inventory")
         _set_epic_value_contract(epic, """

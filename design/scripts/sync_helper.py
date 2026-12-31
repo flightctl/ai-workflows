@@ -322,24 +322,34 @@ _VALUE_FIELD_RE = re.compile(r"^\s*[-*+]\s*\*\*(.+?)\*\*\s*:?\s*(.*)$")
 _MISSING_VALUE_RE = re.compile(
     r"^(?:none|n/a|na|not\s+applicable|tbd|todo)"
     r"(?:\s+(?:yet|for\s+now|currently|at\s+this\s+time))?"
-    r"(?:\s*[—–\-:(,].*)?\.?$",
+    r"(?:\s*[—–\-:(,].*)?\.?$"
+    r"|^[—–-]+$",
     re.IGNORECASE,
 )
 _INVALID_VALIDATION_RE = re.compile(
     r"^(?:"
+    r"(?:(?:only|just)\s+)?"
     r"(?:(?:run|execute|perform|do|validate|verify|use|using)\b[\s,]*"
     r"(?:(?:by|with|via)\s+)?"
     r"(?:(?:running|executing|performing|using)\s+)?)?"
+    r"(?:only\s+|just\s+)?"
     r"(?:the\s+)?"
     r"(?:"
-    r"unit(?:\s*(?:/|\+|and)\s*|\s+)integration\s+tests?\s+only"
-    r"|unit\s+tests?\s+only"
-    r"|integration\s+tests?\s+only"
-    r"|tests?\s+only"
-    r"|automated\s+tests?\s+only"
-    r"|direct\s+database\s+inspection(?:\s+only)?"
-    r"|database\s+inspection\s+only"
+    r"unit\s+tests?\s*(?:/|\+|&|and|plus)\s*integration\s+"
+    r"(?:tests?(?:\s+suite)?|testing)"
+    r"|unit(?:\s*(?:/|\+|&|and|plus)\s*|\s+)integration\s+"
+    r"(?:tests?(?:\s+suite)?|testing)"
+    r"|unit\s+(?:tests?(?:\s+suite)?|testing)"
+    r"|integration\s+(?:tests?(?:\s+suite)?|testing)"
+    r"|tests?(?:\s+suite)?"
+    r"|automated\s+(?:(?:unit|integration)\s+)?"
+    r"(?:tests?(?:\s+suite)?|testing)"
+    r"|direct\s+database\s+inspection"
+    r"|database\s+inspection"
     r")"
+    r"(?:\s+only|\s+alone|\s+by\s+themselves|\s+exclusively)?"
+    r"(?:\s+to\s+(?:verify|validate|check|confirm)\b"
+    r"(?:(?!\bthen\b)[^.!?;])*)?"
     r"|not\s+possible\b.*"
     r")"
     r"(?:\s+(?:for\s+now|currently|at\s+this\s+time|at\s+this\s+stage|yet))?"
@@ -360,10 +370,13 @@ _NEGATED_EPIC_REF_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _NEGATED_REQUIREMENT_RE = re.compile(
+    r"(?:"
     r"(?:\b(?:do|does|did|will|would|should|can|could|must|need|needs)\s+not"
     r"|\b(?:do|does|did|will|would|should|can|could)n't"
     r"|\bnever|\bnot)\s+"
     r"(?:requires?|needs?|depends?\s+on|uses?|calls?|invokes?|exercises?)\b"
+    r"|\bwithout\s+(?:requiring|needing|using|calling|invoking)\b"
+    r")"
     r"(?:(?!\bbut\b|\b(?:and|then|also)\s+"
     r"(?:uses?|requires?|needs?|calls?|invokes?|depends?\s+on|"
     r"verifies?|checks?|opens?|runs?|validates?)\b)[^.!?;])*$",
@@ -375,8 +388,9 @@ _NEGATED_AFTER_REF_RE = re.compile(
     r"|unrelated|irrelevant|out\s+of\s+scope)\b",
     re.IGNORECASE,
 )
-_UNRESOLVED_DEPENDENCY_RE = re.compile(
-    r"^(?:tbd|todo|n/a|na|not\s+applicable)\b", re.IGNORECASE)
+_VALID_NO_DEPENDENCY_RE = re.compile(
+    r"^none(?:\s*[—–\-:(,].*)?\.?$", re.IGNORECASE)
+
 _TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 _VALUE_EPIC_REF_RE = re.compile(
     rf"(?:Epics|Epic)\s+({_EPIC_LIST_PATTERN})", re.IGNORECASE)
@@ -1147,11 +1161,6 @@ def _is_missing_contract_value(value: str) -> bool:
             or _is_template_placeholder(stripped))
 
 
-def _is_unresolved_dependency_marker(value: str) -> bool:
-    """Return True for TBD/TODO/N/A-style dependency declarations."""
-    return bool(_UNRESOLVED_DEPENDENCY_RE.match(value.strip()))
-
-
 def _extract_epic_refs_from_text(text: str) -> list[str]:
     """Extract all epic references from *text* using the list grammar."""
     refs: list[str] = []
@@ -1301,9 +1310,12 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                 f"not user-facing: "
                                 f"{validation.splitlines()[0]}"),
                 })
+            deps_refs = (
+                _extract_epic_refs_from_text(deps) if deps_present else [])
             if (not deps_present or not deps.strip()
                     or _is_template_placeholder(deps.strip())
-                    or _is_unresolved_dependency_marker(deps)):
+                    or (not deps_refs
+                        and not _VALID_NO_DEPENDENCY_RE.match(deps.strip()))):
                 violations.append({
                     "code": "missing_dependencies",
                     "message": (f"{epic_file.name} does not declare its "
@@ -1311,43 +1323,38 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                                 f"there are none)"),
                 })
             else:
-                for match in _VALUE_EPIC_REF_RE.finditer(deps):
-                    for ref in _split_epic_list(match.group(1)):
-                        ref_idx = int(ref)
-                        if epic_idx is None:
-                            violations.append({
-                                "code": "invalid_dependency",
-                                "message": (f"{epic_file.name} cannot "
-                                            f"establish predecessor "
-                                            f"ordering for Epic {ref}"),
-                            })
-                        elif ref_idx > epic_idx:
-                            violations.append({
-                                "code": "forward_dependency",
-                                "message": (f"{epic_file.name} depends on "
-                                            f"later Epic {ref} for "
-                                            f"validation"),
-                            })
-                        elif ref_idx == epic_idx:
-                            violations.append({
-                                "code": "self_dependency",
-                                "message": (f"{epic_file.name} depends on "
-                                            f"itself for validation"),
-                            })
-                        elif ref_idx not in active_epic_indices:
-                            violations.append({
-                                "code": "unknown_dependency",
-                                "message": (f"{epic_file.name} depends on "
-                                            f"Epic {ref}, which is not an "
-                                            f"active epic"),
-                            })
-            declared_deps: set[int] = set()
-            if (deps_present and deps.strip()
-                    and not _is_template_placeholder(deps.strip())
-                    and not _is_unresolved_dependency_marker(deps)):
-                declared_deps = {
-                    int(ref) for ref in _extract_epic_refs_from_text(deps)
-                }
+                for ref in deps_refs:
+                    ref_idx = int(ref)
+                    if epic_idx is None:
+                        violations.append({
+                            "code": "invalid_dependency",
+                            "message": (f"{epic_file.name} cannot "
+                                        f"establish predecessor "
+                                        f"ordering for Epic {ref}"),
+                        })
+                    elif ref_idx > epic_idx:
+                        violations.append({
+                            "code": "forward_dependency",
+                            "message": (f"{epic_file.name} depends on "
+                                        f"later Epic {ref} for "
+                                        f"validation"),
+                        })
+                    elif ref_idx == epic_idx:
+                        violations.append({
+                            "code": "self_dependency",
+                            "message": (f"{epic_file.name} depends on "
+                                        f"itself for validation"),
+                        })
+                    elif ref_idx not in active_epic_indices:
+                        violations.append({
+                            "code": "unknown_dependency",
+                            "message": (f"{epic_file.name} depends on "
+                                        f"Epic {ref}, which is not an "
+                                        f"active epic"),
+                        })
+            declared_deps: set[int] = {
+                int(ref) for ref in deps_refs
+            }
 
             if epic_idx is not None:
                 reported_later_refs: set[str] = set()
@@ -1405,6 +1412,15 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                     ref_idx = int(ref)
                     if ref_idx < epic_idx:
                         referenced_predecessors.add(ref_idx)
+                    elif (ref_idx > epic_idx
+                            and ref not in reported_later_refs):
+                        violations.append({
+                            "code": "validation_requires_later_epic",
+                            "message": (f"{epic_file.name} standalone "
+                                        f"validation requires later "
+                                        f"Epic {ref}"),
+                        })
+                        reported_later_refs.add(ref)
                 for ref_idx in sorted(referenced_predecessors - declared_deps):
                     violations.append({
                         "code": "undeclared_validation_dependency",
