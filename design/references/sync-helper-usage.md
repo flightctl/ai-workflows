@@ -312,11 +312,15 @@ Schema:
   removed targets are rejected.
 
 The parser is strict: unknown fields, duplicate keys, malformed JSON,
-multiple JSON blocks, and non-whitespace content outside the JSON block
-are rejected. Dependencies are declared explicitly: any `Epic N`
-reference in `standalone_validation` must appear in `dependencies`. This
-is a literal reference check, not natural-language inference — avoid
+multiple JSON blocks, non-whitespace content outside the JSON block,
+and files with more than one `## Epic Value Contract` section are
+rejected. Dependencies are declared explicitly: any `Epic N` reference
+in `standalone_validation` must appear in `dependencies`. This is a
+literal reference check, not natural-language inference — avoid
 mentioning epics in validation steps unless they are declared.
+Coordinated test-only actions (e.g., `Run unit tests and run integration
+tests`) are rejected; a step that exercises the API, CLI, or UI keeps
+the validation valid.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
 is invalid. JSON is printed in both cases.

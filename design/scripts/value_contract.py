@@ -144,14 +144,15 @@ def _extract_size(text: str) -> str:
     return match.group(1) if match else ""
 
 
-def _extract_contract_section(text: str) -> str | None:
-    """Extract the ``## Epic Value Contract`` section, or None."""
+def _scan_contract_sections(text: str) -> list[str]:
+    """Return every ``## Epic Value Contract`` section body."""
     lines = text.splitlines()
     in_frontmatter = False
     seen_title = False
     in_fence = False
     in_section = False
-    section_lines: list[str] = []
+    sections: list[str] = []
+    current: list[str] = []
 
     for line in lines:
         stripped = line.strip()
@@ -163,15 +164,17 @@ def _extract_contract_section(text: str) -> str | None:
         if stripped.startswith("```"):
             in_fence = not in_fence
             if in_section:
-                section_lines.append(line)
+                current.append(line)
             continue
         if in_fence:
             if in_section:
-                section_lines.append(line)
+                current.append(line)
             continue
         if stripped.startswith("## "):
             if in_section:
-                break
+                sections.append("\n".join(current).strip())
+                current = []
+                in_section = False
             if stripped[3:].strip() == VALUE_CONTRACT_SECTION:
                 in_section = True
             continue
@@ -179,9 +182,22 @@ def _extract_contract_section(text: str) -> str | None:
             seen_title = True
             continue
         if in_section:
-            section_lines.append(line)
+            current.append(line)
 
-    return "\n".join(section_lines).strip() if in_section else None
+    if in_section:
+        sections.append("\n".join(current).strip())
+    return sections
+
+
+def _extract_contract_section(text: str) -> str | None:
+    """Extract the first ``## Epic Value Contract`` section, or None."""
+    sections = _scan_contract_sections(text)
+    return sections[0] if sections else None
+
+
+def has_duplicate_contract_sections(text: str) -> bool:
+    """Return True when *text* has more than one contract section."""
+    return len(_scan_contract_sections(text)) > 1
 
 
 def _extract_json_blocks(section_text: str) -> list[str]:
@@ -216,6 +232,17 @@ def _is_missing_string(value: Any) -> bool:
 
 
 _LIST_MARKER_RE = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+")
+_COORDINATED_ACTION_RE = re.compile(
+    r"(?:\s*(?:,|&|\+)|\s+\b(?:and|then)\b)\s+"
+    r"(?=(?:run|execute|perform|open|verify|check|use|call|invoke|"
+    r"exercise|validate|test|start|stop|create|delete|update|apply|"
+    r"configure|install|deploy|navigate|go|click|select|enter|submit|"
+    r"ensure|confirm|inspect|review|read|write|build|make|add|remove|"
+    r"set|get|list|describe|show|view|wait|log|sign|enable|disable|"
+    r"register|fetch|query|request|send|receive|compare|assert)\b)"
+    r"|\s*\bthen\b\s+",
+    re.IGNORECASE,
+)
 _CONTINUATION_START_RE = re.compile(
     r"^(?:and|or|but|to|with|for|by|that|which|when|while|after|before|"
     r"into|from|on|in|of|as|at|than)\b",
@@ -265,8 +292,13 @@ def _split_step_text(text: str) -> list[str]:
         for segment in re.split(r"(?<=[.!?])\s+|;", raw):
             segment = re.sub(r"^\s*(?:then|next|finally|also)\s+", "",
                              segment.strip(), flags=re.IGNORECASE)
-            if segment:
-                steps.append(segment)
+            if not segment:
+                continue
+            for action in _COORDINATED_ACTION_RE.split(segment):
+                action = re.sub(r"[\s,]+(?:and|then|also)?$", "",
+                                action.strip(), flags=re.IGNORECASE)
+                if action:
+                    steps.append(action)
     return steps
 
 
@@ -491,9 +523,17 @@ def validate_epic_files(epic_files: list[Path]) -> dict[str, Any]:
             continue
 
         entry["size"] = _extract_size(text)
-        section = _extract_contract_section(text)
-        contract, violations = parse_contract_section(section)
-        entry["violations"].extend(violations)
+        sections = _scan_contract_sections(text)
+        if len(sections) > 1:
+            entry["violations"].append(_violation(
+                "duplicate_value_contract",
+                f"{path.name} has multiple Epic Value Contract sections",
+            ))
+            contract = None
+        else:
+            contract, violations = parse_contract_section(
+                sections[0] if sections else None)
+            entry["violations"].extend(violations)
 
         if contract is not None:
             deps = contract.get("dependencies")

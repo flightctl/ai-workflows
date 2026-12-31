@@ -71,6 +71,7 @@ if str(_SCRIPT_DIR) not in sys.path:
 from value_contract import (  # noqa: E402
     EPIC_LIST_PATTERN,
     VALUE_CONTRACT_SECTION,
+    has_duplicate_contract_sections,
     render_contract_section,
     split_epic_list as _split_epic_list,
     validate_value_contracts,
@@ -1818,9 +1819,10 @@ def render_epic_description(
     """
     epic_path = Path(epic_path)
     if _content is not None:
-        sections = _extract_sections_from_text(_content)
+        content_text = _content
     else:
-        sections = _extract_sections(epic_path)
+        content_text = _read_file_content(epic_path)
+    sections = _extract_sections_from_text(content_text)
 
     summary_text = sections.get("Summary", "")
     value_contract_text = sections.get(VALUE_CONTRACT_SECTION, "")
@@ -1828,13 +1830,14 @@ def render_epic_description(
 
     parts = ["## Summary", "", summary_text, ""]
     if value_contract_text:
-        rendered_contract = render_contract_section(value_contract_text)
-        parts.extend([
-            f"## {VALUE_CONTRACT_SECTION}", "",
-            rendered_contract if rendered_contract is not None
-            else value_contract_text,
-            "",
-        ])
+        if has_duplicate_contract_sections(content_text):
+            rendered_contract = None
+        else:
+            rendered_contract = render_contract_section(value_contract_text)
+        if rendered_contract is not None:
+            parts.extend([
+                f"## {VALUE_CONTRACT_SECTION}", "", rendered_contract, "",
+            ])
     if ac_text:
         parts.extend(["## Acceptance Criteria", "", ac_text, ""])
 

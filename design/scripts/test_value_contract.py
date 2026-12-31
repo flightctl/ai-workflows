@@ -231,6 +231,56 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
         self.assertFalse(result["epics"][0]["active"])
         self.assertTrue(result["epics"][0]["skipped"])
 
+    def test_duplicate_contract_sections_fail(self) -> None:
+        section = _contract_section(_valid_contract())
+        _write_epic(
+            self.stories_dir, 1, "inventory",
+            raw_section=section + section,
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        codes = {v["code"] for v in result["epics"][0]["violations"]}
+        self.assertIn("duplicate_value_contract", codes)
+
+    def test_coordinated_test_only_actions_fail(self) -> None:
+        for step in [
+            "Run unit tests and run integration tests.",
+            "Run unit tests, run integration tests.",
+            "Run unit tests and then run integration tests.",
+            "Run unit tests & run integration tests.",
+        ]:
+            with self.subTest(step=step):
+                case_dir = Path(tempfile.mkdtemp())
+                try:
+                    stories = case_dir / "06-stories"
+                    stories.mkdir()
+                    _write_epic(
+                        stories, 1, "foundation",
+                        contract=_valid_contract(
+                            standalone_validation=[step],
+                        ),
+                    )
+                    result = value_contract.validate_value_contracts(case_dir)
+                    self.assertFalse(result["valid"])
+                    codes = {
+                        v["code"]
+                        for entry in result["epics"]
+                        for v in entry["violations"]
+                    }
+                    self.assertIn("non_user_facing_validation", codes)
+                finally:
+                    shutil.rmtree(case_dir, ignore_errors=True)
+
+    def test_coordinated_mixed_actions_pass(self) -> None:
+        contract = _valid_contract(
+            standalone_validation=[
+                "Run unit tests and open the Inventory page.",
+            ],
+        )
+        _write_epic(self.stories_dir, 1, "inventory", contract=contract)
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(result["valid"])
+
     def test_path_parameters_and_json_examples_pass(self) -> None:
         contract = _valid_contract(
             user_facing_surface="GET /devices/{device_id}",
@@ -363,21 +413,26 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
         self.assertIn("undeclared_validation_dependency", codes)
 
     def test_invalid_dependency_types_fail(self) -> None:
-        for index, deps in enumerate(
-                (["Epic 1"], [True], [1.5], [0], [-1], [1, 1]), start=1):
+        for deps in (["Epic 1"], [True], [1.5], [0], [-1], [1, 1]):
             with self.subTest(deps=deps):
-                _write_epic(
-                    self.stories_dir, index, f"epic-{index}",
-                    contract=_valid_contract(dependencies=deps),
-                )
-                result = value_contract.validate_value_contracts(self.tmpdir)
-                self.assertFalse(result["valid"])
-                codes = {
-                    v["code"]
-                    for entry in result["epics"]
-                    for v in entry["violations"]
-                }
-                self.assertIn("invalid_dependency", codes)
+                case_dir = Path(tempfile.mkdtemp())
+                try:
+                    stories = case_dir / "06-stories"
+                    stories.mkdir()
+                    _write_epic(
+                        stories, 1, "one",
+                        contract=_valid_contract(dependencies=deps),
+                    )
+                    result = value_contract.validate_value_contracts(case_dir)
+                    self.assertFalse(result["valid"])
+                    codes = {
+                        v["code"]
+                        for entry in result["epics"]
+                        for v in entry["violations"]
+                    }
+                    self.assertIn("invalid_dependency", codes)
+                finally:
+                    shutil.rmtree(case_dir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -572,6 +627,21 @@ class TestTestOnlyValidationMatrix(_TempDirMixin, unittest.TestCase):
         _write_epic(self.stories_dir, 1, "inventory", contract=contract)
         result = value_contract.validate_value_contracts(self.tmpdir)
         self.assertTrue(result["valid"])
+
+
+class TestDuplicateContractRendering(_TempDirMixin, unittest.TestCase):
+    def test_duplicate_sections_are_not_rendered(self) -> None:
+        valid = _contract_section(_valid_contract())
+        invalid = (
+            "## Epic Value Contract\n\n```json\n{not valid json}\n```\n\n"
+        )
+        epic = _write_epic(
+            self.stories_dir, 1, "dup",
+            raw_section=valid + invalid,
+        )
+        desc = sync_helper.render_epic_description(epic, {})
+        self.assertNotIn("Epic Value Contract", desc)
+        self.assertNotIn("not valid json", desc)
 
 
 class TestValueContractCLI(_TempDirMixin, unittest.TestCase):

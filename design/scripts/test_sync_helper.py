@@ -4325,6 +4325,7 @@ class TestDecomposePhaseContract(unittest.TestCase):
         flat = " ".join(step7.split())
         self.assertIn("validate-value-contracts", flat)
         self.assertIn("missing or malformed JSON contract", flat)
+        self.assertIn("duplicate contract sections", flat)
         self.assertIn("unknown fields", flat)
         self.assertIn("duplicate keys", flat)
         self.assertIn("test-only validation", flat)

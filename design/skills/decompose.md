@@ -259,7 +259,7 @@ For each active epic (no `status: removed`), write or update
 Do not rewrite retired epic files — their `status: removed`
 frontmatter must be preserved:
 
-```markdown
+````markdown
 # Epic {N}: {title}
 
 - **T-Shirt Size:** {XS|S|M|L|XL}
@@ -292,7 +292,7 @@ frontmatter must be preserved:
 Feature: {feature-key}
 PRD Requirements: {FR-1, FR-2, NFR-1, ...}
 Design sections: {§4.1 Architecture, §4.3 API Changes, or relevant subsections}
-```
+````
 
 Fill in the JSON object. `user_outcome` and `user_facing_surface` are
 non-empty strings. `standalone_validation` is a non-empty array of step
@@ -718,12 +718,12 @@ decomposition review. Verify:
    ```
 
    The command must exit 0 with `"valid": true`. It rejects an active
-   epic with a missing or malformed JSON contract, missing or empty
-   required fields, unknown fields, duplicate keys, test-only
-   validation, or dependencies that are not active earlier epics
-   (later, self, missing, or removed). Also reject any epic that exists
-   only because another epic was considered too large — that is a
-   planning judgment the helper cannot infer.
+   epic with a missing or malformed JSON contract, duplicate contract
+   sections, missing or empty required fields, unknown fields,
+   duplicate keys, test-only validation, or dependencies that are not
+   active earlier epics (later, self, missing, or removed). Also reject
+   any epic that exists only because another epic was considered too
+   large — that is a planning judgment the helper cannot infer.
 
    This is a blocking check: if it fails, do not invoke the
    decomposition review and do not report success. The required
