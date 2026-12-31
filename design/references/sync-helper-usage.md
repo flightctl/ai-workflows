@@ -315,9 +315,10 @@ Schema:
   none. Each must be an active earlier epic; later, self, missing, and
   removed targets are rejected. "Earlier" is the `05-epics.md` Epics
   table row order (implementation order). Epic-number order is the
-  fallback only when the table is absent or empty; an epic missing from
-  a non-empty table cannot be ordered, so its dependencies are rejected.
-  An unreadable or unparseable `05-epics.md` fails the gate closed.
+  fallback only when the table is absent or empty; an active epic
+  missing from a non-empty table is rejected, and its dependencies
+  cannot be ordered. An unreadable or unparseable `05-epics.md` fails
+  the gate closed.
 
 The parser is strict: unknown fields (including unknown step fields),
 invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,

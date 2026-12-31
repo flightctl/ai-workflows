@@ -654,6 +654,62 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         self.assertTrue(result["errors"])
         self.assertIn("cannot parse Epics table row", result["errors"][0])
 
+    def test_unparseable_header_with_rows_fails_closed(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| Order | Epic |\n"
+            "|-------|------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) |\n"
+            "| 1 | [One](06-stories/epic-1-one.md) |\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
+        self.assertIn("unparseable header", result["errors"][0])
+
+    def test_empty_table_with_invalid_header_falls_back(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract(dependencies=[2]))
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(dependencies=[]))
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| Order | Epic |\n"
+            "|-------|------|\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
+        codes = {v["code"] for v in epic1["violations"]}
+        self.assertIn("forward_dependency", codes)
+
+    def test_active_epic_missing_from_table_fails(self) -> None:
+        _write_epic_index(self.tmpdir, [1])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        epic2 = next(e for e in result["epics"] if e["epic_index"] == 2)
+        codes = {v["code"] for v in epic2["violations"]}
+        self.assertIn("missing_from_implementation_order", codes)
+
+    def test_removed_epic_missing_from_table_is_skipped(self) -> None:
+        _write_epic_index(self.tmpdir, [1])
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract(), removed=True)
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(result["valid"])
+
     def test_empty_index_table_falls_back_to_numeric_order(self) -> None:
         _write_epic(self.stories_dir, 1, "one",
                     contract=_valid_contract(dependencies=[2]))

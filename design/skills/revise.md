@@ -267,9 +267,9 @@ the staged copies in `revise-staging/`):
   must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or
   `manual`); dependencies must be active epics in earlier
   `05-epics.md` table rows. Epic-number order is the fallback only when
-  the table is absent or empty; an epic missing from a non-empty table
-  cannot be ordered, so its dependencies are rejected. An unreadable or
-  unparseable `05-epics.md` fails the gate closed.
+  the table is absent or empty; an active epic missing from a non-empty
+  table is rejected, and its dependencies cannot be ordered. An
+  unreadable or unparseable `05-epics.md` fails the gate closed.
 
 **`[DOCS]` story re-evaluation (if any `[DOCS]` story is affected):**
 

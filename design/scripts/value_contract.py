@@ -447,6 +447,7 @@ def read_implementation_order(
             f"cannot read {path}: {exc}") from exc
 
     in_epics = False
+    saw_table_line = False
     saw_header = False
     saw_separator = False
     saw_data_row = False
@@ -462,11 +463,21 @@ def read_implementation_order(
         if not in_epics or not stripped.startswith("|"):
             continue
         cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        if not saw_header:
+        if not saw_table_line:
+            saw_table_line = True
             if "#" in cells and any(
                     "epic" in cell.lower() for cell in cells):
                 saw_header = True
             continue
+        if not saw_header:
+            # The table started with an unparseable header. A separator
+            # alone is still an empty table; any data row is not.
+            if cells and all(
+                    cell and set(cell) <= set("-: ") for cell in cells):
+                saw_separator = True
+                continue
+            raise ImplementationOrderError(
+                f"{path}: Epics table has an unparseable header")
         if not saw_separator:
             if cells and all(
                     cell and set(cell) <= set("-: ") for cell in cells):
@@ -482,7 +493,7 @@ def read_implementation_order(
         idx = int(match.group(1))
         if idx not in order:
             order.append(idx)
-    if not saw_header or not saw_data_row:
+    if not saw_table_line or not saw_data_row:
         return None
     return order
 
@@ -615,6 +626,12 @@ def validate_epic_files(
                         f"Epic {ref_idx} but dependencies does not "
                         f"declare it",
                     ))
+
+        if idx is not None and order and idx not in order:
+            entry["violations"].append(_violation(
+                "missing_from_implementation_order",
+                f"{path.name} has no row in the 05-epics.md Epics table",
+            ))
 
         entry["valid"] = not entry["violations"]
         if not entry["valid"]:
