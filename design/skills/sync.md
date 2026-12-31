@@ -387,9 +387,7 @@ Interpret the result fail-closed:
 1. **Exit 0 + valid JSON with `"valid": true`:** proceed to `[DOCS]`
    validation.
 2. **Exit 1 + valid JSON with `"valid": false`:** **stop the entire
-   sync.** Present each invalid epic and its violations, plus any
-   top-level `errors` (for example, an unreadable or unparseable
-   `05-epics.md`). Recommend
+   sync.** Present each invalid epic and its violations. Recommend
    `/revise` to repair the contract JSON in place (schema, surfaces,
    dependencies) or to merge the work into the earliest epic that
    supplies the missing user-facing surface; use a repeat `/decompose`
@@ -453,9 +451,9 @@ close removed epics. Use the change plan items filtered by `type: "epic"`.
 #### 5a: Create New Epics
 
 Create new epics in change-plan order. `detect_changes` orders epic
-items by the `05-epics.md` Epics table row order (implementation
-order), so a predecessor's Jira key exists before a dependent epic is
-created. Do not sort epics by filename number.
+items by their contract `dependencies`, so a predecessor's Jira key
+exists before a dependent epic is created. Do not sort epics by filename
+number.
 
 **Epic reference-availability guard (per epic).** Before creating or
 updating an epic, run `check-ref-availability` against the current

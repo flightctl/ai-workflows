@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 VALUE_CONTRACT_SECTION = "Epic Value Contract"
 _REQUIRED_FIELDS = {
@@ -44,27 +44,12 @@ _REQUIRED_FIELDS = {
 _JSON_FENCE_START = re.compile(r"^\s*```json\s*$", re.IGNORECASE)
 _FENCE_END = re.compile(r"^\s*```\s*$")
 _SIZE_RE = re.compile(r"\*\*T-Shirt Size:\*\*[ \t]*(\S+)")
-_EPIC_TABLE_ROW_RE = re.compile(
-    r"^\s*\|\s*\d+\s*\|\s*\[[^\]]*\]\(\s*06-stories/epic-(\d+)[^)]*\)",
-    re.IGNORECASE,
-)
-_DURATION_UNIT_PATTERN = (
-    r"(?:ms|msecs?|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|"
-    r"h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos?|months?|"
-    r"y|yrs?|years?)"
-)
-EPIC_LIST_PATTERN = (
-    rf"\d+(?:\s*(?:(?:,\s*)?(?:and|&)|,)\s*"
-    rf"(?:Epics?\s+\d+|"
-    rf"(?!\d+(?:\.\d+)?[\s-]+{_DURATION_UNIT_PATTERN}\b)\d+))*")
-_EPIC_REF_RE = re.compile(
-    rf"(?:Epics|Epic)\s+({EPIC_LIST_PATTERN})", re.IGNORECASE)
 
 # Placeholder/missing-value markers for required string fields.
 _MISSING_VALUE_RE = re.compile(
     r"^(?:none|n/a|na|not\s+applicable|tbd|todo)"
     r"(?:\s+(?:yet|for\s+now|currently|at\s+this\s+time))?"
-    r"(?:\s*[—–\-:(,].*)?\.?$"
+    r"(?:(?:\s*[—–:(,]|\s+-).*)?\.?$"
     r"|^[—–-]+$",
     re.IGNORECASE,
 )
@@ -231,26 +216,6 @@ def _extract_json_blocks(section_text: str) -> list[str]:
 def _is_missing_string(value: Any) -> bool:
     return (not isinstance(value, str) or not value.strip()
             or bool(_MISSING_VALUE_RE.match(value.strip())))
-
-
-def split_epic_list(text: str) -> list[str]:
-    """Split a captured epic list into numeric references."""
-    refs: list[str] = []
-    for part in re.split(r"\s*(?:,|and|&)\s*", text.strip(),
-                         flags=re.IGNORECASE):
-        match = re.fullmatch(r"(?:Epics?\s+)?(\d+)", part.strip(),
-                             re.IGNORECASE)
-        if match:
-            refs.append(match.group(1))
-    return refs
-
-
-def _extract_epic_refs(text: str) -> list[str]:
-    """Extract all epic references from *text* using the list grammar."""
-    refs: list[str] = []
-    for match in _EPIC_REF_RE.finditer(text):
-        refs.extend(split_epic_list(match.group(1)))
-    return refs
 
 
 def _has_user_facing_validation(steps: list[dict[str, Any]]) -> bool:
@@ -428,155 +393,47 @@ def _discover_epics(artifacts_dir: Path) -> list[Path]:
     )
 
 
-class ImplementationOrderError(ValueError):
-    """Raised when ``05-epics.md`` exists but cannot provide an order."""
+def order_epics(dependencies: dict[int, list[int]]) -> list[int]:
+    """Return epic indices so each follows the epics it depends on.
 
-
-def _is_separator_cells(cells: list[str]) -> bool:
-    return bool(cells) and all(
-        cell and set(cell) <= set("-: ") for cell in cells)
-
-
-def _looks_like_epic_data_row(line: str, cells: list[str]) -> bool:
-    if _EPIC_TABLE_ROW_RE.match(line):
-        return True
-    if re.search(r"epic-\d+", line, re.IGNORECASE):
-        return True
-    return bool(cells) and cells[0].strip().isdigit()
-
-
-def read_implementation_order(
-    artifacts_dir: str | Path,
-) -> list[int] | None:
-    """Return epic indices in ``05-epics.md`` table row order.
-
-    The Epics table's row order is the staged implementation order. The
-    ``#`` column is stable identity, not order. Returns ``None`` when
-    the file or its Epics table is absent or empty, meaning callers fall
-    back to epic-number order. Raises :class:`ImplementationOrderError`
-    when the file exists but cannot be read or its Epics table contains
-    unparseable rows.
+    Independent epics keep epic-number order. Dependencies on epics
+    outside *dependencies* are ignored. Epics in a dependency cycle, and
+    epics that depend on one, have no valid position and come last.
     """
-    path = Path(artifacts_dir) / "05-epics.md"
-    if not path.exists():
-        return None
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ImplementationOrderError(
-            f"cannot read {path}: {exc}") from exc
-
-    in_epics = False
-    saw_table_line = False
-    saw_header = False
-    saw_separator = False
-    global_saw_table_line = False
-    global_saw_separator = False
-    global_saw_data_row = False
-    fence_char = ""
-    fence_len = 0
+    pending = {
+        idx: set(deps) & set(dependencies)
+        for idx, deps in dependencies.items()
+    }
     order: list[int] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if fence_char:
-            closing = re.match(r"^\s*(`{3,}|~{3,})\s*$", line)
-            if (closing and closing.group(1)[0] == fence_char
-                    and len(closing.group(1)) >= fence_len):
-                fence_char = ""
-                fence_len = 0
-            continue
-        opening = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if opening:
-            fence_char = opening.group(1)[0]
-            fence_len = len(opening.group(1))
-            continue
-        has_pipe = "|" in line
-        global_cells = (
-            [cell.strip() for cell in stripped.strip("|").split("|")]
-            if has_pipe else []
-        )
-        if has_pipe:
-            if not global_saw_table_line:
-                global_saw_table_line = True
-                if _looks_like_epic_data_row(line, global_cells):
-                    global_saw_data_row = True
-            elif (not global_saw_separator
-                  and _is_separator_cells(global_cells)):
-                global_saw_separator = True
-            else:
-                global_saw_data_row = True
-        if stripped.startswith("## "):
-            if in_epics:
-                break
-            in_epics = bool(re.match(
-                r"^##\s+Epics\s*$", stripped, re.IGNORECASE))
-            continue
-        if not in_epics or not stripped.startswith("|"):
-            continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        if not saw_table_line:
-            saw_table_line = True
-            if (not _looks_like_epic_data_row(line, cells)
-                    and "#" in cells and any(
-                        "epic" in cell.lower() for cell in cells)):
-                saw_header = True
-            continue
-        if not saw_header:
-            # The table started with an unparseable header. A separator
-            # alone is still an empty table; any data row is not.
-            if _is_separator_cells(cells):
-                saw_separator = True
-                continue
-            raise ImplementationOrderError(
-                f"{path}: Epics table has an unparseable header")
-        if not saw_separator:
-            if _is_separator_cells(cells):
-                saw_separator = True
-                continue
-            raise ImplementationOrderError(
-                f"{path}: Epics table is missing its separator row")
-        match = _EPIC_TABLE_ROW_RE.match(line)
-        if not match:
-            raise ImplementationOrderError(
-                f"{path}: cannot parse Epics table row: {stripped}")
-        idx = int(match.group(1))
-        if idx not in order:
-            order.append(idx)
-    if fence_char:
-        raise ImplementationOrderError(
-            f"{path}: unclosed fenced code block")
-    if order:
-        return order
-    if global_saw_data_row:
-        raise ImplementationOrderError(
-            f"{path}: contains table-like content but no parseable "
-            f"Epics table")
+    while ready := [idx for idx in pending if not pending[idx]]:
+        first = min(ready)
+        order.append(first)
+        del pending[first]
+        for deps in pending.values():
+            deps.discard(first)
+    return order + sorted(pending)
+
+
+def _find_cycle(
+    start: int | None, dependencies: dict[int, list[int]],
+) -> list[int] | None:
+    """Return the shortest dependency path from *start* back to itself."""
+    if start is None:
+        return None
+    paths = [[start]]
+    visited: set[int] = set()
+    for path in paths:  # grows while iterating: breadth-first search
+        for dep in dependencies.get(path[-1], []):
+            if dep == start:
+                return path + [dep]
+            if dep not in visited:
+                visited.add(dep)
+                paths.append(path + [dep])
     return None
 
 
-def _dependency_precedes(
-    dep: int, idx: int, order: list[int],
-) -> bool:
-    """Return True when *dep* precedes *idx* in implementation order.
-
-    Epic-number order is used only when the ``05-epics.md`` table is
-    absent or empty. When a table exists, both epics must appear in it;
-    an epic missing from the table cannot be placed in the order, so the
-    dependency is rejected.
-    """
-    if not order:
-        return dep < idx
-    if dep in order and idx in order:
-        return order.index(dep) < order.index(idx)
-    return False
-
-
-def validate_epic_files(
-    epic_files: list[Path],
-    implementation_order: list[int] | None = None,
-) -> dict[str, Any]:
+def validate_epic_files(epic_files: list[Path]) -> dict[str, Any]:
     """Validate the given epic files and return a result dict."""
-    order = implementation_order or []
     active_indices: set[int] = set()
     for path in epic_files:
         idx = _parse_epic_index(path.name)
@@ -584,7 +441,7 @@ def validate_epic_files(
             active_indices.add(idx)
 
     results: list[dict[str, Any]] = []
-    all_valid = True
+    dependencies: dict[int, list[int]] = {}
 
     for path in epic_files:
         idx = _parse_epic_index(path.name)
@@ -606,10 +463,8 @@ def validate_epic_files(
         try:
             text = path.read_text(encoding="utf-8")
         except OSError as exc:
-            entry["valid"] = False
             entry["violations"].append(_violation(
                 "unreadable_epic", f"cannot read {path.name}: {exc}"))
-            all_valid = False
             results.append(entry)
             continue
 
@@ -652,87 +507,57 @@ def validate_epic_files(
                             f"{path.name} depends on Epic {dep}, which is "
                             f"not an active epic",
                         ))
-                    elif order and idx not in order:
-                        # The missing table row is reported separately;
-                        # dependency order cannot be evaluated.
-                        continue
-                    elif not _dependency_precedes(dep, idx, order):
-                        entry["violations"].append(_violation(
-                            "forward_dependency",
-                            f"{path.name} depends on later Epic {dep} "
-                            f"for validation",
-                        ))
+                    else:
+                        dependencies.setdefault(idx, []).append(dep)
 
-                declared = {
-                    dep for dep in deps
-                    if isinstance(dep, int) and not isinstance(dep, bool)
-                }
-                referenced: set[int] = set()
-                steps = contract.get("standalone_validation")
-                if isinstance(steps, list):
-                    for step in steps:
-                        if not isinstance(step, dict):
-                            continue
-                        step_text = step.get("step")
-                        if isinstance(step_text, str):
-                            referenced.update(
-                                int(ref)
-                                for ref in _extract_epic_refs(step_text)
-                            )
-                for ref_idx in sorted(referenced - declared):
-                    entry["violations"].append(_violation(
-                        "undeclared_validation_dependency",
-                        f"{path.name} standalone validation references "
-                        f"Epic {ref_idx} but dependencies does not "
-                        f"declare it",
-                    ))
-
-        if idx is not None and order and idx not in order:
-            entry["violations"].append(_violation(
-                "missing_from_implementation_order",
-                f"{path.name} has no row in the 05-epics.md Epics table",
-            ))
-
-        entry["valid"] = not entry["violations"]
-        if not entry["valid"]:
-            all_valid = False
         results.append(entry)
 
-    return {"valid": all_valid, "epics": results, "errors": []}
+    for entry in results:
+        cycle = _find_cycle(entry["epic_index"], dependencies)
+        if cycle:
+            path_text = " -> ".join(f"Epic {idx}" for idx in cycle)
+            entry["violations"].append(_violation(
+                "dependency_cycle",
+                f"{entry['file']} depends on itself through other epics: "
+                f"{path_text}",
+            ))
+        entry["valid"] = not entry["violations"]
+
+    return {
+        "valid": all(entry["valid"] for entry in results),
+        "epics": results,
+        "errors": [],
+    }
 
 
 def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
     """Validate every active epic's Epic Value Contract."""
-    artifacts_dir = Path(artifacts_dir)
-    try:
-        order = read_implementation_order(artifacts_dir)
-    except ImplementationOrderError as exc:
-        return {
-            "valid": False,
-            "epics": [],
-            "errors": [str(exc)],
-        }
-    return validate_epic_files(
-        _discover_epics(artifacts_dir),
-        implementation_order=order,
-    )
+    return validate_epic_files(_discover_epics(Path(artifacts_dir)))
 
 
-def render_contract_section(section_text: str | None) -> str | None:
-    """Render a valid contract as human-readable markdown for Jira."""
+def render_contract_section(
+    section_text: str | None,
+    resolve_prose: Callable[[str], str] = str,
+    resolve_dependencies: Callable[[str], str] = str,
+) -> str | None:
+    """Render a valid contract as human-readable markdown for Jira.
+
+    The two callables replace local references with Jira keys, so the
+    caller can treat free text and declared dependencies differently.
+    """
     contract, violations = parse_contract_section(section_text)
     if contract is None or violations:
         return None
-    steps = contract["standalone_validation"]
     deps = contract["dependencies"]
     lines = [
-        f"- **User outcome:** {contract['user_outcome']}",
-        f"- **User-facing surface:** {contract['user_facing_surface']}",
+        f"- **User outcome:** {resolve_prose(contract['user_outcome'])}",
+        f"- **User-facing surface:** "
+        f"{resolve_prose(contract['user_facing_surface'])}",
         "- **Standalone validation:**",
     ]
-    for step in steps:
-        text = step["step"].replace(chr(10), " ")
+    for step in contract["standalone_validation"]:
+        text = resolve_prose(step["step"].replace(chr(10), " "))
         lines.append(f"  - [{step['surface']}] {text}")
     dep_text = ", ".join(f"Epic {dep}" for dep in deps) if deps else "None"
-    lines.append(f"- **Dependencies:** {dep_text}")
+    lines.append(f"- **Dependencies:** {resolve_dependencies(dep_text)}")
     return "\n".join(lines)

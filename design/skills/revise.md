@@ -128,13 +128,13 @@ based idempotency is always safe.
 - **Splitting stories:** Keep the original story file. Add new stories
   with the next available number (above any existing or removed
   file's number in that epic).
-- **Reordering:** Plan the `05-epics.md` update for the new order:
-  reorder the Epics table rows to match the implementation order and
-  update the Dependency Order notes. Step 3 applies it to the staged
-  copy, and Step 5 saves it. Do not rename files — the `#` column is
-  stable identity, not order. The value-contract gate reads table row
-  order as implementation order, so a dependency on an epic in an
-  earlier row is valid even when its number is higher.
+- **Reordering:** When the new order changes which epics an epic needs,
+  update the contract `dependencies`; the value-contract gate and
+  `/sync` take epic order only from there. Then plan the `05-epics.md`
+  update for readers: reorder the Epics table rows and update the
+  Dependency Order notes. Step 3 applies it to the staged copy, and
+  Step 5 saves it. Do not rename files — the `#` column is stable
+  identity, not order.
 
 Clarify with the user if the feedback is ambiguous before making changes.
 Everything in this step is a plan; no file changes until Step 3.
@@ -265,11 +265,8 @@ the staged copies in `revise-staging/`):
   `standalone_validation`, and `dependencies` for every epic whose
   scope, boundary, or ordering changed. At least one validation step
   must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or
-  `manual`); dependencies must be active epics in earlier
-  `05-epics.md` table rows. Epic-number order is the fallback only when
-  the table is absent or empty; an active epic missing from a non-empty
-  table is rejected, and its dependencies cannot be ordered. An
-  unreadable or unparseable `05-epics.md` fails the gate closed.
+  `manual`); dependencies must be other active epics and must not form
+  a cycle.
 
 **`[DOCS]` story re-evaluation (if any `[DOCS]` story is affected):**
 
@@ -421,14 +418,9 @@ when the epic genuinely lacks standalone user value or validation.
 Re-run the gate after every correction. Do not proceed to Step 5 until
 it passes.
 
-If the gate reports a top-level `05-epics.md` error, repair the index
-rather than the contracts: for an unparseable Epics table, correct the
-header/rows and re-run the gate; for an unreadable file, stop and ask
-the user for help. If the gate reports
-`missing_from_implementation_order` for an active epic, add that epic's
-row to the non-empty Epics table, placed so each declared dependency
-appears earlier, and re-run the gate. Do not change epic scope or
-contracts for an index repair.
+If the gate reports `dependency_cycle`, the message names the path.
+Remove a dependency only when the epic does not need it. When the epics
+really need each other, merge them, and confirm that with the user first.
 
 ### Step 5: Update Artifacts
 

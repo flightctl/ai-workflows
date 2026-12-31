@@ -89,28 +89,6 @@ def _write_epic(
     return path
 
 
-def _write_epic_index(artifacts_dir: Path, order: list[int]) -> None:
-    """Write 05-epics.md with Epics table rows in *order*.
-
-    The ``#`` column is the epic's stable identity; row order is the
-    implementation order.
-    """
-    rows = "\n".join(
-        f"| {idx} | [Epic {idx}](06-stories/epic-{idx}-e{idx}.md) | M | "
-        f"[1 stories](06-stories/epic-{idx}/) | FR-1 | None |"
-        for idx in order
-    )
-    (artifacts_dir / "05-epics.md").write_text(
-        "# Epic Breakdown\n\n## Epics\n\n"
-        "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-        "Dependencies |\n"
-        "|---|------|-------------|---------|-----------------|"
-        "--------------|\n"
-        f"{rows}\n",
-        encoding="utf-8",
-    )
-
-
 class _TempDirMixin:
     def setUp(self) -> None:
         self.tmpdir = Path(tempfile.mkdtemp())
@@ -437,18 +415,6 @@ class TestValueContractSchema(_TempDirMixin, unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
-    def test_forward_dependency_fails(self) -> None:
-        _write_epic(self.stories_dir, 1, "one", contract=_valid_contract())
-        _write_epic(
-            self.stories_dir, 2, "two",
-            contract=_valid_contract(dependencies=[3]),
-        )
-        _write_epic(self.stories_dir, 3, "three", contract=_valid_contract())
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        codes = {v["code"] for v in result["epics"][1]["violations"]}
-        self.assertIn("forward_dependency", codes)
-
     def test_self_dependency_fails(self) -> None:
         _write_epic(
             self.stories_dir, 1, "one",
@@ -470,75 +436,6 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
         self.assertFalse(result["valid"])
         codes = {v["code"] for v in result["epics"][1]["violations"]}
         self.assertIn("unknown_dependency", codes)
-
-    def test_undeclared_validation_predecessor_fails(self) -> None:
-        _write_epic(self.stories_dir, 1, "one", contract=_valid_contract())
-        _write_epic(
-            self.stories_dir, 2, "two",
-            contract=_valid_contract(
-                standalone_validation=[
-                    {"step": "Use the API from Epic 1 to open the report.",
-                     "surface": "api"},
-                ],
-                dependencies=[],
-            ),
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        codes = {v["code"] for v in result["epics"][1]["violations"]}
-        self.assertIn("undeclared_validation_dependency", codes)
-
-    def test_declared_validation_predecessor_passes(self) -> None:
-        _write_epic(self.stories_dir, 1, "one", contract=_valid_contract())
-        _write_epic(
-            self.stories_dir, 2, "two",
-            contract=_valid_contract(
-                standalone_validation=[
-                    {"step": "Use the API from Epic 1 to open the report.",
-                     "surface": "api"},
-                ],
-                dependencies=[1],
-            ),
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(result["valid"])
-
-    def test_validation_epic_list_requires_all_declared(self) -> None:
-        _write_epic(self.stories_dir, 1, "one", contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two", contract=_valid_contract())
-        _write_epic(
-            self.stories_dir, 3, "three",
-            contract=_valid_contract(
-                standalone_validation=[
-                    {"step": "Use Epics 1 and 2 to verify the report.",
-                     "surface": "api"},
-                ],
-                dependencies=[1],
-            ),
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        codes = {v["code"] for v in result["epics"][2]["violations"]}
-        self.assertIn("undeclared_validation_dependency", codes)
-
-    def test_negated_validation_reference_still_requires_declaration(self) -> None:
-        """The structured contract is fail-closed: any Epic N mention
-        in validation must be declared, even in a negated sentence."""
-        _write_epic(self.stories_dir, 1, "one", contract=_valid_contract())
-        _write_epic(
-            self.stories_dir, 2, "two",
-            contract=_valid_contract(
-                standalone_validation=[
-                    {"step": "This does not require Epic 1.",
-                     "surface": "api"},
-                ],
-                dependencies=[],
-            ),
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        codes = {v["code"] for v in result["epics"][1]["violations"]}
-        self.assertIn("undeclared_validation_dependency", codes)
 
     def test_invalid_dependency_types_fail(self) -> None:
         for deps in (["Epic 1"], [True], [1.5], [0], [-1], [1, 1]):
@@ -562,202 +459,6 @@ class TestValueContractDependencies(_TempDirMixin, unittest.TestCase):
                 finally:
                     shutil.rmtree(case_dir, ignore_errors=True)
 
-
-# ---------------------------------------------------------------------------
-# Implementation order (05-epics.md table row order)
-# ---------------------------------------------------------------------------
-
-class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
-    def test_dependency_on_earlier_row_with_higher_number_passes(self) -> None:
-        _write_epic_index(self.tmpdir, [2, 1])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[2]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(
-            result["valid"],
-            f"violations: {[e['violations'] for e in result['epics']]}",
-        )
-
-    def test_dependency_on_later_row_with_lower_number_fails(self) -> None:
-        _write_epic_index(self.tmpdir, [2, 1])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[1]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic2 = next(e for e in result["epics"] if e["epic_index"] == 2)
-        codes = {v["code"] for v in epic2["violations"]}
-        self.assertIn("forward_dependency", codes)
-
-    def test_reordered_chain_validates_in_row_order(self) -> None:
-        _write_epic_index(self.tmpdir, [3, 1, 2])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[3]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[1]))
-        _write_epic(self.stories_dir, 3, "three",
-                    contract=_valid_contract(dependencies=[]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(
-            result["valid"],
-            f"violations: {[e['violations'] for e in result['epics']]}",
-        )
-
-    def test_numeric_fallback_without_index(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[2]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
-        codes = {v["code"] for v in epic1["violations"]}
-        self.assertIn("forward_dependency", codes)
-
-    def test_incomplete_table_rejects_unlisted_epic_dependency(self) -> None:
-        # Table order is 3, 1; epic 2 is missing. Mixing table order with
-        # numeric fallback would accept the 1 -> 3 -> 2 -> 1 cycle.
-        _write_epic_index(self.tmpdir, [3, 1])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[3]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[1]))
-        _write_epic(self.stories_dir, 3, "three",
-                    contract=_valid_contract(dependencies=[2]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        codes = {
-            v["code"] for e in result["epics"] for v in e["violations"]
-        }
-        self.assertIn("missing_from_implementation_order", codes)
-
-    def test_missing_from_table_skips_order_checks(self) -> None:
-        _write_epic_index(self.tmpdir, [2])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[2]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
-        codes = {v["code"] for v in epic1["violations"]}
-        self.assertIn("missing_from_implementation_order", codes)
-        self.assertNotIn("forward_dependency", codes)
-
-    def test_unparseable_index_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n"
-            "| 2 | [Two](./06-stories/epic-2-two.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("cannot parse Epics table row", result["errors"][0])
-
-    def test_unparseable_header_with_rows_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| Order | Epic |\n"
-            "|-------|------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) |\n"
-            "| 1 | [One](06-stories/epic-1-one.md) |\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("unparseable header", result["errors"][0])
-
-    def test_empty_table_with_invalid_header_falls_back(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[2]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[]))
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| Order | Epic |\n"
-            "|-------|------|\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
-        codes = {v["code"] for v in epic1["violations"]}
-        self.assertIn("forward_dependency", codes)
-
-    def test_singular_epic_heading_with_table_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epic\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
-            "| 1 | [One](06-stories/epic-1-one.md) | M | "
-            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("table-like content", result["errors"][0])
-
-    def test_no_outer_pipe_table_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "# | Epic\n"
-            "---|---\n"
-            "2 | [Two](06-stories/epic-2-two.md)\n"
-            "1 | [One](06-stories/epic-1-one.md)\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("table-like content", result["errors"][0])
-
-    def test_single_row_without_header_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("table-like content", result["errors"][0])
-
     def test_removed_status_whitespace_is_shared(self) -> None:
         (self.stories_dir / "epic-1-one.md").write_text(
             "---\nstatus:  removed\n---\n# Epic 1: one\n",
@@ -765,174 +466,11 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         )
         _write_epic(self.stories_dir, 2, "two",
                     contract=_valid_contract())
-        _write_epic_index(self.tmpdir, [1, 2])
         result = value_contract.validate_value_contracts(self.tmpdir)
         self.assertTrue(result["valid"])
         epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
         self.assertFalse(epic1["active"])
         self.assertTrue(epic1["skipped"])
-
-    def test_fenced_code_pipes_do_not_trigger_table_error(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Notes\n\n"
-            "```bash\nprintf 'a|b\\n'; echo 'c|d'\n```\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(result["valid"])
-
-    def test_fenced_example_table_is_ignored(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "```markdown\n"
-            "| # | Epic |\n"
-            "|---|------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) |\n"
-            "```\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(result["valid"])
-
-    def test_long_fence_with_inner_short_fence_is_ignored(self) -> None:
-        _write_epic(
-            self.stories_dir, 1, "one",
-            contract=_valid_contract(dependencies=[2]),
-        )
-        _write_epic(
-            self.stories_dir, 2, "two",
-            contract=_valid_contract(dependencies=[]),
-        )
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Notes\n\n"
-            "````markdown\n"
-            "```\n"
-            "| # | Epic |\n"
-            "|---|------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) |\n"
-            "````\n\n"
-            "## Epics\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
-            "| 1 | [One](06-stories/epic-1-one.md) | M | "
-            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(
-            result["valid"],
-            f"violations: {[e['violations'] for e in result['epics']]}",
-        )
-
-    def test_unclosed_fence_before_table_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Notes\n\n"
-            "```markdown\n"
-            "unclosed example\n\n"
-            "## Epics\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("unclosed fenced code block", result["errors"][0])
-
-    def test_unclosed_fence_after_rows_fails_closed(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n"
-            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
-            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
-            "\n```markdown\n"
-            "unclosed example\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        self.assertTrue(result["errors"])
-        self.assertIn("unclosed fenced code block", result["errors"][0])
-
-    def test_active_epic_missing_from_table_fails(self) -> None:
-        _write_epic_index(self.tmpdir, [1])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract())
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic2 = next(e for e in result["epics"] if e["epic_index"] == 2)
-        codes = {v["code"] for v in epic2["violations"]}
-        self.assertIn("missing_from_implementation_order", codes)
-
-    def test_removed_epic_missing_from_table_is_skipped(self) -> None:
-        _write_epic_index(self.tmpdir, [1])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(), removed=True)
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(result["valid"])
-
-    def test_empty_index_table_falls_back_to_numeric_order(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[2]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[]))
-        (self.tmpdir / "05-epics.md").write_text(
-            "# Epic Breakdown\n\n## Epics\n\n"
-            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
-            "Dependencies |\n"
-            "|---|------|-------------|---------|-----------------|"
-            "--------------|\n",
-            encoding="utf-8",
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
-        codes = {v["code"] for v in epic1["violations"]}
-        self.assertIn("forward_dependency", codes)
-
-    def test_inactive_dependency_reports_unknown_before_forward(self) -> None:
-        _write_epic_index(self.tmpdir, [2, 1])
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract(dependencies=[99]))
-        _write_epic(self.stories_dir, 2, "two",
-                    contract=_valid_contract(dependencies=[]))
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertFalse(result["valid"])
-        epic1 = next(e for e in result["epics"] if e["epic_index"] == 1)
-        codes = {v["code"] for v in epic1["violations"]}
-        self.assertIn("unknown_dependency", codes)
-        self.assertNotIn("forward_dependency", codes)
 
 
 class TestEpicReferenceGrammar(_TempDirMixin, unittest.TestCase):
@@ -951,26 +489,7 @@ class TestEpicReferenceGrammar(_TempDirMixin, unittest.TestCase):
         for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(
-                    value_contract._extract_epic_refs(text), expected)
-
-    def test_duration_step_does_not_require_undeclared_epic(self) -> None:
-        _write_epic(self.stories_dir, 1, "one",
-                    contract=_valid_contract())
-        _write_epic(
-            self.stories_dir, 2, "two",
-            contract=_valid_contract(
-                standalone_validation=[
-                    {"step": "After Epic 1 and 5 minutes, verify the result.",
-                     "surface": "api"},
-                ],
-                dependencies=[1],
-            ),
-        )
-        result = value_contract.validate_value_contracts(self.tmpdir)
-        self.assertTrue(
-            result["valid"],
-            f"violations: {[e['violations'] for e in result['epics']]}",
-        )
+                    sync_helper._extract_epic_refs(text), expected)
 
 
 # ---------------------------------------------------------------------------
@@ -988,6 +507,10 @@ class TestValueContractMatrix(_TempDirMixin, unittest.TestCase):
         ("Operators can list devices.", True),
         ("None of the enrolled devices need manual intervention.", True),
         ("", False),
+        ("Todo-list users can share a list.", True),
+        ("NA-region operators can list devices.", True),
+        ("None - schema only", False),
+        ("TBD: decide later", False),
         ("None yet", False),
         (None, False),
         (42, False),
@@ -1020,7 +543,7 @@ class TestValueContractMatrix(_TempDirMixin, unittest.TestCase):
         ([], True),
         ([1], True),
         ([2], False),   # self
-        ([3], False),   # later
+        ([3], True),    # higher number, no cycle
         ([99], False),  # unknown
         (["Epic 1"], False),
         ([True], False),
@@ -1173,6 +696,127 @@ class TestValidationSurfaceMatrix(_TempDirMixin, unittest.TestCase):
         _write_epic(self.stories_dir, 1, "inventory", contract=contract)
         result = value_contract.validate_value_contracts(self.tmpdir)
         self.assertTrue(result["valid"])
+
+
+class TestEpicDependencyOrder(_TempDirMixin, unittest.TestCase):
+    """Epic order comes from contract dependencies, never from 05-epics.md.
+
+    Every test runs a helper command the way /sync and /decompose do.
+    """
+
+    def _run(self, *argv: str) -> tuple[int, dict]:
+        out = StringIO()
+        with mock.patch("sys.stdout", out):
+            rc = sync_helper.main([*argv])
+        return rc, json.loads(out.getvalue())
+
+    def _write_plan(self, dependencies: dict[int, list[int]]) -> None:
+        for index, deps in dependencies.items():
+            _write_epic(self.stories_dir, index, f"e{index}",
+                        contract=_valid_contract(dependencies=deps))
+
+    def _planned_epics(self) -> list[int]:
+        _, plan = self._run("detect-changes", str(self.tmpdir))
+        return [item["epic_index"] for item in plan["items"]
+                if item["type"] == "epic"]
+
+    def test_sync_orders_predecessors_first_despite_extra_table(self) -> None:
+        self._write_plan({1: [], 2: [], 6: [7], 7: [1, 2]})
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| # | Epic | Dependencies |\n"
+            "|---|------|--------------|\n"
+            "| 1 | [One](06-stories/epic-1-e1.md) | None |\n"
+            "| 2 | [Two](06-stories/epic-2-e2.md) | None |\n"
+            "| 7 | [Seven](06-stories/epic-7-e7.md) | Epic 1, Epic 2 |\n"
+            "| 6 | [Six](06-stories/epic-6-e6.md) | Epic 7 |\n\n"
+            "Retired epics:\n\n"
+            "| Retired | Now in |\n"
+            "|---|---|\n"
+            "| Epic 3, Epic 4 | Epic 7 |\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self._planned_epics(), [1, 2, 7, 6])
+
+    def test_gate_ignores_the_index_when_dependencies_are_sound(self) -> None:
+        self._write_plan({1: [2], 2: []})
+        row1 = "| 1 | [One](06-stories/epic-1-e1.md) |\n"
+        row2 = "| 2 | [Two](06-stories/epic-2-e2.md) |\n"
+        header = "## Epics\n\n| # | Epic |\n|---|------|\n"
+        indexes = {
+            "no index": None,
+            "dependent epic listed first": header + row1 + row2,
+            "epic without a row": header + row2,
+            "second table": (
+                header + row2 + row1
+                + "\n| Retired | Now in |\n|---|---|\n| Epic 3 | Epic 1 |\n"),
+            "unclosed fence": header + row2 + row1 + "\n```\nexample\n",
+        }
+        for name, text in indexes.items():
+            with self.subTest(index=name):
+                if text is not None:
+                    (self.tmpdir / "05-epics.md").write_text(
+                        text, encoding="utf-8")
+                rc, result = self._run(
+                    "validate-value-contracts", str(self.tmpdir))
+                self.assertEqual((rc, result["valid"]), (0, True), result)
+
+    def test_gate_rejects_a_dependency_cycle_and_names_its_epics(self) -> None:
+        # 1 -> 2 -> 3 -> 1 is the cycle. 4 only depends on it.
+        self._write_plan({1: [2], 2: [3], 3: [1], 4: [3], 5: []})
+        rc, result = self._run("validate-value-contracts", str(self.tmpdir))
+        self.assertEqual((rc, result["valid"]), (1, False))
+        cyclic = {
+            entry["epic_index"]: violation["message"]
+            for entry in result["epics"]
+            for violation in entry["violations"]
+            if violation["code"] == "dependency_cycle"
+        }
+        self.assertEqual(sorted(cyclic), [1, 2, 3])
+        self.assertIn("Epic 1 -> Epic 2 -> Epic 3 -> Epic 1", cyclic[1])
+
+    def test_gate_does_not_read_epic_numbers_in_step_text(self) -> None:
+        steps = [
+            {"step": "Run the Epic 1 command.", "surface": "cli"},
+            {"step": "Deploy without Epic 2 installed.", "surface": "cli"},
+        ]
+        _write_epic(self.stories_dir, 1, "e1",
+                    contract=_valid_contract(standalone_validation=steps))
+        _write_epic(self.stories_dir, 2, "e2", contract=_valid_contract())
+        rc, result = self._run("validate-value-contracts", str(self.tmpdir))
+        self.assertEqual((rc, result["valid"]), (0, True), result)
+
+    def test_jira_text_keeps_unknown_epics_in_steps_as_written(self) -> None:
+        epic = _write_epic(
+            self.stories_dir, 3, "e3",
+            contract=_valid_contract(
+                standalone_validation=[
+                    {"step": "Open the report that Epic 1 created.",
+                     "surface": "ui"},
+                    {"step": "Deploy without Epic 2 installed.",
+                     "surface": "cli"},
+                ],
+                dependencies=[1, 4],
+            ),
+        )
+        manifest = self.tmpdir / "sync-manifest.json"
+        manifest.write_text(json.dumps({
+            "schema_version": 2, "feature_key": "EDM-1",
+            "epics": [{
+                "file": "epic-1-e1.md", "jira_key": "EDM-101",
+                "title": "One", "content_hash": "x",
+                "synced_status": "active", "stories": [],
+            }],
+        }), encoding="utf-8")
+        _, result = self._run(
+            "prepare", str(epic), str(manifest), "--type", "epic")
+        lines = result["description"].splitlines()
+        self.assertIn("  - [ui] Open the report that Epic EDM-101 created.",
+                      lines)
+        self.assertIn("  - [cli] Deploy without Epic 2 installed.", lines)
+        # A declared dependency without a key must stay visible as a problem.
+        self.assertIn("- **Dependencies:** Epics EDM-101, 4 [unresolved]",
+                      lines)
 
 
 class TestDuplicateContractRendering(_TempDirMixin, unittest.TestCase):

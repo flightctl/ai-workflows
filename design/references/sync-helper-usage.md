@@ -312,23 +312,22 @@ Schema:
   cannot replace it. The gate reads the declared `surface`; it does not
   interpret the step prose.
 - `dependencies` — array of positive epic indices (integers). `[]` means
-  none. Each must be an active earlier epic; later, self, missing, and
-  removed targets are rejected. "Earlier" is the `05-epics.md` Epics
-  table row order (implementation order). Epic-number order is the
-  fallback only when the table is absent or empty; an active epic
-  missing from a non-empty table is rejected, and its dependencies
-  cannot be ordered. An unreadable or unparseable `05-epics.md` —
-  including table-like content outside a parseable Epics table — fails
-  the gate closed.
+  none. Each must be another active epic; self, missing, and removed
+  targets are rejected, and so is a dependency cycle. An epic may depend
+  on one with a higher number. `detect-changes` lists epics so each
+  follows the epics it depends on, with epic-number order between
+  independent epics. `05-epics.md` is for readers; the helper never
+  reads it.
 
 The parser is strict: unknown fields (including unknown step fields),
 invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
 non-whitespace content outside the JSON block, and files with more than
-one `## Epic Value Contract` section are rejected. Dependencies are
-declared explicitly: any `Epic N` reference in a step's `step` text
-must appear in `dependencies`. This is a literal reference check, not
-natural-language inference — avoid mentioning epics in validation steps
-unless they are declared.
+one `## Epic Value Contract` section are rejected.
+
+The gate does not look for epic references in the contract's text. When
+`prepare` renders a contract, a reference in its text becomes a Jira key
+if one exists and otherwise stays as written. A declared dependency
+without a key is still marked `[unresolved]`.
 
 **Exit code:** 0 when every active epic is valid; 1 when any active epic
 is invalid. JSON is printed in both cases.
@@ -348,7 +347,7 @@ is invalid. JSON is printed in both cases.
       "valid": false,
       "violations": [
         {"code": "missing_user_facing_surface", "message": "..."},
-        {"code": "forward_dependency", "message": "..."}
+        {"code": "dependency_cycle", "message": "..."}
       ]
     }
   ],
