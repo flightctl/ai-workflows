@@ -21,6 +21,11 @@ import share_session
 # A made-up value that must never appear in the output.
 PLANTED = "hunter2-very-hidden"
 UUID = "01a2a886-1cae-758a-8df2-63fe43ea336f"
+# A 1x1 PNG, small enough to slip past the long-blob heuristic.
+SMALL_PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+    "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
 
 
 def text(value, kind="text"):
@@ -204,6 +209,19 @@ OPENCODE_V2 = {
             "output": {"output": "hello", "cursor": 5, "size": 5, "truncated": False},
         },
         {"id": "m6", "type": "shell", "command": "sleep 100", "status": "running"},
+        {
+            "id": "m7",
+            "type": "user",
+            "text": "look at this pixel",
+            "files": [
+                {
+                    "data": SMALL_PNG,
+                    "mime": "image/png",
+                    "source": {"type": "inline"},
+                    "name": "pixel.png",
+                }
+            ],
+        },
     ],
 }
 
@@ -475,6 +493,17 @@ class ToolTests(HomeTest):
         self.assertIn("echo hello", transcript)
         self.assertIn("hello\n[exited, exit code 0]", transcript)
         self.assertNotIn("sleep 100", transcript)
+
+    @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
+    def test_opencode_v2_attachments_are_removed_from_zip(self):
+        self.fake_opencode()
+        _, files = self.check("opencode", "ses_1", "oc-test")
+        raw = files["raw/session.json"]
+        self.assertNotIn(SMALL_PNG, raw)
+        self.assertIn("[removed image or binary data]", raw)
+        self.assertIn('"mime": "image/png"', raw)
+        self.assertIn("pixel.png", raw)
+        self.assertIn("look at this pixel", files["transcript.md"])
 
     @unittest.skipIf(os.name == "nt", "uses a shell script as the opencode command")
     def test_opencode_export_uses_session_subcommand(self):

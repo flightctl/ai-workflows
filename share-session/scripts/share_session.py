@@ -262,8 +262,12 @@ def is_media_field(block: dict[str, Any], key: str) -> bool:
     """Whether this field holds the bytes of an image or other media, of any size."""
     if key == "base64":
         return True
+    # OpenCode 2.x attachments name their media type "mime".
     return key == "data" and (
-        "media_type" in block or "mimeType" in block or "image" in str(block.get("type", ""))
+        "media_type" in block
+        or "mimeType" in block
+        or "mime" in block
+        or "image" in str(block.get("type", ""))
     )
 
 
