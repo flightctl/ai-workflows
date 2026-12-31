@@ -726,13 +726,17 @@ decomposition review. Verify:
    large — that is a planning judgment the helper cannot infer.
 
    This is a blocking check: if it fails, do not invoke the
-   decomposition review and do not report success. The required
-   correction is to merge the work into the earliest epic that supplies
+   decomposition review and do not report success. Correct the contract
+   in place when the failure is a schema problem (malformed JSON,
+   duplicate contract sections, missing or empty required fields,
+   unknown fields, or duplicate keys) — do not change epic scope for a
+   schema repair. Consolidate only when the epic lacks standalone value
+   or validation: merge the work into the earliest epic that supplies
    the missing user-facing surface, preserving existing artifact
    identities and retirement rules (retire replaced work with
    `status: removed`; append consolidated work under the target epic;
    never rename, renumber, or move files). Re-run this check after
-   correcting the boundaries.
+   correcting the contract or boundaries.
 
 If structural issues are found, fix them before proceeding. Do not
 invoke a review on incomplete artifacts.

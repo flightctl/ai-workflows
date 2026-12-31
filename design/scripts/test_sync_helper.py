@@ -4331,6 +4331,8 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("test-only validation", flat)
         self.assertIn("active earlier epics", flat)
         self.assertIn("later, self, missing, or removed", flat)
+        self.assertIn("schema repair", flat)
+        self.assertIn("Consolidate only when", flat)
         self.assertIn("exists only because another epic was considered too large",
                       flat)
         self.assertIn("do not invoke the", flat.lower())
