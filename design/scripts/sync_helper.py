@@ -335,9 +335,9 @@ _INVALID_VALIDATION_RE = re.compile(
     r"(?:only\s+|just\s+)?"
     r"(?:the\s+)?"
     r"(?:"
-    r"unit\s+tests?\s*(?:/|\+|&|and|plus)\s*integration\s+"
+    r"unit\s+tests?\s*(?:/|\+|&|,|and|plus)\s*integration\s+"
     r"(?:tests?(?:\s+suite)?|testing)"
-    r"|unit(?:\s*(?:/|\+|&|and|plus)\s*|\s+)integration\s+"
+    r"|unit(?:\s*(?:/|\+|&|,|and|plus)\s*|\s+)integration\s+"
     r"(?:tests?(?:\s+suite)?|testing)"
     r"|unit\s+(?:tests?(?:\s+suite)?|testing)"
     r"|integration\s+(?:tests?(?:\s+suite)?|testing)"
@@ -1161,6 +1161,28 @@ def _is_missing_contract_value(value: str) -> bool:
             or _is_template_placeholder(stripped))
 
 
+def _validation_steps(value: str) -> list[str]:
+    """Split a validation declaration into individual steps."""
+    text = value.replace("\n", " ")
+    text = re.sub(r"(?:^|\s)\d+[.)]\s+", " ", text)
+    text = re.sub(r"(?:^|\s)[-*+]\s+", " ", text)
+    steps: list[str] = []
+    for segment in re.split(r"(?<=[.!?])\s+|;", text):
+        segment = re.sub(r"^\s*(?:then|next|finally|also)\s+", "",
+                         segment.strip(), flags=re.IGNORECASE)
+        if segment:
+            steps.append(segment)
+    return steps
+
+
+def _is_test_only_validation(value: str) -> bool:
+    """Return True when every validation step is test-only."""
+    steps = _validation_steps(value)
+    if not steps:
+        return False
+    return all(_INVALID_VALIDATION_RE.match(step) for step in steps)
+
+
 def _extract_epic_refs_from_text(text: str) -> list[str]:
     """Extract all epic references from *text* using the list grammar."""
     refs: list[str] = []
@@ -1328,7 +1350,7 @@ def validate_value_contracts(artifacts_dir: str | Path) -> dict[str, Any]:
                     "code": "missing_standalone_validation",
                     "message": f"{epic_file.name} has no standalone validation",
                 })
-            elif _INVALID_VALIDATION_RE.match(validation.strip()):
+            elif _is_test_only_validation(validation):
                 violations.append({
                     "code": "non_user_facing_validation",
                     "message": (f"{epic_file.name} standalone validation is "

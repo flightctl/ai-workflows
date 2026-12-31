@@ -290,7 +290,9 @@ reads every `06-stories/epic-{N}-{slug}.md`, skips files with
   Test-only validation is rejected regardless of whether `only` is
   present or where it appears (`Run unit tests`, `Run only unit tests`,
   `Only run unit tests`), including with trailing qualifiers like
-  `for now`.
+  `for now`. Multi-line and numbered test-only steps are evaluated
+  together; any step that exercises the API, CLI, or UI keeps the
+  validation valid.
 - `Dependencies` — present. `None` is valid; any other declaration must
   contain epic references. Unresolved markers such as `TBD`, `TODO`,
   `N/A`, `None yet`, and empty/placeholder text are rejected. Any
