@@ -986,7 +986,8 @@ Fields:
 
 Summarize:
 - How many epics and stories were created, updated, closed, unchanged, and **blocked**
-- For each blocked story: the story file, which required keys were missing, and the reason. Blocked new stories were not created; blocked changed/reopened stories were not updated. Because no checkpoint was recorded for blocked stories, they remain eligible on the next `/sync` run. Do not claim complete synchronization while blocked stories remain
+- For each blocked epic: the epic file, which contract dependencies were missing, and the reason. Blocked new epics were not created; blocked changed/reopened epics were not updated. Because no checkpoint was recorded for blocked epics, they remain eligible on the next `/sync` run.
+- For each blocked story: the story file, which required keys were missing, and the reason. Blocked new stories were not created; blocked changed/reopened stories were not updated. Because no checkpoint was recorded for blocked stories, they remain eligible on the next `/sync` run. Do not claim complete synchronization while blocked epics or stories remain
 - Confirm the hierarchy was verified for every issue actually created or updated: every epic has parent = Feature (verified in Step 5), every story has parent = its epic (verified in Step 6). Blocked stories were not written to Jira; list them separately as work not applied
 - Link to the Feature issue in Jira (which now shows the full hierarchy)
 
@@ -1005,6 +1006,7 @@ local `.artifacts/` files who needs to find the corresponding Jira issue:
 | Story 1.01 | {jira_key} | active | {title} |
 | Story 1.02 | {jira_key} | closed | {title} |
 | Epic 2 | {jira_key} | active | {title} |
+| Epic 3 | — | blocked: missing Epic 1 | {title} |
 | ... | ... | ... | ... |
 ```
 

@@ -836,6 +836,51 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
             f"violations: {[e['violations'] for e in result['epics']]}",
         )
 
+    def test_unclosed_fence_before_table_fails_closed(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Notes\n\n"
+            "```markdown\n"
+            "unclosed example\n\n"
+            "## Epics\n\n"
+            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+            "Dependencies |\n"
+            "|---|------|-------------|---------|-----------------|"
+            "--------------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
+        self.assertIn("unclosed fenced code block", result["errors"][0])
+
+    def test_unclosed_fence_after_rows_fails_closed(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+            "Dependencies |\n"
+            "|---|------|-------------|---------|-----------------|"
+            "--------------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
+            "\n```markdown\n"
+            "unclosed example\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertFalse(result["valid"])
+        self.assertTrue(result["errors"])
+        self.assertIn("unclosed fenced code block", result["errors"][0])
+
     def test_active_epic_missing_from_table_fails(self) -> None:
         _write_epic_index(self.tmpdir, [1])
         _write_epic(self.stories_dir, 1, "one",

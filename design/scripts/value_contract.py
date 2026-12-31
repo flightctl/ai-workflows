@@ -542,6 +542,9 @@ def read_implementation_order(
         idx = int(match.group(1))
         if idx not in order:
             order.append(idx)
+    if fence_char:
+        raise ImplementationOrderError(
+            f"{path}: unclosed fenced code block")
     if order:
         return order
     if global_saw_data_row:

@@ -4719,6 +4719,16 @@ class TestSyncValueContractGate(unittest.TestCase):
         self.assertIn("skip it and continue", flat)
         self.assertIn("transitively", flat)
 
+    def test_sync_step8_reports_blocked_epics(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step8 = sync_md.split("### Step 8:")[1]
+        flat = " ".join(step8.split())
+        self.assertIn("For each blocked epic", flat)
+        self.assertIn("blocked: missing Epic 1", flat)
+        self.assertIn("blocked epics or stories", flat)
+
 
 class TestReviseValueContractGate(unittest.TestCase):
     """/revise must update contracts and validate staged artifacts."""
