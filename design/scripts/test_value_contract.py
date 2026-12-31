@@ -772,6 +772,36 @@ class TestImplementationOrder(_TempDirMixin, unittest.TestCase):
         self.assertFalse(epic1["active"])
         self.assertTrue(epic1["skipped"])
 
+    def test_fenced_code_pipes_do_not_trigger_table_error(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Notes\n\n"
+            "```bash\nprintf 'a|b\\n'; echo 'c|d'\n```\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(result["valid"])
+
+    def test_fenced_example_table_is_ignored(self) -> None:
+        _write_epic(self.stories_dir, 1, "one",
+                    contract=_valid_contract())
+        _write_epic(self.stories_dir, 2, "two",
+                    contract=_valid_contract())
+        (self.tmpdir / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "```markdown\n"
+            "| # | Epic |\n"
+            "|---|------|\n"
+            "| 2 | [Two](06-stories/epic-2-two.md) |\n"
+            "```\n",
+            encoding="utf-8",
+        )
+        result = value_contract.validate_value_contracts(self.tmpdir)
+        self.assertTrue(result["valid"])
+
     def test_active_epic_missing_from_table_fails(self) -> None:
         _write_epic_index(self.tmpdir, [1])
         _write_epic(self.stories_dir, 1, "one",

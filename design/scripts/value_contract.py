@@ -473,9 +473,15 @@ def read_implementation_order(
     global_saw_table_line = False
     global_saw_separator = False
     global_saw_data_row = False
+    in_code_fence = False
     order: list[int] = []
     for line in text.splitlines():
         stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code_fence = not in_code_fence
+            continue
+        if in_code_fence:
+            continue
         has_pipe = "|" in line
         global_cells = (
             [cell.strip() for cell in stripped.strip("|").split("|")]

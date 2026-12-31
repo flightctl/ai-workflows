@@ -1621,6 +1621,48 @@ def plan_creation_order(
 # ---------------------------------------------------------------------------
 
 
+def _epic_contract_dependencies(path: Path) -> list[int] | None:
+    """Return contract dependencies for an active epic, or None."""
+    if has_removed_status(path):
+        return []
+    try:
+        sections = _extract_sections(path)
+    except OSError:
+        return None
+    contract, violations = parse_contract_section(
+        sections.get(VALUE_CONTRACT_SECTION))
+    if contract is None or violations:
+        return None
+    deps = contract.get("dependencies")
+    if not isinstance(deps, list):
+        return None
+    return [
+        dep for dep in deps
+        if isinstance(dep, int) and not isinstance(dep, bool)
+    ]
+
+
+def _blocked_epic_indices(
+    deps_by_idx: dict[int, list[int]],
+    invalid_epics: set[int],
+    available: dict[str, str],
+) -> set[int]:
+    """Return epics whose transitive dependencies lack a Jira key."""
+    blocked = set(invalid_epics)
+    changed = True
+    while changed:
+        changed = False
+        for idx, deps in deps_by_idx.items():
+            if idx in blocked:
+                continue
+            for dep in deps:
+                if dep in blocked or f"epic-{dep}" not in available:
+                    blocked.add(idx)
+                    changed = True
+                    break
+    return blocked
+
+
 def check_ref_availability(
     story_qids: list[str],
     artifacts_dir: str | Path,
@@ -1655,6 +1697,24 @@ def check_ref_availability(
 
     ready: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
+
+    epic_deps: dict[int, list[int]] = {}
+    blocked_epics: set[int] = set()
+    if any(re.fullmatch(r"epic-\d+", qid) for qid in story_qids):
+        deps_by_idx: dict[int, list[int]] = {}
+        invalid_epics: set[int] = set()
+        for epic_file in _discover_artifact_files(artifacts_dir)[0]:
+            idx = _parse_epic_index(epic_file.name)
+            if idx is None or has_removed_status(epic_file):
+                continue
+            deps = _epic_contract_dependencies(epic_file)
+            if deps is None:
+                invalid_epics.add(idx)
+            else:
+                deps_by_idx[idx] = deps
+        epic_deps = deps_by_idx
+        blocked_epics = _blocked_epic_indices(
+            deps_by_idx, invalid_epics, available)
 
     for qid in story_qids:
         epic_match = re.fullmatch(r"epic-(\d+)", qid)
@@ -1700,23 +1760,22 @@ def check_ref_availability(
                     "qid": qid, "missing": [],
                     "reason": f"{qid} has invalid dependencies"})
                 continue
-            missing: list[str] = []
-            refs: dict[str, str] = {}
-            for dep in deps:
-                if not isinstance(dep, int) or isinstance(dep, bool):
-                    continue
-                dep_qid = f"epic-{dep}"
-                key = available.get(dep_qid)
-                if key:
-                    refs[dep_qid] = key
-                else:
-                    missing.append(dep_qid)
-            if missing:
+            if epic_idx in blocked_epics:
+                missing = [
+                    f"epic-{dep}" for dep in epic_deps.get(epic_idx, [])
+                    if dep in blocked_epics
+                    or f"epic-{dep}" not in available
+                ]
                 blocked.append({
                     "qid": qid, "missing": missing,
                     "reason": "required epic has no Jira key"})
-            else:
-                ready.append({"qid": qid, "refs": refs})
+                continue
+            refs = {
+                f"epic-{dep}": available[f"epic-{dep}"]
+                for dep in epic_deps.get(epic_idx, [])
+                if f"epic-{dep}" in available
+            }
+            ready.append({"qid": qid, "refs": refs})
             continue
 
         # Parse epic_index and story_index from qualified ID
