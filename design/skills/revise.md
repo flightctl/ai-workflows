@@ -42,6 +42,8 @@ Determine which artifacts exist and read them:
 - `.artifacts/design/{issue-key}/03-design.md` (design document)
 - `.artifacts/design/{issue-key}/05-epics.md` (epic metadata, if exists)
 - `.artifacts/design/{issue-key}/06-stories/` (epic and story files, if exist)
+  — read each active epic's `## Epic Value Contract`; any scope or
+  boundary change must update it
 - `.artifacts/design/{issue-key}/07-coverage.md` (coverage matrix, if exists)
 - `.artifacts/design/{issue-key}/04-testplan.md` (testplan, if exists)
 - `.artifacts/design/{issue-key}/sync-manifest.json` (if exists —
@@ -111,12 +113,28 @@ based idempotency is always safe.
   workaround for retaining children under a removed source epic. If
   the user requests a physical merge rather than logical
   consolidation, flag the constraint and request clarification.
+- **Epic Value Contract updates:** Any change to an epic's scope,
+  boundaries, user-facing behavior, or dependencies must update that
+  epic's `## Epic Value Contract` JSON in the same revision:
+  `user_outcome`, `user_facing_surface`, `standalone_validation`
+  (`{step, surface}` objects), and `dependencies`. A contract can be
+  structurally valid but stale; it must describe the revised epic.
+  When combining epics, update the target epic's contract to cover the
+  consolidated user outcome, surface, and validation, and update or
+  retire the absorbed epic's contract consistently with its children.
+  When `/sync` sent you here to repair an invalid contract, fix the
+  JSON in place (schema, surfaces, dependencies) without changing epic
+  scope unless the user requested it.
 - **Splitting stories:** Keep the original story file. Add new stories
   with the next available number (above any existing or removed
   file's number in that epic).
-- **Reordering:** Plan the `05-epics.md` implementation-note update for
-  the new order; Step 3 applies it to the staged copy, and Step 5 saves
-  it. Do not rename files — numbering does not imply order.
+- **Reordering:** Plan the `05-epics.md` update for the new order:
+  reorder the Epics table rows to match the implementation order and
+  update the Dependency Order notes. Step 3 applies it to the staged
+  copy, and Step 5 saves it. Do not rename files — the `#` column is
+  stable identity, not order. The value-contract gate reads table row
+  order as implementation order, so a dependency on an epic in an
+  earlier row is valid even when its number is higher.
 
 Clarify with the user if the feedback is ambiguous before making changes.
 Everything in this step is a plan; no file changes until Step 3.
@@ -132,9 +150,12 @@ being consumed, create it with `apply --out-dir` (see Step 1), passing
 when the handoff lists a `recovered` testplan (recover it first, as
 below); otherwise
 copy the canonical `03-design.md`, `04-testplan.md`, and `06-stories/`
-files the revision may touch into it. In both cases also copy
-`05-epics.md` and `07-coverage.md` into it when they exist, so their
-approved edits are staged too (never create them when absent). If
+into it. In both cases, ensure the complete `06-stories/` tree is
+present in staging (copy any missing epic and story files from
+canonical), because Step 4's value-contract gate must validate every
+active epic, not only the ones being edited; also copy `05-epics.md`
+and `07-coverage.md` into it when they exist, so their approved edits
+are staged too (never create them when absent). If
 `04-testplan.md` is missing
 locally but `publish-metadata.json` has `testplan_file_path`, recover
 the published bytes read-only to `.artifacts/design/{issue-key}/recovered-testplan.md`
@@ -239,6 +260,16 @@ the staged copies in `revise-staging/`):
 - Is the coverage matrix still accurate? Update it if stories were
   added, removed, or reassigned.
 - Do story dependencies still make sense?
+- Does every active epic's `## Epic Value Contract` still describe the
+  revised epic? Update `user_outcome`, `user_facing_surface`,
+  `standalone_validation`, and `dependencies` for every epic whose
+  scope, boundary, or ordering changed. At least one validation step
+  must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or
+  `manual`); dependencies must be active epics in earlier
+  `05-epics.md` table rows. Epic-number order is the fallback only when
+  the table is absent or empty; an active epic missing from a non-empty
+  table is rejected, and its dependencies cannot be ordered. An
+  unreadable or unparseable `05-epics.md` fails the gate closed.
 
 **`[DOCS]` story re-evaluation (if any `[DOCS]` story is affected):**
 
@@ -369,6 +400,36 @@ After all reconciliation edits, reapply the canonical seven `[DOCS]`
 criteria from `decompose.md` to each edited `[DOCS]` story before
 proceeding to Step 5.
 
+**Epic Value Contract gate (staged artifacts).** Before Step 5, run
+the deterministic validator on the staged tree. Set `DESIGN_HELPER` to
+the absolute path of `../scripts/sync_helper.py`, resolved relative to
+this skill file (the same helper `/decompose` and `/sync` use), then
+run:
+
+```bash
+python3 "$DESIGN_HELPER" validate-value-contracts .artifacts/design/{issue-key}/revise-staging/
+```
+
+The command must exit 0 with `"valid": true`. It validates every active
+epic in the staged `06-stories/` tree, including unchanged epics, so a
+revision cannot save a stale or invalid contract. If it fails, correct
+the staged contract in place when the failure is a schema problem
+(malformed JSON, duplicate sections, missing or empty required fields,
+unknown fields, invalid surfaces, or duplicate keys) — do not change
+epic scope for a schema repair. Consolidate or adjust boundaries only
+when the epic genuinely lacks standalone user value or validation.
+Re-run the gate after every correction. Do not proceed to Step 5 until
+it passes.
+
+If the gate reports a top-level `05-epics.md` error, repair the index
+rather than the contracts: for an unparseable Epics table, correct the
+header/rows and re-run the gate; for an unreadable file, stop and ask
+the user for help. If the gate reports
+`missing_from_implementation_order` for an active epic, add that epic's
+row to the non-empty Epics table, placed so each declared dependency
+appears earlier, and re-run the gate. Do not change epic scope or
+contracts for an index repair.
+
 ### Step 5: Update Artifacts
 
 **Handoff receipt (when consuming a handoff).** Before any save or
@@ -385,6 +446,7 @@ recovered the published testplan. Keep the printed `run_id`. If the
 command fails, stop before writing anything and keep the handoff and
 `revise-staging/`.
 
+Do not write any staged file if the Step 4 value-contract gate failed.
 Overwrite the affected artifact files with the staged copies that
 differ from the canonical files. A file missing from `revise-staging/`
 is not a deletion unless it is a testplan deletion the user requested
@@ -548,6 +610,11 @@ Summarize what changed:
 - Epic 2: Split Story 2.3 into 2.3 and 2.4
 - Coverage matrix: Updated to reflect new story mapping
 
+### Epic Value Contract Changes
+- Epic 2: Updated user outcome, surface, and validation after consolidation
+- Staged `validate-value-contracts`: valid
+- {Omit this section if no contract changed}
+
 ### Testplan Changes
 - {TC-FR1-03 added — new IC in design §5}
 - {TC-NFR2-01 updated — expected result changed to match revised design}
@@ -582,7 +649,8 @@ The following artifacts were modified since the last sync. Re-run
 
 - `.artifacts/design/{issue-key}/03-design.md` (updated, if design changed)
 - `.artifacts/design/{issue-key}/05-epics.md` (updated, if decomposition changed)
-- `.artifacts/design/{issue-key}/06-stories/epic-*.md` (updated, if epics changed)
+- `.artifacts/design/{issue-key}/06-stories/epic-*.md` (updated, if epics changed;
+  every active epic's `## Epic Value Contract` reflects the revised scope)
 - `.artifacts/design/{issue-key}/06-stories/epic-*/story-*.md` (updated, if stories changed)
 - `.artifacts/design/{issue-key}/07-coverage.md` (updated, if coverage changed)
 - `.artifacts/design/{issue-key}/04-testplan.md` (updated, if testplan changed)
@@ -592,6 +660,7 @@ The following artifacts were modified since the last sync. Re-run
 Report your results:
 - What was changed and why
 - Any consistency updates made as a side effect
+- The staged `validate-value-contracts` result and any contract updates
 - Whether design changes require re-running `/decompose`
 - Any remaining open questions or flagged assumptions
 

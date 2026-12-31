@@ -41,6 +41,7 @@ your responsibility.
 - **Manifest gate.** Before proceeding past Step 1, you **must** state aloud to the user what the manifest contains (or that none exists). This is mandatory — do not silently skip this acknowledgment. If a manifest exists and you cannot read it, stop and report the error.
 - **Jira-side duplicate check.** Before creating each epic or story, query Jira for existing children under the parent with a matching summary. If a match is found, stop and present the match to the user — do not create a duplicate. This is a safety net independent of the manifest.
 - **Jira hierarchy is fixed.** Feature → Epic → Story. Every epic's parent is the Feature issue; every story's parent is its epic. No operation may violate this hierarchy — no re-parenting, no creating issues outside this structure, no closing a Feature.
+- **Epic value gate.** Never sync an active epic without a valid Epic Value Contract. Run `validate-value-contracts` before any Jira write; if it fails, stop the sync and recommend `/revise` or a repeat `/decompose`.
 - **Sync-owned fields.** Sync owns: summary, description, T-shirt size (epics only), parent link (creation only), and issue links (dependencies). These are set from artifact content on creation and overwritten on updates (except parent link). Sync never touches: assignee, sprint, comments, labels, or any other Jira-managed field. Status transitions are permitted **only** for gated lifecycle operations: reopening a previously closed item (Step 5b/6b), closing a removed or user-selected orphaned item (Step 5c/6c), and closing active child stories as part of an approved parent epic closure cascade (Step 5c — the user's approval of the parent close covers its children). No other status changes are allowed.
 - **Logical deletion via marker.** Stories and epics are closed (not deleted) when their artifact file contains `status: removed` in the YAML frontmatter. The file stays on disk so the manifest can still track it.
 - **Link to source.** Every Jira issue description references the design document.
@@ -369,6 +370,40 @@ first — do not modify the decomposition during sync.
 
 ### Step 4: Validate `[DOCS]` Stories Before Sync
 
+**Epic Value Contract gate (all active epics).** Before validating
+`[DOCS]` stories, run the deterministic value-contract check:
+
+```bash
+VALUE_ERR=$(mktemp) || { echo "FATAL: cannot create temp file" >&2; exit 1; }
+VALUE_EXIT=0
+VALUE_JSON=$(python3 "$SYNC_HELPER" validate-value-contracts \
+  .artifacts/design/{issue-key}/ 2>"$VALUE_ERR") || VALUE_EXIT=$?
+VALUE_ERR_TEXT=$(cat "$VALUE_ERR")
+rm -f "$VALUE_ERR"
+```
+
+Interpret the result fail-closed:
+
+1. **Exit 0 + valid JSON with `"valid": true`:** proceed to `[DOCS]`
+   validation.
+2. **Exit 1 + valid JSON with `"valid": false`:** **stop the entire
+   sync.** Present each invalid epic and its violations, plus any
+   top-level `errors` (for example, an unreadable or unparseable
+   `05-epics.md`). Recommend
+   `/revise` to repair the contract JSON in place (schema, surfaces,
+   dependencies) or to merge the work into the earliest epic that
+   supplies the missing user-facing surface; use a repeat `/decompose`
+   when the boundaries need to be rebuilt. Do not proceed to any Jira
+   writes, checkpoints, or content updates. Require a fresh
+   preflight/preview/approval cycle after correction.
+3. **Any other result** — empty or malformed JSON, unexpected exit
+   code: **stop** and report `VALUE_EXIT`, `VALUE_ERR_TEXT`, and raw
+   `VALUE_JSON` (if any) as fatal diagnostics.
+
+The gate applies to every active epic (no `status: removed`), including
+unchanged epics — a legacy epic without a valid JSON value contract
+blocks sync until it is corrected. Retired epics are skipped.
+
 Before proceeding to Jira operations, validate `[DOCS]` stories
 against the quality criteria below. Only stories whose source is
 effectively active are eligible for the quality gate — check the
@@ -416,6 +451,41 @@ Process epics in three passes: create new epics, update changed epics,
 close removed epics. Use the change plan items filtered by `type: "epic"`.
 
 #### 5a: Create New Epics
+
+Create new epics in change-plan order. `detect_changes` orders epic
+items by the `05-epics.md` Epics table row order (implementation
+order), so a predecessor's Jira key exists before a dependent epic is
+created. Do not sort epics by filename number.
+
+**Epic reference-availability guard (per epic).** Before creating or
+updating an epic, run `check-ref-availability` against the current
+on-disk manifest with the epic's qualified ID:
+
+```bash
+REF_ERR=$(mktemp) || { echo "FATAL: cannot create temp file" >&2; exit 1; }
+REF_EXIT=0
+REF_CHECK=$(python3 "$SYNC_HELPER" check-ref-availability \
+  .artifacts/design/{issue-key}/ \
+  "epic-{N}" 2>"$REF_ERR") || REF_EXIT=$?
+REF_ERR_TEXT=$(cat "$REF_ERR")
+rm -f "$REF_ERR"
+```
+
+Interpret the result fail-closed:
+
+- **Ready:** proceed with the create/update.
+- **Blocked:** do not create or update the epic, and do not write a
+  description containing `[unresolved]`. Record it as blocked and
+  continue with independent epics. Dependents of a blocked epic are
+  also blocked because the missing Jira key remains unavailable; the
+  guard reports them on the next check.
+- **Any other result:** stop and report `REF_EXIT`, `REF_ERR_TEXT`, and
+  raw `REF_CHECK`.
+
+After a creation failure, if the user chooses "skip it and continue",
+run this guard for every remaining epic before any further write. A
+skipped predecessor blocks its dependents transitively; never create or
+update an epic whose contract references an epic with no Jira key.
 
 **Pre-creation duplicate check (per epic).** Before creating each epic,
 search Jira for existing children of {feature-key} whose summary matches
@@ -474,9 +544,16 @@ first call to populate the manifest's `feature_key` field.
 successfully (they are already recorded in the manifest) and which one
 failed, including the error. Offer to: (a) retry the failed epic, or
 (b) skip it and continue with the remaining epics. Do not silently
-continue past a failure.
+continue past a failure. If the user skips it, apply the epic
+reference-availability guard above to every remaining epic before any
+further write; dependents of the skipped epic are blocked.
 
 #### 5b: Update Changed Epics
+
+**Reference-availability guard.** Before calling `prepare` for a
+changed or reopened epic, run the same `check-ref-availability` guard
+as in Step 5a with this epic's qualified ID. If it is blocked, skip the
+update and do not write a description containing `[unresolved]`.
 
 For each epic categorized as **Changed** or **Reopened**, prepare the
 updated description and hash using the epic `prepare` recipe from the
@@ -909,7 +986,8 @@ Fields:
 
 Summarize:
 - How many epics and stories were created, updated, closed, unchanged, and **blocked**
-- For each blocked story: the story file, which required keys were missing, and the reason. Blocked new stories were not created; blocked changed/reopened stories were not updated. Because no checkpoint was recorded for blocked stories, they remain eligible on the next `/sync` run. Do not claim complete synchronization while blocked stories remain
+- For each blocked epic: the epic file, which contract dependencies were missing, and the reason. Blocked new epics were not created; blocked changed/reopened epics were not updated. Because no checkpoint was recorded for blocked epics, they remain eligible on the next `/sync` run.
+- For each blocked story: the story file, which required keys were missing, and the reason. Blocked new stories were not created; blocked changed/reopened stories were not updated. Because no checkpoint was recorded for blocked stories, they remain eligible on the next `/sync` run. Do not claim complete synchronization while blocked epics or stories remain
 - Confirm the hierarchy was verified for every issue actually created or updated: every epic has parent = Feature (verified in Step 5), every story has parent = its epic (verified in Step 6). Blocked stories were not written to Jira; list them separately as work not applied
 - Link to the Feature issue in Jira (which now shows the full hierarchy)
 
@@ -928,6 +1006,7 @@ local `.artifacts/` files who needs to find the corresponding Jira issue:
 | Story 1.01 | {jira_key} | active | {title} |
 | Story 1.02 | {jira_key} | closed | {title} |
 | Epic 2 | {jira_key} | active | {title} |
+| Epic 3 | — | blocked: missing Epic 1 | {title} |
 | ... | ... | ... | ... |
 ```
 

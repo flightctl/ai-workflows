@@ -46,7 +46,8 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-# Producer-contract-faithful epic fixture (matches decompose.md template)
+# Producer-contract-faithful epic fixture (matches decompose.md template).
+# _make_epic appends the structured Epic Value Contract.
 _EPIC_TEMPLATE = textwrap.dedent("""\
     ---
     {extra_fm}
@@ -186,6 +187,29 @@ _STORY_WITH_CODE = textwrap.dedent("""\
 """)
 
 
+_DEFAULT_CONTRACT_JSON = '''## Epic Value Contract
+
+```json
+{
+  "user_outcome": "Users can perform the epic's acceptance behavior through the feature surface.",
+  "user_facing_surface": "API endpoint and CLI command.",
+  "standalone_validation": [
+    {
+      "step": "Exercise the acceptance criteria through the API using only this epic.",
+      "surface": "api"
+    },
+    {
+      "step": "Exercise the acceptance criteria through the CLI using only this epic.",
+      "surface": "cli"
+    }
+  ],
+  "dependencies": []
+}
+```
+
+'''
+
+
 def _make_epic(
     stories_dir: Path, index: int, slug: str, *,
     title: str = "", size: str = "M", removed: bool = False,
@@ -204,6 +228,17 @@ def _make_epic(
     fp = stories_dir / f"epic-{index}-{slug}.md"
     _write(fp, content)
     return fp
+
+
+def _add_contract(epic_path: Path) -> None:
+    """Insert the default structured Epic Value Contract into an epic."""
+    content = epic_path.read_text(encoding="utf-8")
+    content = content.replace(
+        "## Acceptance Criteria",
+        _DEFAULT_CONTRACT_JSON + "## Acceptance Criteria",
+        1,
+    )
+    epic_path.write_text(content, encoding="utf-8")
 
 
 def _make_dev_story(
@@ -316,6 +351,11 @@ class TestFrontmatter(_TmpDirMixin, unittest.TestCase):
         _write(p, "---\nstatus: removed\n---\n# Title\n")
         self.assertTrue(sync_helper.has_removed_status(p))
 
+    def test_removed_status_extra_whitespace(self) -> None:
+        p = Path(self.tmpdir) / "f.md"
+        _write(p, "---\nstatus:  removed\n---\n# Title\n")
+        self.assertTrue(sync_helper.has_removed_status(p))
+
     def test_no_frontmatter(self) -> None:
         p = Path(self.tmpdir) / "f.md"
         _write(p, "# Title\nNo frontmatter here.\n")
@@ -371,6 +411,26 @@ class TestResolveRefs(unittest.TestCase):
     def test_epic_ref(self) -> None:
         result = sync_helper.resolve_refs("See Epic 1.", self.manifest)
         self.assertEqual(result, "See Epic EDM-101.")
+
+    def test_conjunction_epic_list_refs(self) -> None:
+        result = sync_helper.resolve_refs("Epics 1 and 3.", self.manifest)
+        self.assertEqual(result, "Epics EDM-101, 3 [unresolved].")
+
+    def test_duration_after_epic_list_not_resolved(self) -> None:
+        text = "After Epic 1 and 5 minutes, verify the result."
+        result = sync_helper.resolve_refs(text, self.manifest)
+        self.assertEqual(
+            result,
+            "After Epic EDM-101 and 5 minutes, verify the result.",
+        )
+
+    def test_repeated_epic_label_list_refs(self) -> None:
+        result = sync_helper.resolve_refs("Epic 1, Epic 2.", self.manifest)
+        self.assertEqual(result, "Epics EDM-101, EDM-102.")
+
+    def test_uppercase_conjunction_epic_list_refs(self) -> None:
+        result = sync_helper.resolve_refs("Epics 1 AND 2.", self.manifest)
+        self.assertEqual(result, "Epics EDM-101, EDM-102.")
 
     def test_unresolved_story(self) -> None:
         result = sync_helper.resolve_refs("Story 3.01.", self.manifest)
@@ -433,6 +493,28 @@ class TestDetectChangesFresh(_TmpDirMixin, unittest.TestCase):
         self.assertEqual(result["summary"]["new"], 2)
         for item in result["items"]:
             self.assertEqual(item["category"], "new")
+
+    def test_fresh_sync_uses_implementation_order(self) -> None:
+        _make_epic(self.stories_dir, 1, "first")
+        _make_epic(self.stories_dir, 2, "second")
+        (self.artifacts / "05-epics.md").write_text(
+            "# Epic Breakdown\n\n## Epics\n\n"
+            "| # | Epic | T-Shirt Size | Stories | PRD Requirements | "
+            "Dependencies |\n"
+            "|---|------|-------------|---------|-----------------|"
+            "--------------|\n"
+            "| 2 | [Second](06-stories/epic-2-second.md) | M | "
+            "[0 stories](06-stories/epic-2/) | FR-1 | None |\n"
+            "| 1 | [First](06-stories/epic-1-first.md) | M | "
+            "[0 stories](06-stories/epic-1/) | FR-1 | Epic 2 |\n",
+            encoding="utf-8",
+        )
+        result = sync_helper.detect_changes(self.artifacts)
+        indices = [
+            item["epic_index"] for item in result["items"]
+            if item["type"] == "epic"
+        ]
+        self.assertEqual(indices, [2, 1])
 
     def test_fresh_sync_removed_skipped(self) -> None:
         _make_epic(self.stories_dir, 1, "building")
@@ -805,16 +887,21 @@ class TestRenderDescription(_TmpDirMixin, unittest.TestCase):
         }
 
     def test_epic_description_preserves_all_fields(self) -> None:
-        ef = Path(self.tmpdir) / "epic-1-building.md"
-        _write(ef, _EPIC_TEMPLATE.format(
-            extra_fm="", title="Image Building", size="L",
-            summary="Build container images.", ac="Pipeline runs",
+        ef = _make_epic(
+            Path(self.tmpdir), 1, "building", title="Image Building",
+            size="L", summary="Build container images.", ac="Pipeline runs",
             feature_key="FEAT-100", prd_reqs="FR-1, FR-2",
-            design_sections="§4.1"))
+            design_sections="§4.1")
+        _add_contract(ef)
         desc = sync_helper.render_epic_description(
             ef, self.manifest, design_doc_link="https://doc", feature_key="FEAT-100")
         self.assertIn("## Summary", desc)
         self.assertIn("Build container images.", desc)
+        self.assertIn("## Epic Value Contract", desc)
+        self.assertIn("User outcome", desc)
+        self.assertIn("User-facing surface", desc)
+        self.assertIn("Standalone validation", desc)
+        self.assertIn("Dependencies", desc)
         self.assertIn("## Acceptance Criteria", desc)
         self.assertIn("## Design Reference", desc)
 
@@ -4257,6 +4344,67 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertIn("not review findings", review_md,
                       "Review must exclude epic estimates from findings")
 
+    def test_epic_value_contract_in_template(self) -> None:
+        """Step 3b requires a structured Epic Value Contract."""
+        step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
+        self.assertIn("Epic Value Contract", step3)
+        self.assertIn('"user_outcome"', step3)
+        self.assertIn('"user_facing_surface"', step3)
+        self.assertIn('"standalone_validation"', step3)
+        self.assertIn('"dependencies"', step3)
+
+    def test_step2_rejects_non_standalone_boundaries(self) -> None:
+        """Step 2 rejects technical-layer and size-driven epic boundaries."""
+        step2 = self._decompose_md.split("### Step 2:")[1].split("### Step 3:")[0]
+        flat = " ".join(step2.split())
+        self.assertIn("standalone user value", flat.lower())
+        self.assertIn("later epic", flat)
+        self.assertIn("too large", flat)
+
+    def test_step7_value_contract_gate(self) -> None:
+        """Step 7 blocks decomposition on invalid epic value contracts."""
+        step7 = self._decompose_md.split("### Step 7:")[1].split("### Step 8:")[0]
+        flat = " ".join(step7.split())
+        self.assertIn("validate-value-contracts", flat)
+        self.assertIn("missing or malformed JSON contract", flat)
+        self.assertIn("duplicate contract sections", flat)
+        self.assertIn("unknown fields", flat)
+        self.assertIn("duplicate keys", flat)
+        self.assertIn("test-only validation", flat)
+        self.assertIn("active earlier epics", flat)
+        self.assertIn("later, self, missing, or removed", flat)
+        self.assertIn("schema repair", flat)
+        self.assertIn("Consolidate only when", flat)
+        self.assertIn("exists only because another epic was considered too large",
+                      flat)
+        self.assertIn("do not invoke the", flat.lower())
+
+    def test_step7_metadata_error_recovery(self) -> None:
+        """Step 7 tells the agent how to recover from 05-epics.md errors."""
+        step7 = self._decompose_md.split("### Step 7:")[1].split("### Step 8:")[0]
+        flat = " ".join(step7.split())
+        self.assertIn("unparseable Epics table", flat)
+        self.assertIn("unreadable file", flat)
+        self.assertIn("ask the user for help", flat)
+        self.assertIn("index repair", flat)
+        self.assertIn("missing_from_implementation_order", flat)
+        self.assertIn(
+            "Place the row so each declared dependency appears earlier",
+            flat)
+        self.assertIn(
+            "Do not change that epic's contract or scope", flat)
+
+    def test_review_requires_standalone_testability_proof(self) -> None:
+        """Review must prove each epic is testable on its own."""
+        review_path = (Path(__file__).resolve().parent.parent
+                       / "decomposition-review.md")
+        review_md = review_path.read_text(encoding="utf-8")
+        flat = " ".join(review_md.split())
+        self.assertIn("What can a user do with this epic alone", flat)
+        self.assertIn("HIGH structural finding", flat)
+        self.assertIn("if size were", flat.lower())
+        self.assertIn("ignored", flat.lower())
+
     def test_ic_tc_mapping_present(self) -> None:
         self._assert_marker_exists(
             "Map stories to Interface Changes",
@@ -4281,6 +4429,14 @@ class TestDecomposePhaseContract(unittest.TestCase):
         """Step 3a index reflects active plan only on repeat runs."""
         step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
         self.assertIn("list active epics only", step3.lower())
+
+    def test_step3a_index_rows_are_implementation_order(self) -> None:
+        """Step 3a defines Epics table row order as implementation order."""
+        step3 = self._decompose_md.split("### Step 3:")[1].split("### Step 4:")[0]
+        flat = " ".join(step3.split())
+        self.assertIn("List rows in implementation order", flat)
+        self.assertIn("stable", flat)
+        self.assertIn("value-contract gate reads this row order", flat)
 
     def test_step4_active_only_story_authoring(self) -> None:
         """Step 4 creates directories and stories for active epics only."""
@@ -4524,6 +4680,119 @@ class TestDecomposePhaseContract(unittest.TestCase):
         self.assertLess(step5, step6)
         self.assertLess(step6, step7)
         self.assertLess(step7, step8, "All artifact steps must precede review")
+
+
+# ---------------------------------------------------------------------------
+# Epic Value Contract validation (decompose split quality)
+# ---------------------------------------------------------------------------
+
+class TestSyncValueContractGate(unittest.TestCase):
+    """The /sync phase must run the value-contract gate before writes."""
+
+    def test_sync_step4_runs_validator_before_writes(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step4 = sync_md.split("### Step 4:")[1].split("### Step 5:")[0]
+        self.assertIn("validate-value-contracts", step4)
+        self.assertIn("stop the entire", step4)
+        self.assertIn("sync", step4)
+
+    def test_sync_step5a_uses_implementation_order(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step5 = sync_md.split("### Step 5:")[1].split("### Step 6:")[0]
+        flat = " ".join(step5.split())
+        self.assertIn("change-plan order", flat)
+        self.assertIn("implementation", flat)
+        self.assertIn("Do not sort epics by filename number", flat)
+
+    def test_sync_step5_has_epic_ref_guard(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step5 = sync_md.split("### Step 5:")[1].split("### Step 6:")[0]
+        flat = " ".join(step5.split())
+        self.assertIn("Epic reference-availability guard", flat)
+        self.assertIn('"epic-{N}"', flat)
+        self.assertIn("skip it and continue", flat)
+        self.assertIn("transitively", flat)
+
+    def test_sync_step8_reports_blocked_epics(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step8 = sync_md.split("### Step 8:")[1]
+        flat = " ".join(step8.split())
+        self.assertIn("For each blocked epic", flat)
+        self.assertIn("blocked: missing Epic 1", flat)
+        self.assertIn("blocked epics or stories", flat)
+
+
+class TestReviseValueContractGate(unittest.TestCase):
+    """/revise must update contracts and validate staged artifacts."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        revise_path = (Path(__file__).resolve().parent.parent
+                       / "skills" / "revise.md")
+        cls._revise_md = revise_path.read_text(encoding="utf-8")
+
+    def test_revise_updates_contract_on_scope_change(self) -> None:
+        flat = " ".join(self._revise_md.split())
+        self.assertIn("Epic Value Contract", flat)
+        self.assertIn("standalone_validation", flat)
+        self.assertIn("{step, surface}", flat)
+        self.assertIn("structurally valid but stale", flat)
+
+    def test_revise_reorder_updates_index_order(self) -> None:
+        step2 = self._revise_md.split("### Step 2:")[1].split(
+            "### Step 3:")[0]
+        flat = " ".join(step2.split())
+        self.assertIn("reorder the Epics table rows", flat)
+        self.assertIn("value-contract gate reads table row order", flat)
+
+    def test_revise_stages_complete_stories_tree(self) -> None:
+        step3 = self._revise_md.split("### Step 3:")[1].split(
+            "### Step 4:")[0]
+        flat = " ".join(step3.split())
+        self.assertIn("complete `06-stories/` tree", flat)
+        self.assertIn("value-contract gate", flat)
+
+    def test_revise_runs_validator_on_staged_artifacts(self) -> None:
+        step4 = self._revise_md.split("### Step 4:")[1].split(
+            "### Step 5:")[0]
+        flat = " ".join(step4.split())
+        self.assertIn("validate-value-contracts", flat)
+        self.assertIn("revise-staging", flat)
+        self.assertIn("including unchanged epics", flat)
+        self.assertIn("Do not proceed to Step 5", flat)
+        self.assertIn("missing_from_implementation_order", flat)
+        self.assertIn("top-level `05-epics.md` error", flat)
+        self.assertIn("index repair", flat)
+
+    def test_revise_schema_repair_without_scope_change(self) -> None:
+        flat = " ".join(self._revise_md.split())
+        self.assertIn("schema repair", flat)
+        self.assertIn("repair an invalid contract", flat)
+        self.assertIn("without changing epic", flat)
+
+    def test_revise_blocks_save_until_gate_passes(self) -> None:
+        step5 = self._revise_md.split("### Step 5:")[1].split(
+            "### Step 6:")[0]
+        flat = " ".join(step5.split())
+        self.assertIn(
+            "Do not write any staged file if the Step 4 value-contract "
+            "gate failed", flat)
+
+    def test_sync_recommends_revise_for_contract_repair(self) -> None:
+        sync_path = (Path(__file__).resolve().parent.parent
+                     / "skills" / "sync.md")
+        sync_md = sync_path.read_text(encoding="utf-8")
+        step4 = sync_md.split("### Step 4:")[1].split("### Step 5:")[0]
+        flat = " ".join(step4.split())
+        self.assertIn("repair the contract JSON in place", flat)
 
 
 # ---------------------------------------------------------------------------
@@ -5834,6 +6103,84 @@ class TestCheckRefAvailability(_TmpDirMixin, unittest.TestCase):
         self.assertEqual(len(r["ready"]), 0)
         self.assertEqual(len(r["blocked"]), 1)
         self.assertTrue(any("story-9.99" in m for m in r["blocked"][0]["missing"]))
+
+    def test_epic_dependencies_available(self) -> None:
+        """Epic whose contract dependencies have keys is ready."""
+        _make_epic(self.sd, 1, "building")
+        _add_contract(self.sd / "epic-1-building.md")
+        dep = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep)
+        dep.write_text(dep.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        _make_manifest(self.arts, [{
+            "file": "epic-1-building.md", "jira_key": "EDM-101",
+            "content_hash": "h", "synced_status": "active",
+            "stories": [],
+        }])
+        r = sync_helper.check_ref_availability(
+            ["epic-2"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["ready"]), 1)
+        self.assertEqual(r["ready"][0]["qid"], "epic-2")
+        self.assertEqual(r["blocked"], [])
+
+    def test_epic_missing_dependency_blocked(self) -> None:
+        """Epic whose contract dependency has no key is blocked."""
+        _make_epic(self.sd, 1, "building")
+        _add_contract(self.sd / "epic-1-building.md")
+        dep = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep)
+        dep.write_text(dep.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        _make_manifest(self.arts, [])
+        r = sync_helper.check_ref_availability(
+            ["epic-2"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["ready"]), 0)
+        self.assertEqual(len(r["blocked"]), 1)
+        self.assertEqual(r["blocked"][0]["missing"], ["epic-1"])
+
+    def test_skipped_predecessor_blocks_dependents(self) -> None:
+        """A skipped epic blocks direct and transitive dependents."""
+        _make_epic(self.sd, 1, "building")
+        _add_contract(self.sd / "epic-1-building.md")
+        dep2 = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep2)
+        dep2.write_text(dep2.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        dep3 = _make_epic(self.sd, 3, "verify")
+        _add_contract(dep3)
+        dep3.write_text(dep3.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [2]'))
+        _make_manifest(self.arts, [])
+        r = sync_helper.check_ref_availability(
+            ["epic-2", "epic-3"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["blocked"]), 2)
+        blocked = {b["qid"]: b["missing"] for b in r["blocked"]}
+        self.assertEqual(blocked["epic-2"], ["epic-1"])
+        self.assertEqual(blocked["epic-3"], ["epic-2"])
+
+    def test_existing_intermediate_key_does_not_unblock_dependent(self) -> None:
+        """B's existing key must not let C bypass A's missing key."""
+        _make_epic(self.sd, 1, "building")
+        _add_contract(self.sd / "epic-1-building.md")
+        dep2 = _make_epic(self.sd, 2, "deploy")
+        _add_contract(dep2)
+        dep2.write_text(dep2.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [1]'))
+        dep3 = _make_epic(self.sd, 3, "verify")
+        _add_contract(dep3)
+        dep3.write_text(dep3.read_text(encoding="utf-8").replace(
+            '"dependencies": []', '"dependencies": [2]'))
+        _make_manifest(self.arts, [{
+            "file": "epic-2-deploy.md", "jira_key": "EDM-102",
+            "content_hash": "h", "synced_status": "active",
+            "stories": [],
+        }])
+        r = sync_helper.check_ref_availability(
+            ["epic-3"], str(self.arts), str(self.mf))
+        self.assertEqual(len(r["ready"]), 0)
+        self.assertEqual(len(r["blocked"]), 1)
+        self.assertEqual(r["blocked"][0]["qid"], "epic-3")
+        self.assertIn("epic-2", r["blocked"][0]["missing"])
 
     def test_after_recording_key_becomes_ready(self) -> None:
         """After recording a key, story becomes ready."""

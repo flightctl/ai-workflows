@@ -6,6 +6,9 @@ workflow.  Each subcommand handles one discrete, deterministic
 operation -- the calling skill file retains ownership of AI-dependent
 work (Jira API calls, user approval, error handling/retry decisions).
 
+The Epic Value Contract schema and validation live in
+``value_contract.py`` alongside this script.
+
 Subcommands:
   detect-changes   Compare artifact files against sync manifest and
                    produce a compact JSON change plan.
@@ -28,6 +31,11 @@ Subcommands:
   compute-cascade-closures  Compute cascade child closures that
                             parent epic closures will perform;
                             output JSON with ``cascades`` list.
+  validate-value-contracts  Validate that every active epic has a
+                            complete JSON Epic Value Contract with
+                            standalone user-facing validation; output
+                            JSON with ``valid`` and per-epic
+                            ``violations``.
 
 Environment variables:
   None required.  All inputs come from command-line arguments and local
@@ -36,11 +44,12 @@ Environment variables:
 Exit codes:
   0 -- success
   1 -- runtime error (missing file, invalid manifest, I/O failure);
-       also used by plan-creation-order and check-ref-availability
-       for structured invalid/blocked results (JSON is still printed
-       to stdout in that case).  Callers must check whether stdout
-       contains valid JSON to distinguish structured errors from
-       fatal failures (which print only to stderr).
+       also used by plan-creation-order, check-ref-availability, and
+       validate-value-contracts for structured invalid/blocked results
+       (JSON is still printed to stdout in that case).  Callers must
+       check whether stdout contains valid JSON to distinguish
+       structured errors from fatal failures (which print only to
+       stderr).
   2 -- invalid arguments (from argparse)
 """
 
@@ -54,6 +63,23 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
+
+from value_contract import (  # noqa: E402
+    EPIC_LIST_PATTERN,
+    VALUE_CONTRACT_SECTION,
+    ImplementationOrderError,
+    has_duplicate_contract_sections,
+    has_removed_status,
+    parse_contract_section,
+    read_implementation_order,
+    render_contract_section,
+    split_epic_list as _split_epic_list,
+    validate_value_contracts,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -117,19 +143,6 @@ def read_frontmatter(filepath: str | Path) -> dict[str, str]:
                 key, _, value = line.partition(":")
                 result[key.strip()] = value.strip()
     return result
-
-
-def has_removed_status(filepath: str | Path) -> bool:
-    """Return True if the file's frontmatter has ``status: removed``.
-
-    Returns False (not removed) if the file cannot be read -- the caller
-    will encounter the error when reading the file for other purposes.
-    """
-    try:
-        fm = read_frontmatter(filepath)
-    except OSError:
-        return False
-    return fm.get("status", "").lower() == "removed"
 
 
 def _validate_manifest_shape(manifest: Any, source: str) -> dict[str, Any]:
@@ -299,10 +312,9 @@ _STORY_REF_RE = re.compile(
     r"(\d+\.\d+(?:\s*,\s*\d+\.\d+)*)"
 )
 
-# Pattern: "Epic 1", "Epic 2", "Epics 1, 2"
+# Pattern: "Epic 1", "Epic 2", "Epics 1, 2", "Epics 1 and 3"
 _EPIC_REF_RE = re.compile(
-    r"(?:Epics|Epic)\s+"
-    r"(\d+(?:\s*,\s*\d+)*)"
+    rf"(?:Epics|Epic)\s+({EPIC_LIST_PATTERN})", re.IGNORECASE
 )
 
 
@@ -349,7 +361,7 @@ def resolve_refs(text: str, manifest: dict[str, Any]) -> str:
 
     def _replace_epic_refs(match: re.Match) -> str:
         refs_str = match.group(1)
-        parts = [r.strip() for r in refs_str.split(",")]
+        parts = _split_epic_list(refs_str)
         resolved = []
         prefix = "Epics" if len(parts) > 1 else "Epic"
         for part in parts:
@@ -432,6 +444,32 @@ def _discover_artifact_files(artifacts_dir: Path) -> tuple[list[Path], list[Path
     return epic_files, story_files
 
 
+def _order_epic_files(
+    artifacts_dir: Path, epic_files: list[Path],
+) -> list[Path]:
+    """Order epics by the staged ``05-epics.md`` implementation order.
+
+    Falls back to the incoming numeric order when the Epics table is
+    absent or empty. An unreadable or unparseable ``05-epics.md`` fails
+    closed.
+    """
+    try:
+        order = read_implementation_order(artifacts_dir)
+    except ImplementationOrderError as exc:
+        fail(str(exc))
+    if not order:
+        return epic_files
+    position = {idx: pos for pos, idx in enumerate(order)}
+    return sorted(
+        epic_files,
+        key=lambda path: (
+            position.get(_parse_epic_index(path.name), len(position)),
+            _parse_epic_index(path.name) or 0,
+            path.name,
+        ),
+    )
+
+
 def _manifest_epic_lookup(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Build a lookup from epic filename to manifest entry."""
     return {e["file"]: e for e in manifest.get("epics", []) if "file" in e}
@@ -496,6 +534,7 @@ def detect_changes(artifacts_dir: str | Path) -> dict[str, Any]:
     manifest = load_manifest(manifest_path)
 
     epic_files, story_files = _discover_artifact_files(artifacts_dir)
+    epic_files = _order_epic_files(artifacts_dir, epic_files)
 
     items: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -1033,10 +1072,7 @@ def _extract_epic_refs(text: str) -> list[str]:
     """
     refs: list[str] = []
     for m in _EPIC_REF_RE.finditer(text):
-        for part in m.group(1).split(","):
-            part = part.strip()
-            if part:
-                refs.append(part)
+        refs.extend(_split_epic_list(m.group(1)))
     return refs
 
 
@@ -1585,6 +1621,48 @@ def plan_creation_order(
 # ---------------------------------------------------------------------------
 
 
+def _epic_contract_dependencies(path: Path) -> list[int] | None:
+    """Return contract dependencies for an active epic, or None."""
+    if has_removed_status(path):
+        return []
+    try:
+        sections = _extract_sections(path)
+    except OSError:
+        return None
+    contract, violations = parse_contract_section(
+        sections.get(VALUE_CONTRACT_SECTION))
+    if contract is None or violations:
+        return None
+    deps = contract.get("dependencies")
+    if not isinstance(deps, list):
+        return None
+    return [
+        dep for dep in deps
+        if isinstance(dep, int) and not isinstance(dep, bool)
+    ]
+
+
+def _blocked_epic_indices(
+    deps_by_idx: dict[int, list[int]],
+    invalid_epics: set[int],
+    available: dict[str, str],
+) -> set[int]:
+    """Return epics whose transitive dependencies lack a Jira key."""
+    blocked = set(invalid_epics)
+    changed = True
+    while changed:
+        changed = False
+        for idx, deps in deps_by_idx.items():
+            if idx in blocked:
+                continue
+            for dep in deps:
+                if dep in blocked or f"epic-{dep}" not in available:
+                    blocked.add(idx)
+                    changed = True
+                    break
+    return blocked
+
+
 def check_ref_availability(
     story_qids: list[str],
     artifacts_dir: str | Path,
@@ -1597,7 +1675,8 @@ def check_ref_availability(
     reads its artifact file, extracts required refs (Dependencies and
     Contributing stories for DOCS), and checks each against the
     current manifest.  Also verifies that the owning epic has a Jira
-    key (required for story creation).
+    key (required for story creation).  Epic IDs (``epic-N``) are
+    checked against their Epic Value Contract ``dependencies``.
 
     Returns a dict with:
 
@@ -1619,7 +1698,86 @@ def check_ref_availability(
     ready: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
 
+    epic_deps: dict[int, list[int]] = {}
+    blocked_epics: set[int] = set()
+    if any(re.fullmatch(r"epic-\d+", qid) for qid in story_qids):
+        deps_by_idx: dict[int, list[int]] = {}
+        invalid_epics: set[int] = set()
+        for epic_file in _discover_artifact_files(artifacts_dir)[0]:
+            idx = _parse_epic_index(epic_file.name)
+            if idx is None or has_removed_status(epic_file):
+                continue
+            deps = _epic_contract_dependencies(epic_file)
+            if deps is None:
+                invalid_epics.add(idx)
+            else:
+                deps_by_idx[idx] = deps
+        epic_deps = deps_by_idx
+        blocked_epics = _blocked_epic_indices(
+            deps_by_idx, invalid_epics, available)
+
     for qid in story_qids:
+        epic_match = re.fullmatch(r"epic-(\d+)", qid)
+        if epic_match:
+            epic_idx = int(epic_match.group(1))
+            candidates = sorted(
+                path for path in stories_dir.glob("epic-*.md")
+                if _parse_epic_index(path.name) == epic_idx)
+            if not candidates:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"artifact file not found for {qid}"})
+                continue
+            if len(candidates) > 1:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"ambiguous: multiple files match {qid}: "
+                              f"{', '.join(c.name for c in candidates)}"})
+                continue
+            path = candidates[0]
+            if has_removed_status(path):
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"{qid} is marked removed"})
+                continue
+            try:
+                sections = _extract_sections(path)
+            except OSError as exc:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"cannot read {path.name}: {exc}"})
+                continue
+            contract, violations = parse_contract_section(
+                sections.get(VALUE_CONTRACT_SECTION))
+            if contract is None or violations:
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"{qid} has an invalid Epic Value Contract"})
+                continue
+            deps = contract.get("dependencies")
+            if not isinstance(deps, list):
+                blocked.append({
+                    "qid": qid, "missing": [],
+                    "reason": f"{qid} has invalid dependencies"})
+                continue
+            if epic_idx in blocked_epics:
+                missing = [
+                    f"epic-{dep}" for dep in epic_deps.get(epic_idx, [])
+                    if dep in blocked_epics
+                    or f"epic-{dep}" not in available
+                ]
+                blocked.append({
+                    "qid": qid, "missing": missing,
+                    "reason": "required epic has no Jira key"})
+                continue
+            refs = {
+                f"epic-{dep}": available[f"epic-{dep}"]
+                for dep in epic_deps.get(epic_idx, [])
+                if f"epic-{dep}" in available
+            }
+            ready.append({"qid": qid, "refs": refs})
+            continue
+
         # Parse epic_index and story_index from qualified ID
         m = re.fullmatch(r"story-(\d+)\.(\d+)", qid)
         if not m:
@@ -1801,14 +1959,25 @@ def render_epic_description(
     """
     epic_path = Path(epic_path)
     if _content is not None:
-        sections = _extract_sections_from_text(_content)
+        content_text = _content
     else:
-        sections = _extract_sections(epic_path)
+        content_text = _read_file_content(epic_path)
+    sections = _extract_sections_from_text(content_text)
 
     summary_text = sections.get("Summary", "")
+    value_contract_text = sections.get(VALUE_CONTRACT_SECTION, "")
     ac_text = sections.get("Acceptance Criteria", "")
 
     parts = ["## Summary", "", summary_text, ""]
+    if value_contract_text:
+        if has_duplicate_contract_sections(content_text):
+            rendered_contract = None
+        else:
+            rendered_contract = render_contract_section(value_contract_text)
+        if rendered_contract is not None:
+            parts.extend([
+                f"## {VALUE_CONTRACT_SECTION}", "", rendered_contract, "",
+            ])
     if ac_text:
         parts.extend(["## Acceptance Criteria", "", ac_text, ""])
 
@@ -2370,7 +2539,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_check.add_argument(
         "story_qids", nargs="+",
-        help="Qualified story IDs (e.g. story-1.01 story-2.03).",
+        help="Qualified story or epic IDs (e.g. story-1.01 epic-2).",
     )
 
     # compute-cascade-closures
@@ -2385,6 +2554,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_cascade.add_argument(
         "--close-orphans", action="store_true",
         help="Treat all orphaned epics as closing parents.",
+    )
+
+    # validate-value-contracts
+    p_value = sub.add_parser(
+        "validate-value-contracts",
+        help="Validate active epics have standalone user-value contracts.",
+    )
+    p_value.add_argument(
+        "artifacts_dir",
+        help="Path to .artifacts/design/{issue-key}/ directory.",
     )
 
     # migrate-manifest
@@ -2506,6 +2685,12 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(result, sys.stdout, indent=2)
         print()
         return EXIT_SUCCESS
+
+    elif args.command == "validate-value-contracts":
+        result = validate_value_contracts(args.artifacts_dir)
+        json.dump(result, sys.stdout, indent=2)
+        print()
+        return EXIT_SUCCESS if result["valid"] else EXIT_ERROR
 
     elif args.command == "migrate-manifest":
         migrate_manifest(args.manifest_path)

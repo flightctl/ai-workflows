@@ -158,6 +158,7 @@ The decomposition follows the team's Jira hierarchy:
 
 Key constraints:
 - Each epic delivers complete functionality independently
+- Every active epic declares a structured JSON Epic Value Contract (user outcome, user-facing surface, standalone validation steps with declared surfaces, dependencies); `/decompose` and `/sync` block epics that cannot be exercised independently
 - Each story leaves the system in a stable state (CI/CD to main)
 - Every `[DEV]` story includes both functionality and testing (no deferred test stories)
 - `[DOCS]` stories use a dedicated template with Documentation Scope and Documentation Inputs instead of Implementation Guidance and Testing Approach
@@ -207,7 +208,9 @@ design/
 │   ├── respond_handoff.py      # Staging snapshot and exact-edit handoff for /respond and /revise
 │   ├── test_respond_handoff.py # Unit tests for respond_handoff
 │   ├── sync_helper.py          # Deterministic sync operations (hash, diff, render, manifest)
-│   └── test_sync_helper.py     # Unit tests for sync_helper
+│   ├── test_sync_helper.py     # Unit tests for sync_helper
+│   ├── value_contract.py       # Epic Value Contract schema and validation
+│   └── test_value_contract.py  # Systematic contract validation tests
 ├── skills/
 │   ├── controller.md           # Phase dispatcher and transitions
 │   ├── ingest.md               # Read PRD, explore codebase

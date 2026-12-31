@@ -19,6 +19,7 @@ must leave the system in a stable state.
 
 - **Epics are user-value oriented.** Organize around user outcomes, not technical layers. "Image Building Workflow" is a good epic; "API Development" is not.
 - **Each epic is standalone.** An epic delivers complete functionality and enables future epics without requiring them.
+- **Every active epic has an Epic Value Contract.** The contract is a JSON object in the epic file with `user_outcome`, `user_facing_surface`, `standalone_validation` (an array of `{step, surface}` objects), and `dependencies` (an array of earlier epic indices). At least one validation step must declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or `manual`). An epic with no user-facing surface, or whose validation requires a later epic, is not a valid epic — merge its scope into the earliest epic that supplies the surface, or make it a prerequisite story.
 - **Every `[DEV]` story includes functionality AND testing.** Each `[DEV]` story adds a capability and the tests that validate it — or, for a justified behavior-preserving prerequisite, restructures existing code and includes tests demonstrating that existing behavior is preserved. Tests should validate the software's contract, not its implementation. `[DEV]` stories must include comprehensive unit tests; integration tests should be included when natural, but may be split into a separate `[DEV]` story when the integration test surface warrants it. Use the test types appropriate to what the story changes — unit tests for isolated logic, integration tests for component interactions (database, API, services), and e2e tests for user-facing workflows. Match the project's existing test infrastructure as captured in `01-context.md`.
 - **`[QE]` stories track standalone e2e test automation.** The QE team owns e2e test automation, manual test execution, and negative test coverage as separate stories. These are not "just tests" — they represent dedicated QE work that tracks independently from the unit/integration tests embedded in `[DEV]` stories. Each epic should include at least one `[QE]` story when the feature has e2e-testable surface.
 - **Every story leaves the system stable.** Code merges to main via CI/CD. All locally-executable tests must pass.
@@ -97,10 +98,27 @@ Before writing, plan:
    from the PRD. Reference these IDs consistently in epic/story mappings
    and the coverage matrix.
 
-3. **Order epics by dependency.** Epic 2 may build on Epic 1, but Epic 1
+3. **Prove standalone user value before accepting a boundary.** For
+   each candidate epic, draft its Epic Value Contract: the user outcome,
+   the user-facing surface, the standalone validation steps, and the
+   earlier epics those steps depend on. Reject a boundary when:
+   - the epic has no user outcome or user-facing surface;
+   - its only validation is unit/integration tests or direct database
+     inspection;
+   - it cannot be exercised without a later epic's API, CLI, UI, or QE
+     work;
+   - it depends on a later epic for validation; or
+   - it exists only because another epic was considered too large.
+
+   The correction is to merge the scope into the earliest epic that
+   supplies the missing user-facing surface. Infrastructure with no
+   independent user surface belongs in a prerequisite story, not an
+   enabler epic. Size is never a reason to create an epic.
+
+4. **Order epics by dependency.** Epic 2 may build on Epic 1, but Epic 1
    must deliver value independently. Identify the dependency chain.
 
-4. **Distinguish dependencies from exclusions.** A PRD dependency ("X is
+5. **Distinguish dependencies from exclusions.** A PRD dependency ("X is
    delivered by another team") means this feature *uses* X but doesn't
    *build* X. An exclusion/non-goal means this feature doesn't do X at
    all. Stories should include work that uses dependencies — don't treat
@@ -109,8 +127,8 @@ Before writing, plan:
    infrastructure; the dependency is on *where* tests run, not *whether*
    tests exist.
 
-5. **Estimate epics (provisional).** After epic boundaries are
-   decided (points 1–4 above), assign each active epic a provisional
+6. **Estimate epics (provisional).** After epic boundaries are
+   decided (points 1–5 above), assign each active epic a provisional
    T-shirt size (XS, S, M, L, XL) using the scale definitions and
    heuristics in `../../_shared/sizing-rubric.md`. The parent
    Feature's size estimate, if any, is not consulted and does not
@@ -211,6 +229,12 @@ Write `.artifacts/design/{issue-key}/05-epics.md`:
 | 1 | [{title}](06-stories/epic-1-{slug}.md) | {size} | [{N} stories](06-stories/epic-1/) | FR-1, FR-2, NFR-1 | None |
 | 2 | [{title}](06-stories/epic-2-{slug}.md) | {size} | [{N} stories](06-stories/epic-2/) | FR-3, NFR-2 | Epic 1 |
 
+List rows in implementation order. The `#` column is the epic's stable
+identity, not its order; `/revise` may reorder rows without renumbering
+files. The value-contract gate reads this row order as the staged
+implementation order. Every active epic must have a row; an epic
+missing from a non-empty table is rejected.
+
 {PRD Requirements column: list the primary requirements for quick reference.
  If an epic maps to more than ~8 requirements, list the most significant
  and add "See coverage matrix for full mapping." The coverage matrix
@@ -241,7 +265,7 @@ For each active epic (no `status: removed`), write or update
 Do not rewrite retired epic files — their `status: removed`
 frontmatter must be preserved:
 
-```markdown
+````markdown
 # Epic {N}: {title}
 
 - **T-Shirt Size:** {XS|S|M|L|XL}
@@ -253,6 +277,19 @@ frontmatter must be preserved:
  exceeds XL." — this sentence is managed by Step 5 and must not
  appear when the estimate is XL or smaller.}
 
+## Epic Value Contract
+
+```json
+{
+  "user_outcome": null,
+  "user_facing_surface": null,
+  "standalone_validation": [
+    {"step": null, "surface": null}
+  ],
+  "dependencies": []
+}
+```
+
 ## Acceptance Criteria
 
 - [ ] {behavioral outcome — what this epic delivers, testable from outside}
@@ -263,7 +300,33 @@ frontmatter must be preserved:
 Feature: {feature-key}
 PRD Requirements: {FR-1, FR-2, NFR-1, ...}
 Design sections: {§4.1 Architecture, §4.3 API Changes, or relevant subsections}
-```
+````
+
+Fill in the JSON object. `user_outcome` and `user_facing_surface` are
+non-empty strings. `standalone_validation` is a non-empty array of step
+objects. Each step object has exactly two fields: `step` (a non-empty
+string) and `surface` (one of `api`, `cli`, `ui`, `e2e`, `manual`,
+`unit`, `integration`, `database`, `other`). At least one step must
+declare a user-facing surface (`api`, `cli`, `ui`, `e2e`, or `manual`);
+`unit`, `integration`, `database`, and `other` steps may accompany it
+but cannot replace it. `dependencies` is an array of epic indices (for
+example, `[1, 2]`); use `[]` when there are none. Any `Epic N` reference
+in a step's `step` text must also appear in `dependencies`; the
+validator does not infer dependencies from prose. The validator rejects
+nulls, empty strings, unknown fields (including unknown step fields),
+invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
+and non-whitespace content outside the JSON block.
+
+The Epic Value Contract is mandatory for every active epic. `None`,
+`unit`/`integration` tests only, and `direct database inspection` do
+not satisfy standalone validation: at least one step must declare a
+user-facing surface. An epic that cannot be exercised through
+its own user-facing surface (plus its declared predecessors) is not a
+valid epic: merge its scope into the earliest epic that supplies the
+missing surface, or make it a prerequisite story. On a repeat
+decomposition, preserve existing identities — retire replaced work with
+`status: removed` and append consolidated stories under the target epic;
+never rename, renumber, or move existing files.
 
 **Naming conventions:**
 - Epic number is not zero-padded: `epic-1`, `epic-2`
@@ -525,7 +588,7 @@ do not insert, reuse retired numbers, or renumber existing stories.
 
 Re-estimate each active epic using the stories actually written in
 Step 4 and the same rubric scale and heuristics used in Step 2
-point 5. The parent Feature's size estimate, if any, is not
+point 6. The parent Feature's size estimate, if any, is not
 consulted. For each active epic:
 
 1. Re-read the epic file and its story files. Re-assess the T-shirt
@@ -660,6 +723,55 @@ decomposition review. Verify:
    parent epic active) has `Interface Changes` and `Validated by`
    lines in its Design Reference section — retired partial stories
    are retained for identity audit only
+7. Every active epic has a complete `## Epic Value Contract`, and the
+   deterministic value-contract gate passes. Set `DESIGN_HELPER` to the
+   absolute path of `../scripts/sync_helper.py`, resolved relative to
+   this skill file (the same helper `/sync` uses), then run:
+
+   ```bash
+   python3 "$DESIGN_HELPER" validate-value-contracts .artifacts/design/{issue-key}/
+   ```
+
+   The command must exit 0 with `"valid": true`. It rejects an active
+   epic with a missing or malformed JSON contract, duplicate contract
+   sections, missing or empty required fields, unknown fields,
+   duplicate keys, invalid or missing step surfaces, test-only
+   validation (no `api`, `cli`, `ui`, `e2e`, or `manual` surface), or
+   dependencies that are not active earlier epics (later, self,
+   missing, or removed). "Earlier" means the `05-epics.md` table row
+   order (implementation order), with epic-number order as the fallback
+   only when the table is absent or empty. An active epic missing from
+   a non-empty table is rejected, and its dependencies cannot be
+   ordered; an unreadable or unparseable `05-epics.md` — including
+   table-like content outside a parseable Epics table — fails the gate
+   closed. Also reject any epic that exists only because another epic
+   was considered too large — that is a planning judgment the helper
+   cannot infer.
+
+   This is a blocking check: if it fails, do not invoke the
+   decomposition review and do not report success. Correct the contract
+   in place when the failure is a schema problem (malformed JSON,
+   duplicate contract sections, missing or empty required fields,
+   unknown fields, invalid step surfaces, or duplicate keys) — do not
+   change epic scope for a schema repair. Consolidate only when the
+   epic lacks standalone value or validation: merge the work into the
+   earliest epic that supplies
+   the missing user-facing surface, preserving existing artifact
+   identities and retirement rules (retire replaced work with
+   `status: removed`; append consolidated work under the target epic;
+   never rename, renumber, or move files). Re-run this check after
+   correcting the contract or boundaries.
+
+   If the gate reports a top-level `05-epics.md` error, repair the index
+   rather than the contracts: for an unparseable Epics table, correct
+   the header/rows and re-run the gate; for an unreadable file, stop and
+   ask the user for help. Do not change epic scope for an index repair.
+
+   If the gate reports `missing_from_implementation_order` for an active
+   epic, add that epic's row to the non-empty Epics table in
+   `05-epics.md`. Place the row so each declared dependency appears
+   earlier in the table. Re-run the gate. Do not change that epic's
+   contract or scope for this repair.
 
 If structural issues are found, fix them before proceeding. Do not
 invoke a review on incomplete artifacts.

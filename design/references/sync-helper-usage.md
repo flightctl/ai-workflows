@@ -9,6 +9,8 @@ operation in any sync run.
 The helper script lives at `scripts/sync_helper.py` under the design
 package root.  From the built-in phase file `skills/sync.md`, it is at
 `../scripts/sync_helper.py` — two directories up, then into `scripts/`.
+It imports `value_contract.py` from the same directory; keep both files
+together.
 
 To resolve the helper, record the absolute path of the **built-in**
 `design/skills/sync.md` that you are reading — not `design/SKILL.md`
@@ -45,6 +47,7 @@ your responsibility.
 | `plan-creation-order <artifacts-dir>` | Plan dependency-first creation order for new stories; output JSON with `ordered`, `blocked`, `errors`, `satisfied_keys`. Exit 0 if plan is valid; exit 1 if `errors` is non-empty (JSON is still printed). Fatal I/O or manifest errors also exit 1 but print only to stderr with no JSON. |
 | `check-ref-availability <artifacts-dir> <story-qid>...` | Check whether stories' referenced stories/epics have Jira keys; output JSON with `ready` and `blocked` lists. Exit 0 if all stories are ready; exit 1 if any story is blocked (JSON is still printed). Fatal manifest/I/O errors also exit 1 with stderr only and no JSON. |
 | `compute-cascade-closures <artifacts-dir> [--close-orphans]` | Compute cascade child closures for parent epic closures (Step 3 preview). Output JSON with `cascades` list: manifest-active children under closing parents not already individually categorized as removed. Add `--close-orphans` when user selected option (a) for orphans in Step 1. |
+| `validate-value-contracts <artifacts-dir>` | Check every active epic for a complete Epic Value Contract with standalone user-facing validation. Output JSON with `valid` and per-epic `violations`. Exit 0 if valid; exit 1 if any active epic is invalid (JSON is still printed). Retired epics are skipped. |
 | `migrate-manifest <manifest>` | Upgrade v1 manifest to v2 in place |
 
 The `prepare` subcommand is preferred over separate `compute-hash` +
@@ -274,3 +277,84 @@ blocked.
   blocking relationships
 - Keys recorded by `update-manifest` earlier in this run are immediately
   visible (manifest is reloaded from disk on each call)
+
+## Epic Value Contract Gate
+
+Run `validate-value-contracts` before any Jira write (sync Step 4). It
+reads every `06-stories/epic-{N}-{slug}.md`, skips files with
+`status: removed`, and requires a `## Epic Value Contract` section
+containing exactly one fenced JSON block and no other content:
+
+```json
+{
+  "user_outcome": "Operators can list device inventory (FR-1).",
+  "user_facing_surface": "GET /api/v1/inventory, `app inventory list`, Inventory page.",
+  "standalone_validation": [
+    {"step": "Apply the schema.", "surface": "other"},
+    {"step": "Call the API with curl and verify devices are returned.", "surface": "api"},
+    {"step": "Run `app inventory list` and verify the same devices.", "surface": "cli"},
+    {"step": "Open the Inventory page and verify the same devices.", "surface": "ui"}
+  ],
+  "dependencies": []
+}
+```
+
+Schema:
+
+- `user_outcome` — non-empty string.
+- `user_facing_surface` — non-empty string.
+- `standalone_validation` — non-empty array of step objects. Each
+  object has exactly `step` (non-empty string) and `surface` (one of
+  `api`, `cli`, `ui`, `e2e`, `manual`, `unit`, `integration`,
+  `database`, `other`). At least one step must declare a user-facing
+  surface (`api`, `cli`, `ui`, `e2e`, or `manual`); `unit`,
+  `integration`, `database`, and `other` steps may accompany it but
+  cannot replace it. The gate reads the declared `surface`; it does not
+  interpret the step prose.
+- `dependencies` — array of positive epic indices (integers). `[]` means
+  none. Each must be an active earlier epic; later, self, missing, and
+  removed targets are rejected. "Earlier" is the `05-epics.md` Epics
+  table row order (implementation order). Epic-number order is the
+  fallback only when the table is absent or empty; an active epic
+  missing from a non-empty table is rejected, and its dependencies
+  cannot be ordered. An unreadable or unparseable `05-epics.md` —
+  including table-like content outside a parseable Epics table — fails
+  the gate closed.
+
+The parser is strict: unknown fields (including unknown step fields),
+invalid surfaces, duplicate keys, malformed JSON, multiple JSON blocks,
+non-whitespace content outside the JSON block, and files with more than
+one `## Epic Value Contract` section are rejected. Dependencies are
+declared explicitly: any `Epic N` reference in a step's `step` text
+must appear in `dependencies`. This is a literal reference check, not
+natural-language inference — avoid mentioning epics in validation steps
+unless they are declared.
+
+**Exit code:** 0 when every active epic is valid; 1 when any active epic
+is invalid. JSON is printed in both cases.
+
+**JSON output:**
+
+```json
+{
+  "valid": false,
+  "epics": [
+    {
+      "file": "epic-1-foundation.md",
+      "epic_index": 1,
+      "title": "Epic 1: Foundation",
+      "size": "M",
+      "active": true,
+      "valid": false,
+      "violations": [
+        {"code": "missing_user_facing_surface", "message": "..."},
+        {"code": "forward_dependency", "message": "..."}
+      ]
+    }
+  ],
+  "errors": []
+}
+```
+
+Retired epics appear with `"active": false` and `"skipped": true` and do
+not affect `valid`.
