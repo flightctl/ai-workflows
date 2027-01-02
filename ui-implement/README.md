@@ -35,7 +35,7 @@ graph TD
 | Ingest | `/ingest` | Fetch story, load ui-design/PRD/handoff context, discover UI toolchain | `01-context.md`, `testplan.md` (when test cases match) |
 | Plan | `/plan` | Design implementation approach, component/hook interfaces, test strategy | `02-plan.md` |
 | Revise | `/revise` | Incorporate feedback into the plan | Updated `02-plan.md` |
-| Code | `/code` | Write unit tests and code via TDD, then integration/e2e stubs | `03-test-report.md`, `04-impl-report.md` |
+| Code | `/code` | Write unit tests and code via TDD, then integration/e2e stubs | `red-green.md`, `03-test-report.md`, `04-impl-report.md` |
 | Validate | `/validate` | Run tests, lint, type checking, coverage analysis | `05-validation-report.md` |
 | Publish | `/publish` | Push branch, create draft PR | `06-pr-description.md` |
 | Respond | `/respond` | Address reviewer comments | `07-review-responses.md` |
@@ -128,7 +128,7 @@ Unit tests validate behavioral contracts through public interfaces:
 - **Components:** Test rendered output, user interactions, accessibility attributes
 - **Hooks:** Test return values, state transitions, side effects
 - Tests should remain valid if the implementation were rewritten
-- Unit tests use TDD: write tests first, then implementation, task by task
+- Red-green TDD is mandatory: see one test fail, implement it, then move to the next behavior
 
 ### Integration/E2E Test Stubs (Post-Implementation)
 

@@ -70,7 +70,7 @@ Run these phases in order. Read each skill from the same `skills/` directory:
 | Order | Phase | Skill file | Done signal |
 |-------|-------|------------|-------------|
 | 1 | `/diagnose` | `diagnose.md` | Root cause analysis written |
-| 2 | `/fix` | `fix.md` | Code and test changes in working tree; implementation notes written |
+| 2 | `/fix` | `fix.md` | Red and green from a test or other executable check recorded in `red-green.md`; changes in working tree; implementation notes written |
 | 3 | `/test` | `test.md` | All tests pass; verification report written |
 | 4 | `/review` | `review.md` | Review findings written |
 | 5 | Lint | *(see below)* | Lint passes cleanly |
@@ -107,15 +107,13 @@ unattended:
 
 ### /fix
 
-- **Unit tests are mandatory.** You MUST modify or create at least one test
-  file (e.g., `*_test.go`, `test_*.py`, `*.test.js`, `*.spec.ts`). Add
-  tests that cover the changed behavior — both the happy path and the
-  specific bug scenario. Do not defer tests to a later step. The `/test`
-  phase will verify that test files were actually modified; if they weren't,
-  you will be sent back here.
-  **Exception:** If the project has no test framework or the bug is in
-  infrastructure/configuration where no testable code path exists, document
-  why tests were not added in implementation notes and proceed.
+- **Red-green is mandatory.** Follow `fix.md` Step 3 in full. Cover both the
+  specific bug scenario and the happy path. Do not defer tests to a later
+  step.
+- **A correct test passes before the fix**: return to `/diagnose` with that
+  evidence, up to `max_retries` times. If still not red, escalate.
+- **No check can go red**: escalate, as the red-green recipe requires. Do not
+  change production code without a failing check.
 - **Confidence threshold**: If you proceeded past a low-confidence diagnosis,
   the 80% escalation threshold from `guidelines.md` does not apply to the
   fix phase. Attempt the fix based on your best-effort diagnosis. The
@@ -132,11 +130,11 @@ unattended:
 
 ### /test
 
-**Gate check**: Before running tests, verify that you actually added or
-modified at least one test file (e.g., `*_test.go`, `test_*.py`,
-`*.test.js`, `*.spec.ts`). If no test files were modified, **stop and
-return to /fix** — do not proceed. This gate-check return counts toward
-the `/test` retry limit (`max_retries`).
+**Gate check**: Before running tests, verify that `red-green.md` records a red
+and a green result for the bug, and that the test or check it names exists. If
+not, **stop and return to /fix** — do not proceed. This gate-check return
+counts toward the `/test` retry limit (`max_retries`). If the evidence is still
+missing at the limit, escalate.
 
 ### /document
 
@@ -201,6 +199,7 @@ If the review was clean, say so.]
 
 ## Artifacts
 - `root-cause.md` — Root cause analysis
+- `red-green.md` — Failing and passing test results for each behavior
 - `implementation-notes.md` — Detailed file changes and rationale
 - `verification.md` — Test results and coverage
 - `review.md` — Self-review findings
@@ -227,10 +226,11 @@ Each retry loop is capped at `max_retries` (default: 3):
 
 Retry-limit exhaustion (described above) does NOT trigger a hard stop —
 those cases degrade gracefully as described in the Feedback Loops section.
+The exception is missing red-green evidence, which always escalates.
 
 However, when `guidelines.md` escalation criteria are triggered (security
 concerns, architectural decisions, breaking API changes — except where
-overridden in Phase Overrides above), write
+overridden in Phase Overrides above) or no failing test can be produced, write
 `.artifacts/bugfix/{issue}/escalation.md` with:
 
 - Which phase triggered escalation and why
@@ -260,7 +260,7 @@ Degraded phases: <phases that exhausted retries and continued with documented co
 Bot triggers: "Fix issue #421 — NullPointerException on login"
 
 /diagnose  → traces root cause and records clickable code links
-/fix       → adds null-check on fix/issue-421
+/fix       → regression test fails (red) → adds null-check on fix/issue-421 → passes (green)
 /test      → tests fail → retry /fix → tests pass ✓
 /review    → "fix and tests are solid"
 lint       → gofmt + golangci-lint pass ✓

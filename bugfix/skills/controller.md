@@ -23,10 +23,10 @@ executing phases and handling transitions between them.
    Trace the root cause through code analysis, git history, and hypothesis testing.
 
 4. **Fix** (`/fix`) — `fix.md`
-   Implement the minimal code change that resolves the root cause.
+   Write a failing regression test, then the minimal code change that makes it pass.
 
 5. **Test** (`/test`) — `test.md`
-   Write regression tests, run the full suite, and verify the fix holds.
+   Check the red-green evidence, run the full suite, and verify the fix holds.
 
 6. **Review** (`/review`) — `review.md`
    Critically evaluate the fix and tests — look for gaps, regressions, and missed edge cases.

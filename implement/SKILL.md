@@ -1,6 +1,6 @@
 ---
 name: implement
-version: 0.19.0
+version: 0.20.0
 description: >-
   Story-to-code workflow that takes a Jira Story, plans the implementation,
   writes contract-based tests and production code via TDD, validates against

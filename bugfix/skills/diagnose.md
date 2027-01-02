@@ -105,6 +105,11 @@ Then ask the user to confirm or redirect.
 Create `.artifacts/bugfix/{issue}/root-cause.md` containing:
 
 - **Root Cause Summary**: Clear, concise statement of the underlying issue
+- **Behavioral Contract**: What the regression test in `/fix` will assert,
+  described without reference to the code change:
+  - Input or trigger, including any required state
+  - Current (broken) behavior
+  - Expected behavior
 - **Evidence**: Code references, logs, test results supporting the conclusion
 - **Timeline**: When the bug was introduced (commit/PR reference)
 - **Affected Components**: List of all impacted code paths with clickable
@@ -128,6 +133,11 @@ Create `.artifacts/bugfix/{issue}/root-cause.md` containing:
 [AuthService.java:87](../../../AuthService.java#L87) calls
 `session.getUserId()` before null-check.
 Introduced in commit `a1b2c3d` (2024-12-01).
+
+## Behavioral Contract
+- **Input:** `POST /api/login` with no active session
+- **Current:** 500, NullPointerException
+- **Expected:** 401, "not authenticated"
 
 ## Evidence
 - Stack trace points to `AuthService.authenticate()` line 87

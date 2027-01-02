@@ -1,6 +1,6 @@
 ---
 name: bugfix:fix
-description: "Implement the bug fix with minimal diff"
+description: "Write a failing regression test, then the minimal fix that makes it pass"
 ---
 # /fix
 

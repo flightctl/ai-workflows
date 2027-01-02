@@ -52,6 +52,7 @@ the source repo:
 | Story context | `01-context.md` | `/ingest` |
 | Story testplan | `testplan.md` | `/ingest` (when test cases match) |
 | Implementation plan | `02-plan.md` | `/plan`, `/revise`, `/code` |
+| Red-green evidence | `red-green.md` | `/code`, `/validate`, `/respond` |
 | Test report | `03-test-report.md` | `/code` |
 | Implementation report | `04-impl-report.md` | `/code` |
 | Validation report | `05-validation-report.md` | `/validate` |

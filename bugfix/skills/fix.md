@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Implement a bug fix based on root cause analysis, following project best practices
+description: Implement a bug fix test-first (red-green) based on root cause analysis, following project best practices
 ---
 
 # Implement Bug Fix Skill
@@ -13,8 +13,9 @@ Implement targeted bug fixes that resolve the underlying issue without introduci
 
 1. Review the fix strategy from diagnosis
 2. Create a properly named feature branch
-3. Implement the minimal code changes needed
-4. Run quality checks and document the implementation
+3. Write a regression test and see it fail (red)
+4. Implement the minimal code changes that make it pass (green)
+5. Run quality checks and document the implementation
 
 ## Process
 
@@ -32,6 +33,9 @@ Before creating a branch or writing any code, pause and present to the
 user:
 
 - The fix approach you plan to take, based on the root cause analysis
+- The regression test you will write first: the public interface it goes
+  through, the input, the wrong result it will show now, the result it will
+  assert, and what it will not catch
 - Which files you expect to modify and why
 - The expected scope of changes (single function, multiple files, etc.)
 - **Evidence:** findings from the root cause analysis that support this
@@ -63,9 +67,25 @@ Then ask the user to confirm or redirect.
 - Example: `bugfix/EDM-1234-status-update-retry`
 - Verify you're on the correct branch before making changes
 
-### Step 3: Implement Core Fix
+### Step 3: Red, Then Green
 
-- Write the minimal code necessary to fix the bug
+Read and follow `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+`.artifacts/bugfix/{issue}/red-green.md`. This is mandatory: do not edit
+production code until the regression test has failed for the right reason.
+
+- Write the test from the Behavioral Contract in `root-cause.md`. If that
+  file or section is missing, take the contract from the bug report. If
+  `/reproduce` or `/diagnose` already left a failing test, use it.
+- If the bug is intermittent, follow the recipe's "Intermittent Bugs" section
+  for both red and green.
+- If a correct test passes before the fix, the diagnosis is wrong. Stop and
+  return to `/diagnose`.
+- If the working tree already contains a fix, use the recipe's "When the Code
+  Already Exists" section.
+
+When writing the production code:
+
+- Write the minimal code necessary to make the test pass
 - Follow project coding standards and conventions
 - Add appropriate error handling and validation
 - Include inline comments explaining **why** the fix works, not just **what** it does
@@ -73,7 +93,8 @@ Then ask the user to confirm or redirect.
 
 ### Step 4: Verify Completeness
 
-Before finalizing the implementation, ensure thoroughness:
+Before finalizing the implementation, ensure thoroughness. Each further
+behavior you find to fix here or in Step 5 gets its own red-green cycle:
 
 - **Identify all possible states/phases**: If fixing state-dependent logic, search the codebase to find the complete list of states, phases, or conditions (e.g., all terminal states, all error types, all lifecycle phases). Don't assume you know all variants - verify by searching similar code patterns.
 - **Understand feature interactions**: If your fix uses multiple configuration options or features together (e.g., polling + pagination), research how they interact. Read documentation, search for existing usage patterns, and test the interaction.
@@ -110,17 +131,22 @@ Create `.artifacts/bugfix/{issue}/implementation-notes.md` containing:
 - Files modified with clickable `file:line` links, following
   the Code References rule in `../guidelines.md`
 - Rationale for implementation choices
+- Regression tests added, with a pointer to `red-green.md`
 - Any technical debt or TODOs
 - Breaking changes (if any)
 - Migration steps (if needed)
 
 ## Output
 
+- **Regression test**: Test files in working tree, or the existing executable
+  check named in the red-green evidence when the recipe allows one
 - **Modified code files**: Bug fix implementation in working tree
+- **Red-green evidence**: `.artifacts/bugfix/{issue}/red-green.md`
 - **Implementation notes**: `.artifacts/bugfix/{issue}/implementation-notes.md`
 
 ## Best Practices
 
+- **Test first, every time** — no fix is too small for a failing test
 - **Keep fixes minimal** — only change what's necessary to fix the bug
 - **Don't combine refactoring with bug fixes** — separate concerns
 - **Reference the issue number** in code comments for future context
@@ -140,6 +166,7 @@ If implementation encounters issues:
 
 Report your results:
 
+- The regression test, how it failed before the fix, and that it now passes
 - What was changed (files, approach)
 - What quality checks passed
 - Where the implementation notes were written

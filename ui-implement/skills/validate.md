@@ -22,6 +22,7 @@ and repeat until everything passes.
 - **Fix issues, don't skip them.** If linting fails, fix the code. If tests fail, diagnose and fix. Do not suppress warnings or skip checks. If the user asks to skip a failing check, evaluate the risk: explain what the failing check is testing, what behavior would go unverified if skipped, and whether skipping could mask a real bug, broken contract, or regression. Present this assessment to the user so they can make an informed decision.
 - **Coverage is a signal, not a target.** If coverage shows an uncovered branch in a public component/hook, ask "Is there a behavioral contract I missed?" Write a test for the behavior, not the line.
 - **New tests follow the same standards.** Any tests added during validation must validate behavioral contracts through public interfaces — no coverage-gaming tests.
+- **Fixes are red-green.** Any fix that changes behavior, including self-review gate fixes, follows `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` = `.artifacts/ui-implement/{issue-key}/red-green.md`. A check that already fails on the behavior counts as the red.
 - **Commit fixes separately.** Validation fixes get their own commits following the project's commit format.
 - **Do not modify code outside the story's scope** to fix pre-existing lint or test issues. Note them in the validation report.
 
@@ -124,9 +125,16 @@ If coverage analysis reveals untested behavioral paths in new code:
 
 1. Write additional tests for the missing behaviors
 2. Follow the same contract-based testing standards
-3. Run the tests to verify they pass
+3. Follow "When the Code Already Exists" in
+   `../../_shared/recipes/red-green.md`: confirm each test of behavior the
+   story changed fails without the change and passes with it
 4. Commit following the project's commit format
 5. Re-run coverage to confirm improvement
+
+**Red-green evidence.** Compare `.artifacts/ui-implement/{issue-key}/red-green.md`
+with the story's diff. Every behavior the story adds or changes needs a red and
+a green result. Obtain any missing evidence with the same recipe section. Do
+not report PASS while evidence is missing.
 
 Read the **Minimum new-code coverage** percentage from the Coverage
 Tooling section of `01-context.md` (discovered during `/ingest`,
@@ -258,7 +266,9 @@ Coverage section, skip this step entirely.
      Expected Results.
    - Record the test file and test name for each TC ID.
 3. If any TC ID lacks a corresponding test:
-   - Write the missing test following contract-based testing standards.
+   - Write the missing test following contract-based testing standards. If
+     the story changed the tested behavior, confirm red and green as in the
+     coverage step. If not, a passing test is enough.
    - Commit the test following the project's commit format.
    - Re-run the relevant checks from Step 3.
 4. Record results for the validation report.

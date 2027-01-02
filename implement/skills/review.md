@@ -27,7 +27,8 @@ self-contained — there is no open-review session or session artifact.
 - **No push, no PR interaction.** Work on the local branch only. Do not
   fetch or post PR comments, push changes, or change `/respond`.
 - **No session artifacts.** Do not create a review-session file, open-review
-  flag, or any artifact beyond the commit itself.
+  flag, or any artifact beyond the commit itself and the red-green
+  evidence log.
 - **Preserve unrelated work.** Do not modify, stage, or commit changes that
   belong to the user or to other phases. If pre-existing uncommitted changes
   exist, track them and keep them untouched.
@@ -191,10 +192,13 @@ For an in-scope change with no unresolved conflicts:
    that occurred during any user pause between Step 1 and this edit.
 
 4. Read every file that will be modified.
-5. Edit only what the feedback requires. Keep changes minimal and focused.
-6. If the change affects behavior, add or update tests for the changed
-   behavior through public interfaces. Follow the same contract-based
-   testing standards as `/code`.
+5. If the change affects behavior, read and follow
+   `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+   `.artifacts/implement/{issue-key}/red-green.md`. This is mandatory: add
+   or update tests through public interfaces, following the same
+   contract-based testing standards as `/code`, and see them fail before
+   editing production code.
+6. Edit only what the feedback requires. Keep changes minimal and focused.
 7. Preserve all pre-existing uncommitted changes (recorded in Step 1).
 
 ### Step 4: Run Affected Tests

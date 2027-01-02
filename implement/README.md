@@ -38,7 +38,7 @@ graph TD
 | Ingest | `/ingest` | Fetch story, load context, explore codebase | `01-context.md`, `testplan.md` (when test cases match) |
 | Plan | `/plan` | Design implementation approach and test strategy | `02-plan.md` |
 | Revise | `/revise` | Incorporate feedback into the plan | Updated `02-plan.md` |
-| Code | `/code` | Write tests and code via TDD | `03-test-report.md`, `04-impl-report.md` |
+| Code | `/code` | Write tests and code via TDD | `red-green.md`, `03-test-report.md`, `04-impl-report.md` |
 | Review | `/implement:review` | Apply user-supplied feedback to implementation | Local commits (no artifact) |
 | Validate | `/validate` | Run tests, lint, coverage analysis | `05-validation-report.md` |
 | Publish | `/publish` | Push branch, create draft PR | `06-pr-description.md` |

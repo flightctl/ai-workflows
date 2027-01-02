@@ -5,8 +5,8 @@ Systematic bug resolution through these phases:
 1. **Assess** (`/assess`) — Analytical assessment: error signature, recommendation, source-code context, duplicates, regressions
 2. **Reproduce** (`/reproduce`) — Confirm and document the bug
 3. **Diagnose** (`/diagnose`) — Identify root cause and impact
-4. **Fix** (`/fix`) — Implement the solution
-5. **Test** (`/test`) — Verify the fix, create regression tests
+4. **Fix** (`/fix`) — Write a failing regression test, then the fix that makes it pass
+5. **Test** (`/test`) — Check the red-green evidence, run wider verification
 6. **Review** (`/review`) — *(Optional)* Critically evaluate fix and tests
 7. **Document** (`/document`) — Release notes and documentation
 8. **PR** (`/pr`) — Submit a pull request
@@ -40,6 +40,9 @@ artifacts and published output from this workflow.
 
 ## Hard Limits
 
+- **Red-green is mandatory.** Every behavior change, in every phase, follows
+  `../_shared/recipes/red-green.md`. Log each cycle in
+  `.artifacts/bugfix/{issue}/red-green.md`.
 - No direct commits to `main` — always use feature branches
 - No token or secret logging — use `len(token)`, redact in logs
 - No force-push, hard reset, or destructive git operations
@@ -73,8 +76,8 @@ In **unattended mode** (`skills/unattended.md`), "stop and request human
 guidance" means writing an escalation report to the artifact directory
 and terminating. See the Escalation section in `skills/unattended.md`.
 Note: retry-limit exhaustion in unattended mode degrades gracefully
-rather than triggering escalation — see `skills/unattended.md` for
-details.
+rather than triggering escalation, except when no failing test can be
+produced — see `skills/unattended.md` for details.
 
 ## Example Session
 
@@ -87,8 +90,9 @@ User: "Fix issue #421 — NullPointerException on login"
              → writes .artifacts/bugfix/421/reproduction.md
 /diagnose  → traces root cause and records clickable code links
              → writes .artifacts/bugfix/421/root-cause.md
-/fix       → adds null-check, minimal diff
-/test      → regression test passes ✓
+/fix       → writes a regression test, sees it fail (red)
+             → adds null-check, minimal diff, test passes (green)
+/test      → red-green evidence ✓, full suite passes ✓
              → if tests fail: stop and report; offer retry of /fix or escalation
 /pr        → pushes branch, creates draft PR
 ```

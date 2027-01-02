@@ -113,7 +113,7 @@ Group comments into categories:
 |----------|--------|
 | **Code change request** | Propose specific code edits |
 | **Clarification request** | Draft a reply explaining the rationale |
-| **Bug/defect identified** | Propose a fix with tests |
+| **Bug/defect identified** | Propose a failing test and the fix |
 | **Style/convention issue** | Apply the fix, acknowledge in reply |
 | **Design alternative** | Evaluate, propose a response |
 | **Technically incorrect** | Draft a respectful rebuttal citing specific code behavior, test output, or design constraints that demonstrate the error |
@@ -274,9 +274,12 @@ or clear preexisting staged work.
 **Apply the change:**
 
 1. Read the affected file(s)
-2. Apply the change
-3. If the change affects behavior, update or add tests (same
-   contract-based standard as `/code`).
+2. If the change affects behavior, read and follow
+   `../../_shared/recipes/red-green.md` with `EVIDENCE_FILE` =
+   `.artifacts/implement/{issue-key}/red-green.md`. This is mandatory:
+   write or update the test (same contract-based standard as `/code`) and
+   see it fail before editing production code.
+3. Apply the change
 4. Run the affected tests to verify
 5. Run lint and format checks on the changed files. Fix issues
    before committing. Re-verify `git branch --show-current` equals

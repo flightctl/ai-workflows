@@ -96,12 +96,16 @@ Ask these questions honestly:
 
 **Do the tests actually prove the bug is fixed?**
 
-- Does the regression test fail without the fix and pass with it?
+- Does `.artifacts/bugfix/{issue}/red-green.md` show the regression test failing
+  on the reported bug before the fix, and passing after it? Missing evidence is
+  a HIGH finding.
 - Or does it pass either way (meaning it doesn't actually test the fix)?
 
 **Are the tests testing the right thing?**
 
 - Do they test real behavior, or just implementation details?
+- Are the expected values independent, or computed the way the code computes
+  them? A test that repeats the code's logic cannot catch its bugs.
 - Would they still pass if someone reverted the fix but changed the API slightly?
 
 **Are mocks hiding real problems?**
